@@ -7,10 +7,12 @@ import { Toggle, PageHead } from '../../core/ui/Forms.tsx'
 import { State } from '../../core/ui/Status.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { SearchBox } from '../../core/ui/Table.tsx'
+import { GoogleFleet } from './GoogleFleet.tsx'
 import './live.css'
 
 export function LiveMap() {
-  const { board, refresh, showRides } = useDesk()
+  const { board, refresh, showRides, routing } = useDesk()
+  const [google, show] = useState(true)
   const [frozen, freeze] = useState<Driver[] | null>(null)
   const [query, search] = useState('')
   const [selected, select] = useState('')
@@ -36,6 +38,7 @@ export function LiveMap() {
           },
         ],
   )
+  const caption = frozen ? 'Position updates paused' : !pins.length ? 'No recent driver locations' : undefined
   useEffect(() => {
     if (frozen) return
     const timer = setInterval(() => {
@@ -46,6 +49,11 @@ export function LiveMap() {
   return (
     <>
       <PageHead title="Map">
+        {routing && (
+          <button className="desk-button" type="button" onClick={() => show(!google)}>
+            {google ? 'Use local map' : 'Google Maps'}
+          </button>
+        )}
         <Toggle
           label="Auto-refresh (5 seconds)"
           value={!frozen}
@@ -65,14 +73,26 @@ export function LiveMap() {
         </button>
       </PageHead>
       <div className="map-desk">
-        <StreetMap
-          pins={pins}
-          selected={selected}
-          label="Driver locations"
-          reset={String(reset)}
-          onPinClick={(id) => select(id)}
-          caption={frozen ? 'Position updates paused' : !pins.length ? 'No recent driver locations' : undefined}
-        />
+        {google && routing ? (
+          <GoogleFleet
+            routing={routing}
+            pins={pins}
+            selected={selected}
+            select={select}
+            reset={reset}
+            local={() => show(false)}
+            caption={caption}
+          />
+        ) : (
+          <StreetMap
+            pins={pins}
+            selected={selected}
+            label="Driver locations"
+            reset={String(reset)}
+            onPinClick={(id) => select(id)}
+            caption={caption}
+          />
+        )}
         <aside>
           <div className="map-title">
             Drivers Online <strong>{online.length}</strong>

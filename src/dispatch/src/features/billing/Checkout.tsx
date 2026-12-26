@@ -4,8 +4,8 @@ import { useDesk, useWrite } from '../../core/ui/desk.tsx'
 import { money, when } from '../../core/models/display.ts'
 import { Editor, Modal, Toggle } from '../../core/ui/Forms.tsx'
 
-type Props = { entry: Charge; config: Connections; cancel: () => void; done: () => void }
-export function Checkout({ entry, config, cancel, done }: Props) {
+type Props = { blocked?: string; entry: Charge; config: Connections; cancel: () => void; done: () => void }
+export function Checkout({ entry, config, cancel, done, blocked }: Props) {
   const task = useWrite()
   const { operations } = useDesk()
   const [confirmed, confirm] = useState(false)
@@ -55,6 +55,7 @@ export function Checkout({ entry, config, cancel, done }: Props) {
   return (
     <Editor
       title={title}
+      blocked={blocked}
       action={entry.checkoutOpen ? 'Retrieve link' : 'Create private link'}
       close={cancel}
       task={task}

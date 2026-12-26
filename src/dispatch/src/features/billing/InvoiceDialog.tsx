@@ -8,11 +8,13 @@ import { money, when } from '../../core/models/display.ts'
 import './invoice.css'
 
 export function Issue({
+  blocked,
   entries,
   close,
   show,
 }: {
   entries: Charge[]
+  blocked?: string
   close: () => void
   show: (id: string) => void
 }) {
@@ -21,6 +23,7 @@ export function Issue({
   return (
     <Editor
       title="Create corporate invoice"
+      blocked={blocked}
       close={close}
       task={cmd}
       action="Issue invoice"
@@ -111,8 +114,17 @@ export function InvoiceDialog({ id, close }: { id: string; close: () => void }) 
     return (
       <Editor
         title={'Settle ' + id}
+        blocked={
+          error || !i || i.version !== settling.version
+            ? 'The invoice changed. Check the updated payment status before settling.'
+            : undefined
+        }
         task={cmd}
-        close={() => settle(undefined)}
+        close={() => {
+          type('')
+          if (cmd.uncertain) close()
+          else settle(undefined)
+        }}
         action="Record payment"
         dirty={!!reference}
         submit={() =>

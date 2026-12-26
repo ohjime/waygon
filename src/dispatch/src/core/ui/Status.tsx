@@ -21,12 +21,12 @@ export function State({ value }: { value: string }) {
   )
 }
 
-export function LoadError({ error }: { error?: string }) {
+export function LoadError({ error, retry }: { error?: string; retry?: () => void }) {
   const { reload } = useDesk()
   return error ? (
     <div role="alert">
       {error}{' '}
-      <button className="desk-link" onClick={reload}>
+      <button type="button" className="desk-link" onClick={retry ?? reload}>
         Retry
       </button>
     </div>
@@ -41,6 +41,8 @@ export function Confirm({
   close,
   done = close,
   danger = true,
+  disabled = false,
+  blocked,
 }: {
   title: string
   action: string
@@ -50,6 +52,8 @@ export function Confirm({
   close: () => void
   done?: () => void
   danger?: boolean
+  disabled?: boolean
+  blocked?: string
 }) {
   const command = useWrite()
   return (
@@ -59,6 +63,8 @@ export function Confirm({
       title={title}
       action={action}
       danger={danger}
+      disabled={disabled}
+      blocked={blocked}
       submit={() => void command.save(save, notice, done)}
     >
       {children}

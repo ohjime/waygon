@@ -137,23 +137,35 @@ export function Members() {
         selected={member?.id}
         empty={!value ? 'Loading team…' : undefined}
       />
-      {member && <Profile original={member} close={() => edit(undefined)} />}
+      {member && (
+        <Profile
+          original={member}
+          blocked={
+            member.id && (error || value?.find((m) => m.id === member.id)?.version !== member.version)
+              ? 'This profile changed or is unavailable. Close it and reopen the latest version.'
+              : undefined
+          }
+          close={() => edit(undefined)}
+        />
+      )}
       {shift && <EndShift driver={shift} close={() => end(undefined)} />}
     </>
   )
 }
 
-function Profile({ original, close }: { original: Member; close: () => void }) {
+function Profile({ original, close, blocked }: { original: Member; close: () => void; blocked?: string }) {
   const { operations } = useDesk()
   const [m, update] = useState(original)
   const cmd = useWrite()
   const [confirm, ask] = useState(false)
   const role = m.role === 'driver' ? 'Driver' : 'Dispatcher Admin'
   const action = m.disabled ? 'Reactivate' : 'Suspend'
-  const set = (k: keyof Member['profile']) => (s: string) => update({ ...m, profile: { ...m.profile, [k]: s } })
+  const set = (k: keyof Member['profile']) => (s: string) =>
+    update((prev) => ({ ...prev, profile: { ...prev.profile, [k]: s } }))
   if (confirm)
     return (
       <Confirm
+        blocked={blocked}
         title={action + ' ' + role + '?'}
         action={action}
         danger={!m.disabled}
@@ -173,6 +185,7 @@ function Profile({ original, close }: { original: Member; close: () => void }) {
     )
   return (
     <Editor
+      blocked={blocked}
       title={(m.id ? 'Edit ' : 'Add ') + role}
       close={close}
       task={cmd}
@@ -185,7 +198,7 @@ function Profile({ original, close }: { original: Member; close: () => void }) {
           <button
             className="desk-danger desk-left"
             type="button"
-            disabled={cmd.locked || m !== original}
+            disabled={!!blocked || cmd.locked || m !== original}
             onClick={() => ask(true)}
           >
             {action}
@@ -202,7 +215,9 @@ function Profile({ original, close }: { original: Member; close: () => void }) {
     >
       {m.pending && (
         <p>
-          A pending profile is linked on first sign-in. Run <code>make provision-member</code> on the server with this username and the <b>{m.role==='driver'?'driver':'dispatch-admin'}</b> role. Share the temporary password privately.
+          A pending profile is linked on first sign-in. Run <code>make provision-member</code> on the server
+          with this username and the <b>{m.role === 'driver' ? 'driver' : 'dispatch-admin'}</b> role. Share the
+          temporary password privately.
         </p>
       )}
       <div className="desk-grid">
@@ -213,7 +228,7 @@ function Profile({ original, close }: { original: Member; close: () => void }) {
           maxLength={254}
           readOnly={!!m.id}
           value={m.username}
-          set={(username) => update({ ...m, username })}
+          set={(username) => update((prev) => ({ ...prev, username }))}
         />
         <Input label="First name" required value={m.profile.name} maxLength={120} set={set('name')} />
         <Input label="Last name" value={m.profile.lastName} maxLength={80} set={set('lastName')} />

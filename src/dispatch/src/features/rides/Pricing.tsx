@@ -1,10 +1,11 @@
-import { useCallback, useState, type ReactNode } from 'react'
+import { useRowKeys } from '../../core/ui/useRowKeys.ts'
+import { useCallback, type ReactNode } from 'react'
 import type { Booking, Rates } from '../../core/models/rides.ts'
 import { emptyRates } from '../../core/models/rates.ts'
 import { money } from '../../core/models/display.ts'
 import { Amounts } from '../../core/ui/Amounts.tsx'
 import { useData, useDesk } from '../../core/ui/desk.tsx'
-import { Numeric, Toggle } from '../../core/ui/Forms.tsx'
+import { Numeric, NumberInput, Toggle } from '../../core/ui/Forms.tsx'
 import { Field } from './Fields.tsx'
 import { Popup } from './Controls.tsx'
 
@@ -17,27 +18,16 @@ export function Pricing({
   set: (rates: Rates) => void
   children?: ReactNode
 }) {
-  const [raw, edit] = useState<Partial<Record<keyof Rates, string>>>({})
   function amount(name: Exclude<keyof Rates, 'mode' | 'unit' | 'interval'>, label: string, unit?: string) {
     const scale = name === 'grace' ? 1 : 100
     const max = scale === 1 ? 1440 : name === 'tax' || name === 'tip' ? 100 : 99999.99
     const input = (
-      <input
-        type="number"
-        aria-label={label}
-        inputMode="decimal"
-        min="0"
-        max={max}
-        step={scale === 1 ? 1 : 0.01}
-        required
-        value={raw[name] ?? (value[name] / scale).toFixed(scale === 1 ? 0 : 2)}
-        onChange={(e) => {
-          edit({ ...raw, [name]: e.target.value })
-          if (e.target.validity.valid) set({ ...value, [name]: Math.round(e.target.valueAsNumber * scale) })
-        }}
-        onBlur={(e) => {
-          if (e.target.validity.valid) edit({ ...raw, [name]: undefined })
-        }}
+      <NumberInput
+        accessibleName={label}
+        value={value[name]}
+        scale={scale}
+        max={Math.round(max * scale)}
+        set={(n) => set({ ...value, [name]: n })}
       />
     )
     return (
@@ -141,13 +131,14 @@ export function Surcharges({
   change: (patch: Partial<Booking>) => void
 }) {
   const fees = booking.surcharges ?? []
+  const keys = useRowKeys(fees)
   return (
     <>
       {fees.map((fee, index) => {
         const edit = (patch: Partial<typeof fee>) =>
           change({ surcharges: fees.map((v, i) => (index === i ? { ...fee, ...patch } : v)) })
         return (
-          <div className="ow-fee" key={index}>
+          <div className="ow-fee" key={keys[index]}>
             <Field
               label="Surcharge"
               required
@@ -181,20 +172,19 @@ export function Surcharges({
 
 export function Quote({ booking, close }: { booking: Booking; close: () => void }) {
   const { operations } = useDesk()
-  const [tick, retry] = useState(0)
-  const read = useCallback(() => operations.quote(booking), [operations, booking, tick])
-  const { value: fare, error, pending } = useData(read, false)
+  const read = useCallback(() => operations.quote(booking), [operations, booking])
+  const { value: fare, error, pending, retry } = useData(read, false)
   return (
     <Popup title="Fare estimate" close={close}>
-      {error ? (
+      {pending ? (
+        <p role="status">Quoting…</p>
+      ) : error ? (
         <p role="alert">
           {error}{' '}
-          <button className="desk-link" type="button" onClick={() => retry((n) => n + 1)}>
+          <button className="desk-link" type="button" onClick={retry}>
             Retry
           </button>
         </p>
-      ) : pending ? (
-        <p>Quoting…</p>
       ) : (
         fare && (
           <>

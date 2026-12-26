@@ -4,12 +4,18 @@ import { Checkout } from './Checkout.tsx'
 import { useDesk, useWrite, useData, Problem } from '../../core/ui/desk.tsx'
 import { Amounts } from '../../core/ui/Amounts.tsx'
 import { Editor, Input, Numeric, Modal, Toggle } from '../../core/ui/Forms.tsx'
-import { State } from '../../core/ui/Status.tsx'
+import { State, LoadError } from '../../core/ui/Status.tsx'
 import { money, when } from '../../core/models/display.ts'
 import { actions, labels, state, review } from './entries.ts'
 
-type Props = { entry: Charge; close: () => void }
-function Reconcile({ entry: r, action, close, done }: { action: AccountingAction; done: () => void } & Props) {
+type Props = { entry: Charge; close: () => void; blocked?: string }
+function Reconcile({
+  entry: r,
+  action,
+  close,
+  done,
+  blocked,
+}: { action: AccountingAction; done: () => void } & Props) {
   const { operations } = useDesk()
   const cmd = useWrite()
   const [text, set] = useState('')
@@ -21,6 +27,7 @@ function Reconcile({ entry: r, action, close, done }: { action: AccountingAction
     action === 'payout' ? r.commission : issue ? amount : (r.dispute?.amount ?? r.charges.total)
   return (
     <Editor
+      blocked={blocked}
       title={labels[action] + ' · ' + r.id}
       close={close}
       task={cmd}
@@ -94,12 +101,13 @@ function Reconcile({ entry: r, action, close, done }: { action: AccountingAction
 
 export function ChargeDialog({
   entry: r,
+  blocked,
   events,
   close,
   invoice,
 }: { events: Ledger['events']; invoice: (id: string) => void } & Props) {
   const { open, operations, notify: report } = useDesk()
-  const { value: config, error } = useData(operations.connections, false)
+  const { value: config, error, retry } = useData(operations.connections, false)
   const status = useWrite()
   const [action, choose] = useState<AccountingAction>()
   const [checkout, chooseCheckout] = useState(false)
@@ -110,16 +118,24 @@ export function ChargeDialog({
     r.charges.total >= 50 &&
     r.charges.total <= 99999999
   if (checkout && config)
-    return <Checkout entry={r} config={config} cancel={() => chooseCheckout(false)} done={close} />
-  if (action) return <Reconcile action={action} entry={r} done={close} close={() => choose(undefined)} />
+    return (
+      <Checkout blocked={blocked} entry={r} config={config} cancel={() => chooseCheckout(false)} done={close} />
+    )
+  if (action)
+    return (
+      <Reconcile blocked={blocked} action={action} entry={r} done={close} close={() => choose(undefined)} />
+    )
   return (
-    <Modal title={'Billing · ' + r.id} close={close}>
+    <Modal title={'Billing · ' + r.id} close={close} busy={status.busy} uncertain={status.uncertain}>
       <div className="desk-body">
+        <LoadError error={error} retry={retry} />
+        {blocked && <p role="alert">{blocked}</p>}
         <dl className="desk-pairs">
           <dt>Reservation</dt>
           <dd>
             <button
               className="desk-link"
+              disabled={status.locked}
               onClick={() => {
                 close()
                 open(r.id)
@@ -146,7 +162,7 @@ export function ChargeDialog({
             <>
               <dt>Invoice</dt>
               <dd>
-                <button className="desk-link" onClick={() => invoice(r.invoiceId)}>
+                <button className="desk-link" disabled={status.locked} onClick={() => invoice(r.invoiceId)}>
                   {r.invoiceId}
                 </button>
               </dd>
@@ -195,7 +211,7 @@ export function ChargeDialog({
               <>
                 <button
                   className="desk-link"
-                  disabled={status.locked}
+                  disabled={status.locked || !!blocked}
                   onClick={() =>
                     void status.save(
                       () => operations.verifyCheckout(r, r.checkoutOpen || !!config?.livePayments),
@@ -215,7 +231,7 @@ export function ChargeDialog({
             {config?.payment.enabled && (!r.checkoutOpen || config.livePayments) ? (
               <button
                 type="button"
-                disabled={status.locked}
+                disabled={status.locked || !!blocked}
                 className="desk-button"
                 onClick={() => chooseCheckout(true)}
               >
@@ -244,13 +260,20 @@ export function ChargeDialog({
           ))}
       </div>
       <div className="desk-actions">
-        <button type="button" className="desk-button desk-left" onClick={close}>
+        <button
+          type="button"
+          className="desk-button desk-left"
+          disabled={status.busy}
+          onClick={(e) =>
+            e.currentTarget.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
+          }
+        >
           Close
         </button>
         {actions(r).map((a) => (
           <button
             key={a}
-            disabled={status.locked}
+            disabled={status.locked || !!blocked}
             className={
               a === 'release' ? 'desk-danger' : a === 'dispute' || a === 'lost' ? 'desk-button' : 'desk-primary'
             }

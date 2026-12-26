@@ -1,3 +1,4 @@
+import { useRowKeys } from '../../core/ui/useRowKeys.ts'
 import { emptyRates } from '../../core/models/rates.ts'
 import type { Rule } from '../../core/repositories/operations.ts'
 import { Field, Input, Numeric, Toggle } from '../../core/ui/Forms.tsx'
@@ -20,6 +21,7 @@ export function RatesEditor({ data, change }: Edit) {
   const r = data.rates ?? emptyRates
   const set = (patch: Partial<Rates>) => change({ rates: { ...r, ...patch } })
   const fees = data.fees ?? []
+  const keys = useRowKeys(fees)
   const add = () =>
     change({
       fees: [...fees, { label: '', amount: 0, days: [], startMinute: 0, endMinute: 1440, taxable: true }],
@@ -93,7 +95,7 @@ export function RatesEditor({ data, change }: Edit) {
         overnight fees across two windows.
       </p>
       {fees.map((fee, i) => (
-        <fieldset key={i} className="pricing-fee">
+        <fieldset key={keys[i]} className="pricing-fee">
           <legend>Surcharge {i + 1}</legend>
           <div className="desk-grid">
             <Input

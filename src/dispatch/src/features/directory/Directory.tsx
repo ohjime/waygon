@@ -67,8 +67,8 @@ export function Directory({ kind }: { kind: Kind }) {
       ...draft,
       booking:
         r.kind === 'customer'
-          ? withCustomer(draft.booking, r, references.accounts,references.services)
-          : withAccount(draft.booking, r,references.services),
+          ? withCustomer(draft.booking, r, references.accounts, references.services)
+          : withAccount(draft.booking, r, references.services),
     })
   }
   const columns: Column<Entry>[] = [
@@ -100,7 +100,11 @@ export function Directory({ kind }: { kind: Kind }) {
   columns.push(
     { label: 'Reference', value: (r) => r.data.reference },
     { label: 'Created by', value: (r) => r.creator },
-    { label: 'Last updated', value: (r) => when(r.changedAt),sortValue:(r)=>Date.parse(r.changedAt??"")||0 },
+    {
+      label: 'Last updated',
+      value: (r) => when(r.changedAt),
+      sortValue: (r) => Date.parse(r.changedAt ?? '') || 0,
+    },
   )
   const canBook = (kind === 'customer' || kind === 'account') && tab !== 'archived'
   return (
@@ -157,7 +161,11 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
   const [confirm, ask] = useState(false)
   const task = useWrite()
   const { kind, archived, id } = original
-  const update = (patch: Partial<typeof d>) => set({ ...d, ...patch })
+  const blocked =
+    id && references?.records.find((r) => r.id === id)?.version !== original.version
+      ? 'This record changed. Close it and reopen the latest version.'
+      : undefined
+  const update = (patch: Partial<typeof d>) => set((previous) => ({ ...previous, ...patch }))
   const text = (k: keyof typeof d) => (s: string) => update({ [k]: s })
   const methods = d.settlementMethods ?? []
   const title = singular[kind]
@@ -166,6 +174,7 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
   if (confirm)
     return (
       <Confirm
+        blocked={blocked}
         close={() => ask(false)}
         done={close}
         action={toggle}
@@ -183,6 +192,7 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
     )
   return (
     <Editor
+      blocked={blocked}
       title={(id ? 'Edit ' : 'Add ') + title}
       close={close}
       task={task}
@@ -202,7 +212,7 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
           <button
             className="desk-danger desk-left"
             type="button"
-            disabled={task.locked || d !== original.data}
+            disabled={!!blocked || task.locked || d !== original.data}
             onClick={() => ask(true)}
           >
             {toggle}

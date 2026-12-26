@@ -21,11 +21,11 @@ const invoiceColumns: Column<Invoice>[] = [
   { label: 'Invoice', value: (i) => i.id },
   { label: 'Account', value: (i) => i.customer },
   { label: 'Status', value: invoiceState, show: (i) => <State value={invoiceState(i)} /> },
-  { label: 'Issued', value: (i) => when(i.issuedAt),sortValue:(i)=>Date.parse(i.issuedAt??"")||0 },
+  { label: 'Issued', value: (i) => when(i.issuedAt), sortValue: (i) => Date.parse(i.issuedAt ?? '') || 0 },
   { label: 'Due', value: (i) => i.dueOn },
   { label: 'Rides', value: (i) => i.count, align: 'right' },
   { label: 'Total CAD', value: (i) => i.total / 100, show: (i) => money(i.total), align: 'right' },
-  { label: 'Paid', value: (i) => when(i.paidAt),sortValue:(i)=>Date.parse(i.paidAt??"")||0 },
+  { label: 'Paid', value: (i) => when(i.paidAt), sortValue: (i) => Date.parse(i.paidAt ?? '') || 0 },
   { label: 'Reference', value: (i) => i.reference },
 ]
 function amount(label: string, read: (r: Charge) => number | undefined): Column<Charge> {
@@ -50,7 +50,11 @@ function entryColumns(section: Section) {
   if (section === 'disputes')
     columns.push(
       amount('Disputed', (r) => r.dispute?.amount),
-      { label: 'Opened', value: (r) => when(r.dispute?.openedAt),sortValue:(r)=>Date.parse(r.dispute?.openedAt??"")||0 },
+      {
+        label: 'Opened',
+        value: (r) => when(r.dispute?.openedAt),
+        sortValue: (r) => Date.parse(r.dispute?.openedAt ?? '') || 0,
+      },
       { label: 'Reason', value: (r) => r.dispute?.reason },
       { label: 'Resolution', value: (r) => r.dispute?.resolution },
     )
@@ -58,7 +62,7 @@ function entryColumns(section: Section) {
     columns.push(
       { label: 'Payout', value: commissionState, show: (r) => <State value={commissionState(r)} /> },
       amount('Earnings', (r) => r.commission),
-      { label: 'Paid on', value: (r) => when(r.payoutAt),sortValue:(r)=>Date.parse(r.payoutAt??"")||0 },
+      { label: 'Paid on', value: (r) => when(r.payoutAt), sortValue: (r) => Date.parse(r.payoutAt ?? '') || 0 },
       { label: 'Payout reference', value: (r) => r.payoutRef },
     )
   columns.push(
@@ -68,11 +72,19 @@ function entryColumns(section: Section) {
     { label: 'Passenger', value: (r) => r.passenger },
     { label: 'Account', value: (r) => r.account },
     { label: 'Invoice', value: (r) => r.invoiceId },
-    { label: 'Pickup', value: (r) => when(r.pickupAt),sortValue:(r)=>Date.parse(r.pickupAt??"")||0 },
-    { label: 'Recorded', value: (r) => when(r.recordedAt),sortValue:(r)=>Date.parse(r.recordedAt??"")||0 },
+    { label: 'Pickup', value: (r) => when(r.pickupAt), sortValue: (r) => Date.parse(r.pickupAt ?? '') || 0 },
+    {
+      label: 'Recorded',
+      value: (r) => when(r.recordedAt),
+      sortValue: (r) => Date.parse(r.recordedAt ?? '') || 0,
+    },
     { label: 'Flags', value: (r) => r.flags.join(', ') },
-    { label: 'Approved', value: (r) => when(r.approvedAt),sortValue:(r)=>Date.parse(r.approvedAt??"")||0 },
-    { label: 'Settled', value: (r) => when(r.settledAt),sortValue:(r)=>Date.parse(r.settledAt??"")||0 },
+    {
+      label: 'Approved',
+      value: (r) => when(r.approvedAt),
+      sortValue: (r) => Date.parse(r.approvedAt ?? '') || 0,
+    },
+    { label: 'Settled', value: (r) => when(r.settledAt), sortValue: (r) => Date.parse(r.settledAt ?? '') || 0 },
     { label: 'Reference', value: (r) => r.reference },
     amount('Fare', (r) => r.charges.subtotal),
     amount('Discount', (r) => r.charges.discount),
@@ -321,6 +333,14 @@ export function Billing({ section }: { section: Section }) {
       {entry && (
         <ChargeDialog
           entry={entry}
+          blocked={
+            error ||
+            !entries.some(
+              (r) => r.id === entry.id && r.version === entry.version && r.checkoutOpen === entry.checkoutOpen,
+            )
+              ? 'The billing entry changed or is unavailable. Reopen it to check the latest balance.'
+              : undefined
+          }
           events={ledger?.events ?? []}
           close={() => show(undefined)}
           invoice={(id) => {
@@ -332,6 +352,9 @@ export function Billing({ section }: { section: Section }) {
       {issue && (
         <Issue
           entries={issue}
+          blocked={
+            invalid || error ? 'The selected rides changed. Close and review the current entries.' : undefined
+          }
           close={() => create(undefined)}
           show={(id) => {
             create(undefined)

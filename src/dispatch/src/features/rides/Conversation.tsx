@@ -5,7 +5,15 @@ import { useData, useDesk, useWrite } from '../../core/ui/desk.tsx'
 import { Editor, Note } from '../../core/ui/Forms.tsx'
 import { LoadError } from '../../core/ui/Status.tsx'
 
-export function Conversation({ ride, close }: { ride: Reservation; close: () => void }) {
+export function Conversation({
+  ride,
+  close,
+  blocked,
+}: {
+  blocked?: string
+  ride: Reservation
+  close: () => void
+}) {
   const { operations, board } = useDesk()
   const load = useCallback(() => operations.thread(ride.id), [operations, ride.id])
   const { value, error } = useData(load)
@@ -44,6 +52,7 @@ export function Conversation({ ride, close }: { ride: Reservation; close: () => 
     <Editor
       title={ride.id + ' · ' + (ride.driverId ? driver(ride.driverId) : 'Conversation')}
       task={cmd}
+      blocked={blocked}
       close={close}
       action={reviewing ? 'Save rating' : canSend ? 'Send message' : 'Done'}
       submit={submit}
@@ -55,7 +64,7 @@ export function Conversation({ ride, close }: { ride: Reservation; close: () => 
           <button
             type="button"
             className="desk-link desk-left"
-            disabled={cmd.locked || !!body || !!stars || !!comment}
+            disabled={cmd.locked || !!blocked || !!body || !!stars || !!comment}
             onClick={() => rate(!rating)}
           >
             {rating ? 'Messages' : 'Rate driver'}

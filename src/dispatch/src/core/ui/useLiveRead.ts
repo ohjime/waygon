@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 // Keep one active read and coalesce changes that arrived while it ran.
 // A new filter, page range or reservation invalidates the previous reader.
@@ -42,5 +42,9 @@ export function useLiveRead<T>(read: () => Promise<T>, revision: number, describ
   useEffect(() => {
     request.current()
   }, [read, revision, describe])
-  return { value, pending, error }
+  const retry = useCallback(() => {
+    setError('')
+    request.current()
+  }, [])
+  return { value, pending, error, retry }
 }

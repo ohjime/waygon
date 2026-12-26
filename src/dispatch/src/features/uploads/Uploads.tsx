@@ -73,8 +73,8 @@ const columns: Column<Preview>[] = [
   { label: 'Phone', value: (r) => r.guest.phone },
   { label: 'Pickup time', value: (r) => r.pickupLocal.replace('T', ' ') },
   { label: 'Pickup', value: (r) => r.pickup },
-  {label:'km',value:r=>r.distanceMeters==null?'':r.distanceMeters/1000},
-  {label:'Minutes',value:r=>r.durationMinutes},
+  { label: 'km', value: (r) => (r.distanceMeters == null ? '' : r.distanceMeters / 1000) },
+  { label: 'Minutes', value: (r) => r.durationMinutes },
   { label: 'Destination', value: (r) => r.destination },
   { label: 'Seats', value: (r) => r.passengers },
   { label: 'Service', value: (r) => r.service },
@@ -84,13 +84,12 @@ const columns: Column<Preview>[] = [
   { label: 'Notes', value: (r) => r.customerNotes },
 ]
 function Import({ onDone }: { onDone: () => void }) {
-  const { operations, references } = useDesk()
+  const { references } = useDesk()
   const [bookings, review] = useState<Booking[]>([])
   const [problem, fail] = useState('')
   const [confirm, ask] = useState(false)
   const [loading, busy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const task = useWrite()
   const services = references?.services.filter((s) => !s.data.corporate) ?? []
   const sample = [
     'Sample',
@@ -106,7 +105,8 @@ function Import({ onDone }: { onDone: () => void }) {
     'External',
     'EXAMPLE-1',
     '',
-    '5.5','15',
+    '5.5',
+    '15',
   ]
   async function select(file: File) {
     busy(true)
@@ -171,7 +171,8 @@ function Import({ onDone }: { onDone: () => void }) {
               <>
                 Replace the example row with up to 50 bookings. The file stays on this device until you confirm.
                 <br />
-                Use Edmonton time, Cash or External, and an active service. Include kilometres and minutes for metered rates.
+                Use Edmonton time, Cash or External, and an active service. Include kilometres and minutes for
+                metered rates.
                 <br />
                 {services.map((s) => s.data.name).join(' · ')}
               </>
@@ -181,23 +182,39 @@ function Import({ onDone }: { onDone: () => void }) {
           </>
         }
       />
-      {confirm && (
-        <Editor
-          title="Confirm import"
-          task={task}
-          close={() => ask(false)}
-          action="Import bookings"
-          submit={() =>
-            void task.save((key) => operations.importRides(key, bookings), 'Bookings imported.', onDone)
-          }
-        >
-          <p>
-            Create {bookings.length} unassigned {bookings.length === 1 ? 'ride' : 'rides'} using current rates?
-            If any row fails, no rides are created.
-          </p>
-          <p>Check that this file hasn’t already been imported. Submitting a new file creates a new batch.</p>
-        </Editor>
-      )}
+      {confirm && <ConfirmImport bookings={bookings} close={() => ask(false)} onDone={onDone} />}
     </>
+  )
+}
+
+// Each confirmation owns its submission key. If the outcome is unknown,
+// leaving the confirmation goes to upload history before another import.
+function ConfirmImport({
+  bookings,
+  close,
+  onDone,
+}: {
+  bookings: Booking[]
+  close: () => void
+  onDone: () => void
+}) {
+  const { operations } = useDesk()
+  const task = useWrite()
+  return (
+    <Editor
+      title="Confirm import"
+      task={task}
+      close={task.uncertain ? onDone : close}
+      action="Import bookings"
+      submit={() =>
+        void task.save((key) => operations.importRides(key, bookings), 'Bookings imported.', onDone)
+      }
+    >
+      <p>
+        Create {bookings.length} unassigned {bookings.length === 1 ? 'ride' : 'rides'} using current rates? If
+        any row fails, no rides are created.
+      </p>
+      <p>Check that this file hasn’t already been imported. Submitting a new file creates a new batch.</p>
+    </Editor>
   )
 }

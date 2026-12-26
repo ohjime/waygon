@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
-import type { Booking as Details, Draft } from '../../core/models/rides.ts'
+import { serviceFor } from '../../core/models/customer.ts'
+import { patchBooking, type BookingPatch } from './format.ts'
+import type { Draft } from '../../core/models/rides.ts'
 import { Assignment, Contact, Payment, Pickup, ServiceFields } from './Fields.tsx'
 import { Popup } from './Controls.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
@@ -16,12 +18,10 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
   const [reset, setReset] = useState(false)
   const { save, uncertain, error, clearError } = useSave(props, draft !== initial)
   const { booking, driverId } = draft
-  const change = (patch: Partial<Details>) =>
-    setDraft((current) => ({ ...current, booking: { ...current.booking, ...patch } }))
+  const change = (patch: BookingPatch) =>
+    setDraft((current) => ({ ...current, booking: patchBooking(current.booking, patch) }))
   const { references } = useDesk()
-  const level = references?.services.find(
-    (s) => s.id === booking.serviceId || (!booking.serviceId && s.data.name === booking.service),
-  )
+  const level = serviceFor(booking, references?.services)
   const fields = { booking, change }
 
   return (
@@ -75,7 +75,7 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
               {...fields}
               driverId={driverId}
               drivers={drivers}
-              assign={(id) => setDraft({ ...draft, driverId: id })}
+              assign={(id) => setDraft((current) => ({ ...current, driverId: id }))}
             />
           </div>
           <div className="ow-book-payment">

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { Board, Draft, Search } from '../models/rides.ts'
-import {useDraftGuard} from './guard.ts'
+import { useDraftGuard } from './guard.ts'
 import { unconfirmed, RideError } from '../models/rides.ts'
 import type { Page } from '../models/navigation.ts'
 import type { Operations, References, Routing } from '../repositories/operations.ts'
@@ -38,13 +38,13 @@ export function useData<T>(load: () => Promise<T>, watch = true) {
 // Retain exactly the submitted closure and key if the connection was lost.
 // A retry cannot accidentally submit the current, possibly edited form.
 type Attempt = { execute: () => Promise<unknown>; success: (value: unknown) => void }
-export function useCommand(describe: (e: unknown) => string,onConflict?:()=>void) {
+export function useCommand(describe: (e: unknown) => string, onConflict?: () => void) {
   const lock = useRef(false)
   const mounted = useRef(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState<Attempt | null>(null)
-  useDraftGuard(false,busy,!!retry)
+  useDraftGuard(false, busy, !!retry)
   useEffect(() => {
     mounted.current = true
     return () => {
@@ -61,8 +61,8 @@ export function useCommand(describe: (e: unknown) => string,onConflict?:()=>void
       result = await attempt.execute()
     } catch (e) {
       if (mounted.current) {
-        setRetry(unconfirmed(e)?attempt:null)
-        if(e instanceof RideError&&e.status===409)onConflict?.()
+        setRetry(unconfirmed(e) ? attempt : null)
+        if (e instanceof RideError && e.status === 409) onConflict?.()
         setError(describe(e))
       }
       return
@@ -76,8 +76,10 @@ export function useCommand(describe: (e: unknown) => string,onConflict?:()=>void
     }
   }
   function submit<T>(execute: (key: string) => Promise<T>, success: (value: T) => void) {
+    // Only the dedicated retry control can replay an outstanding request.
+    if (retry || lock.current) return Promise.resolve()
     const key = crypto.randomUUID()
-    return run(retry ?? { execute: () => execute(key), success: (value) => success(value as T) })
+    return run({ execute: () => execute(key), success: (value) => success(value as T) })
   }
   return {
     busy,
@@ -89,11 +91,17 @@ export function useCommand(describe: (e: unknown) => string,onConflict?:()=>void
       if (!retry) setError('')
     },
     retry: retry ? () => void run(retry) : undefined,
+    stopRetrying: () => {
+      if (lock.current || !retry) return false
+      setRetry(null)
+      setError('')
+      return true
+    },
   }
 }
 export function useWrite() {
   const { describe, reload, notify } = useDesk()
-  const command = useCommand(describe,reload)
+  const command = useCommand(describe, reload)
   function save<T>(execute: (key: string) => Promise<T>, notice: string, done?: (value: T) => void) {
     return command.submit(execute, (value) => {
       reload()
@@ -104,7 +112,7 @@ export function useWrite() {
   return { ...command, save }
 }
 export type Task = ReturnType<typeof useCommand>
-export function Problem({ task }: { task: Task }) {
+export function Problem({ task, review }: { task: Task; review?: () => void }) {
   if (!task.error) return null
   return (
     <div className="desk-problem" role="alert">
@@ -112,6 +120,23 @@ export function Problem({ task }: { task: Task }) {
       {task.retry && (
         <button type="button" disabled={task.busy} onClick={task.retry}>
           Retry same request
+        </button>
+      )}
+      {task.retry && review && (
+        <button
+          type="button"
+          disabled={task.busy}
+          onClick={() => {
+            if (
+              window.confirm(
+                'This request may already have succeeded. Stop retrying, discard this draft and check the latest saved records?',
+              ) &&
+              task.stopRetrying()
+            )
+              review()
+          }}
+        >
+          Check saved records
         </button>
       )}
     </div>

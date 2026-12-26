@@ -3,12 +3,18 @@ import type { Booking, Driver, Guest } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 import { TripRoute } from './RouteMap.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
-import { withAccount, withCustomer, withService, allowedPayments } from '../../core/models/customer.ts'
+import {
+  serviceFor,
+  withAccount,
+  withCustomer,
+  withService,
+  allowedPayments,
+} from '../../core/models/customer.ts'
 import { match, nameOf } from '../../core/models/display.ts'
 import type { Entry } from '../../core/repositories/operations.ts'
-import { pad } from './format.ts'
+import { pad, type BookingPatch } from './format.ts'
 
-type Fields = { booking: Booking; change: (patch: Partial<Booking>) => void }
+type Fields = { booking: Booking; change: (patch: BookingPatch) => void }
 
 export function Field({ label, ...input }: ComponentProps<'input'> & { label: string }) {
   return (
@@ -137,7 +143,7 @@ export function Contact({
   const { references } = useDesk()
   const customer = references?.customers.find((c) => c.id === booking.customerId)
   const g = booking.guest
-  const set = (patch: Partial<Guest>) => change({ guest: { ...g, ...patch } })
+  const set = (patch: Partial<Guest>) => change((previous) => ({ guest: { ...previous.guest, ...patch } }))
   return (
     <div className="ow-book-contact">
       {repository && (
@@ -146,13 +152,14 @@ export function Contact({
           handleError={handleError}
           choose={(guest) =>
             change({
+              ...withAccount(booking, undefined, references?.services ?? []),
               guest,
               customerId: undefined,
-              accountId: undefined,
-              payment: booking.payment === 'Invoice' ? 'External' : booking.payment,
             })
           }
-          chooseCustomer={(c) => change(withCustomer(booking, c, references?.accounts ?? [],references?.services??[]))}
+          chooseCustomer={(c) =>
+            change(withCustomer(booking, c, references?.accounts ?? [], references?.services ?? []))
+          }
         />
       )}
       {booking.customerId && (
@@ -304,8 +311,9 @@ export function Pickup({
   booking,
   change,
   showZone,
+  readOnly,
   children,
-}: Fields & { showZone?: boolean; children?: ReactNode }) {
+}: Fields & { showZone?: boolean; readOnly?: boolean; children?: ReactNode }) {
   const [date, time] = booking.pickupLocal.split('T')
   return (
     <>
@@ -339,7 +347,7 @@ export function Pickup({
           </select>
         </label>
       )}
-      <TripRoute booking={booking} change={change} detail={!!showZone} />
+      <TripRoute booking={booking} change={change} detail={!!showZone} readOnly={readOnly} />
       {children}
       <Field
         label="External Trip Id"
@@ -354,9 +362,7 @@ export function Pickup({
 export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy?: string }) {
   const { references } = useDesk()
   const services = references?.services ?? []
-  const level = services.find(
-    (v) => v.id === booking.serviceId || (!booking.serviceId && v.data.name === booking.service),
-  )
+  const level = serviceFor(booking, services)
   return (
     <>
       <label className="ow-book-field">
@@ -368,7 +374,14 @@ export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy
           disabled={!references}
           onChange={(e) => {
             const next = services.find((s) => s.id === e.target.value)
-            if(next)change(withService(booking,next,references?.accounts.find(a=>a.id===booking.accountId)))
+            if (next)
+              change(
+                withService(
+                  booking,
+                  next,
+                  references?.accounts.find((a) => a.id === booking.accountId),
+                ),
+              )
           }}
         >
           {!level && (
@@ -499,10 +512,8 @@ export function Assignment({
 export function Payment({ booking, change }: Fields) {
   const { references } = useDesk()
   const account = references?.accounts.find((v) => v.id === booking.accountId)
-  const service = references?.services.find(
-    (v) => v.id === booking.serviceId || (!booking.serviceId && v.data.name === booking.service),
-  )
-  const methods=allowedPayments(account,service)
+  const service = serviceFor(booking, references?.services)
+  const methods = allowedPayments(account, service)
   return (
     <>
       <label className="ow-book-field">
@@ -512,7 +523,7 @@ export function Payment({ booking, change }: Fields) {
           required={service?.data.corporate}
           onChange={(e) => {
             const next = references?.accounts.find((a) => a.id === e.target.value)
-            change(withAccount(booking,next,references?.services??[]))
+            change(withAccount(booking, next, references?.services ?? []))
           }}
         >
           <option value="">{service?.data.corporate ? 'Select corporate account' : 'Individual'}</option>

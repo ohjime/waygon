@@ -29,8 +29,10 @@ const amounts = {
 function Results({ id }: { id: string }) {
   const { operations, open } = useDesk()
   const read = useCallback(() => operations.report(id), [operations, id])
-  const { value: run, error } = useData(read)
-  if (!run) return error ? <LoadError error={error} /> : <p className="desk-empty">Opening report…</p>
+  // Saved reports are immutable. Only a new selection or an explicit retry reads one.
+  const { value: run, error, retry } = useData(read, false)
+  if (error) return <LoadError error={error} retry={retry} />
+  if (!run) return <p className="desk-empty">Opening report…</p>
   const columns: Column<Line>[] = [
     {
       label: run.kind === 'weekly' ? 'Week of' : (titles[run.kind as ReportType] ?? 'Group'),
@@ -95,7 +97,7 @@ function Results({ id }: { id: string }) {
 }
 
 export function Reports() {
-  const { operations } = useDesk()
+  const { operations, reload } = useDesk()
   const [kind, set] = useState<ReportType>('weekly')
   const [from, start] = useState(dayAfter(today(), -6))
   const [to, end] = useState(today())
@@ -160,7 +162,13 @@ export function Reports() {
           {cmd.busy ? 'Generating…' : 'Generate report'}
         </button>
       </form>
-      <Problem task={cmd} />
+      <Problem
+        task={cmd}
+        review={() => {
+          show('')
+          reload()
+        }}
+      />
       <LoadError error={error} />
       <div className="desk-rail report-rail">
         <aside aria-label="Saved reports">

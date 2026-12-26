@@ -1,4 +1,4 @@
-import {useDraftGuard} from '../../core/ui/guard.ts'
+import { useDraftGuard } from '../../core/ui/guard.ts'
 import { useState } from 'react'
 import { menus } from '../../core/models/navigation.ts'
 import { clock, minutes } from '../../core/models/display.ts'
@@ -11,8 +11,10 @@ import { BillingSettings } from './BillingSettings.tsx'
 import './settings.css'
 
 export function SettingsPage() {
-  const { references, page, operations } = useDesk()
-  const current = references?.settings
+  const { references, page, operations, reload } = useDesk()
+  const [saved, remember] = useState<Settings>()
+  const remote = references?.settings
+  const current = saved && (!remote || saved.version > remote.version) ? saved : remote
   const [draft, edit] = useState<Settings>()
   const [reset, advance] = useState(0)
   const task = useWrite()
@@ -21,7 +23,7 @@ export function SettingsPage() {
   if (!value) return <div className="desk-empty">Loading settings…</div>
   const title = menus.flatMap((m) => [...m.pages]).find((r) => r[0] === page)?.[1]
   const stale = !!draft && current?.version !== draft.version
-  const change = (patch: Partial<Settings>) => edit({ ...value, ...patch })
+  const change = (patch: Partial<Settings>) => edit((previous) => ({ ...(previous ?? value), ...patch }))
   function undo() {
     edit(undefined)
     task.clear()
@@ -29,7 +31,14 @@ export function SettingsPage() {
   }
   function save() {
     if (!draft || stale || task.locked) return
-    void task.save((key) => operations.saveSettings(key, draft), 'Fleet settings saved.', undo)
+    void task.save(
+      (key) => operations.saveSettings(key, draft),
+      'Fleet settings saved.',
+      (result) => {
+        remember({ ...draft, company: draft.company.trim(), version: result.version })
+        undo()
+      },
+    )
   }
   return (
     <>
@@ -64,7 +73,13 @@ export function SettingsPage() {
           {page === 'settings/integrations' && <Integrations value={value} change={change} />}
         </fieldset>
       </form>
-      <Problem task={task} />
+      <Problem
+        task={task}
+        review={() => {
+          undo()
+          reload()
+        }}
+      />
       <footer className="desk-actions">
         <button className="desk-button" type="button" disabled={task.locked || !draft} onClick={undo}>
           Discard changes

@@ -1,12 +1,14 @@
-import { useCallback, useState } from 'react'
-import type { Booking, Draft, Reservation as Record } from '../../core/models/rides.ts'
+import { useCallback, useRef, useState } from 'react'
+import type { Draft, Reservation as Record } from '../../core/models/rides.ts'
+import { serviceFor } from '../../core/models/customer.ts'
+import { SavedRoute } from './RouteMap.tsx'
 import { Popup } from './Controls.tsx'
 import { Assignment, Contact, Payment, Pickup, ServiceFields } from './Fields.tsx'
 import { emptyRates } from '../../core/models/rates.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { money } from '../../core/models/display.ts'
 import { TripActions, nextStage, type Action } from './TripActions.tsx'
-import { logTime, progressLabel, repeatBooking } from './format.ts'
+import { logTime, progressLabel, repeatBooking, patchBooking, type BookingPatch } from './format.ts'
 import { Pricing, RateType, Surcharges, Quote } from './Pricing.tsx'
 import { useLiveRead } from '../../core/ui/useLiveRead.ts'
 import { type DrawerProps, useSave } from './useSave.ts'
@@ -42,8 +44,9 @@ function Editor({
   ride,
   refresh,
   initialMessages,
+  readFailed,
   ...props
-}: DrawerProps & { initialMessages?: boolean; ride: Record; refresh: () => void }) {
+}: DrawerProps & { initialMessages?: boolean; ride: Record; refresh: () => void; readFailed: boolean }) {
   const { drivers, saving, close, handleError } = props
   const [edit, setEdit] = useState<(Draft & { version: number }) | null>(null)
   const [formKey, clearForm] = useState(0)
@@ -55,6 +58,7 @@ function Editor({
   const [action, show] = useState<Action | undefined>(() =>
     initialMessages ? { type: 'messages', ride } : undefined,
   )
+  const form = useRef<HTMLFormElement>(null)
   const [quote, showQuote] = useState(false)
   const stage = nextStage(ride)
   const billing = references?.settings.billing
@@ -62,7 +66,7 @@ function Editor({
     setActions(false)
     show({ type, ride })
   }
-  const service = references?.services.find((r) => r.id === booking.serviceId)
+  const service = serviceFor(booking, references?.services)
   const rates =
     booking.rates ??
     (booking.serviceId === ride.booking.serviceId ? ride.fare?.rates : undefined) ??
@@ -70,17 +74,19 @@ function Editor({
     emptyRates
   const stale = version !== ride.version || (confirm && confirm.version !== ride.version)
   const canEdit = ride.progress === 'scheduled'
+  const locked = saving || !canEdit || !!stale || !!uncertain
   const canCancel = ['scheduled', 'en_route', 'arrived'].includes(ride.progress)
   const fields = {
     booking,
-    change: (patch: Partial<Booking>) =>
+    change: (patch: BookingPatch) =>
       setEdit((previous) => ({
-        booking: { ...(previous?.booking ?? booking), ...patch },
         driverId,
         version,
+        ...previous,
+        booking: patchBooking(previous?.booking ?? booking, patch),
       })),
   }
-  const assign = (id: string) => setEdit({ booking, driverId: id, version })
+  const assign = (id: string) => setEdit((previous) => ({ booking, version, ...previous, driverId: id }))
   const driver = drivers.find((d) => d.id === ride.driverId)
   function discard() {
     setActions(false)
@@ -100,22 +106,19 @@ function Editor({
       <form
         className="ow-book-scroll"
         id="reservation"
+        ref={form}
         autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault()
           update()
         }}
       >
-        <fieldset
-          key={version + '-' + formKey}
-          className="ow-book-grid ow-res-grid"
-          disabled={saving || !canEdit || !!stale || !!uncertain}
-        >
-          <div>
+        <div key={version + '-' + formKey} className="ow-book-grid ow-res-grid">
+          <fieldset disabled={locked}>
             <h3 className="ow-passenger">Passenger</h3>
             <details
               className="ow-customer"
-              onInvalid={(e) => {
+              onInvalidCapture={(e) => {
                 e.currentTarget.open = true
               }}
             >
@@ -137,39 +140,46 @@ function Editor({
             {ride.reviewFare && (
               <p className="ow-assignment-status">Driver changed the route. Review the fare before closing.</p>
             )}
-          </div>
+          </fieldset>
           <div>
-            <Pickup {...fields} showZone />
-            <h3>
-              <span aria-hidden="true">$</span>Pricing
-              {canEdit && <RateType value={rates} set={(rates) => fields.change({ rates })} />}
-              <small>
-                {booking.rates ? 'Override' : (ride.fare?.source ?? 'Service rates')} · {ride.billing}
-              </small>
-            </h3>
-            <Pricing
-              key={(booking.serviceId ?? '') + rates.mode}
-              value={rates}
-              set={(rates) => fields.change({ rates })}
-            >
-              <Payment {...fields} />
-            </Pricing>
-            <Surcharges {...fields} />
-            {ride.fare && <p className="ow-quote-total">Booked estimate · {money(ride.fare.charges.total)}</p>}
-            {booking.rates && (
-              <button
-                className="ow-res-log"
-                type="button"
-                onClick={() => {
-                  fields.change({ rates: undefined })
-                  clearForm((n) => n + 1)
-                }}
+            <fieldset disabled={locked}>
+              <Pickup {...fields} showZone readOnly={!canEdit} />
+            </fieldset>
+            {!canEdit && <SavedRoute booking={booking} />}
+            <fieldset className="ow-res-pricing" disabled={locked}>
+              <h3>
+                <span aria-hidden="true">$</span>Pricing
+                {canEdit && <RateType value={rates} set={(rates) => fields.change({ rates })} />}
+                <small>
+                  {booking.rates ? 'Override' : (ride.fare?.source ?? 'Service rates')} · {ride.billing}
+                </small>
+              </h3>
+              <Pricing
+                key={(booking.serviceId ?? '') + rates.mode}
+                value={rates}
+                set={(rates) => fields.change({ rates })}
               >
-                Reset pricing
-              </button>
-            )}
+                <Payment {...fields} />
+              </Pricing>
+              <Surcharges {...fields} />
+              {ride.fare && (
+                <p className="ow-quote-total">Booked estimate · {money(ride.fare.charges.total)}</p>
+              )}
+              {booking.rates && (
+                <button
+                  className="ow-res-log"
+                  type="button"
+                  onClick={() => {
+                    fields.change({ rates: undefined })
+                    clearForm((n) => n + 1)
+                  }}
+                >
+                  Reset pricing
+                </button>
+              )}
+            </fieldset>
           </div>
-        </fieldset>
+        </div>
       </form>
       {stale && !uncertain ? (
         <div role="alert" className="ow-drawer-message">
@@ -209,7 +219,7 @@ function Editor({
               type="button"
               onClick={() => {
                 setActions(false)
-                showQuote(true)
+                if (form.current?.reportValidity()) showQuote(true)
               }}
             >
               Quote
@@ -285,6 +295,13 @@ function Editor({
       {action && (
         <TripActions
           action={action}
+          blocked={
+            readFailed
+              ? 'Cannot verify this reservation. Close this dialog and reload the ride.'
+              : action.ride.version !== ride.version
+                ? 'This ride changed. Close this dialog and review the latest reservation before continuing.'
+                : undefined
+          }
           close={() => show(undefined)}
           done={() => {
             show(undefined)
@@ -377,7 +394,7 @@ export function Reservation({
         </div>
       )}
       {ride ? (
-        <Editor refresh={refresh} ride={ride} {...props} />
+        <Editor refresh={refresh} ride={ride} readFailed={!!error} {...props} />
       ) : (
         !error && (
           <p className="ow-empty" role="status">

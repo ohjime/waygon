@@ -1,4 +1,4 @@
-import {keepOpen,useDraftGuard} from './guard.ts'
+import { keepOpen, useDraftGuard } from './guard.ts'
 import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { Problem, type Task } from './desk.tsx'
 
@@ -54,42 +54,56 @@ type NumericProps = {
   clear?: () => void
   required?: boolean
 }
-export function Numeric(props:NumericProps) {
- return <BoundedNumber key={[props.min,props.max,props.scale].join(':')} {...props}/>
+export function Numeric({ label, hint, ...props }: NumericProps) {
+  return (
+    <Field label={label} hint={hint}>
+      <NumberInput key={[props.min, props.max, props.scale].join(':')} {...props} />
+    </Field>
+  )
 }
-function BoundedNumber({
-  label,
+export function NumberInput({
   value,
   set,
   min = 0,
   max = 9999999,
   scale = 1,
-  hint,
+  accessibleName,
   clear,
   required = true,
-}: NumericProps) {
-  const [raw, edit] = useState<string>()
+}: Omit<NumericProps, 'label' | 'hint'> & { accessibleName?: string }) {
+  // Retain an unfinished decimal while editing. A changed value from a
+  // route estimate, reset or service selection always takes precedence.
+  const [input, edit] = useState<{ text: string; expected?: number }>()
+  const current = input && input.expected === value
+  if (input && !current) edit(undefined)
   return (
-    <Field label={label} hint={hint}>
-      <input
-        type="number"
-        inputMode={scale === 1 ? 'numeric' : 'decimal'}
-        required={required}
-        min={min / scale}
-        max={max / scale}
-        step={1 / scale}
-        value={raw ?? (value == null ? '' : (value / scale).toFixed(Math.round(Math.log10(scale))))}
-        onChange={(e) => {
-          const el = e.currentTarget
-          edit(el.value)
-          if (el.value === '') clear?.()
-          else if (el.validity.valid) set(Math.round(el.valueAsNumber * scale))
-        }}
-        onBlur={(e) => {
-          if (e.currentTarget.validity.valid) edit(undefined)
-        }}
-      />
-    </Field>
+    <input
+      aria-label={accessibleName}
+      type="number"
+      inputMode={scale === 1 ? 'numeric' : 'decimal'}
+      required={required}
+      min={min / scale}
+      max={max / scale}
+      step={1 / scale}
+      value={current ? input.text : value == null ? '' : (value / scale).toFixed(Math.round(Math.log10(scale)))}
+      onChange={(e) => {
+        const el = e.currentTarget
+        const text = el.value
+        if (el.validity.badInput || (text !== '' && !el.validity.valid)) {
+          edit({ text, expected: value })
+        } else if (text === '') {
+          edit({ text, expected: clear ? undefined : value })
+          clear?.()
+        } else {
+          const expected = Math.round(el.valueAsNumber * scale)
+          edit({ text, expected })
+          set(expected)
+        }
+      }}
+      onBlur={(e) => {
+        if (e.currentTarget.validity.valid) edit(undefined)
+      }}
+    />
   )
 }
 export function Toggle({
@@ -154,6 +168,7 @@ export function Modal({
   wide = false,
   busy = false,
   dirty = false,
+  uncertain = false,
 }: {
   title: string
   close: () => void
@@ -161,9 +176,10 @@ export function Modal({
   wide?: boolean
   busy?: boolean
   dirty?: boolean
+  uncertain?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
-  useDraftGuard(dirty,busy)
+  useDraftGuard(dirty, busy, uncertain)
   const [confirm, ask] = useState(false)
   useLayoutEffect(() => {
     const dialog = ref.current!
@@ -173,7 +189,7 @@ export function Modal({
   function cancel() {
     if (busy) return
     if (confirm) ask(false)
-    else if (dirty) ask(true)
+    else if (dirty || uncertain) ask(true)
     else close()
   }
   return (
@@ -198,13 +214,16 @@ export function Modal({
       <div hidden={confirm}>{children}</div>
       {confirm && (
         <section className="desk-body">
-          <h3>Discard unsaved changes?</h3>
+          <h3>{uncertain ? 'Close without confirming the result?' : 'Discard unsaved changes?'}</h3>
+          {uncertain && (
+            <p>The server may have saved this request. Check the saved records before submitting it again.</p>
+          )}
           <div className="desk-actions">
             <button type="button" className="desk-button" onClick={() => ask(false)}>
-              Keep editing
+              {uncertain ? 'Return to request' : 'Keep editing'}
             </button>
             <button type="button" className="desk-danger" onClick={close}>
-              Discard
+              {uncertain ? 'Close and check records' : 'Discard'}
             </button>
           </div>
         </section>
@@ -221,6 +240,8 @@ export function Editor({
   action = 'Save',
   extra,
   disabled = false,
+  readOnly = false,
+  blocked,
   danger = false,
   dirty = false,
   wide,
@@ -233,21 +254,28 @@ export function Editor({
   action?: string
   extra?: ReactNode
   disabled?: boolean
+  readOnly?: boolean
+  blocked?: string
   danger?: boolean
   dirty?: boolean
   wide?: boolean
 }) {
   return (
-    <Modal title={title} close={close} busy={task.busy} dirty={dirty || task.uncertain} wide={wide}>
+    <Modal title={title} close={close} busy={task.busy} dirty={dirty} uncertain={task.uncertain} wide={wide}>
       <form
         className="desk-editor"
         autoComplete="off"
         onSubmit={(e) => {
           e.preventDefault()
-          if (!task.locked && !disabled) submit()
+          if (!task.locked && !disabled && !blocked) submit()
         }}
       >
-        <fieldset className="desk-body" disabled={task.locked}>
+        {blocked && (
+          <div role="alert" className="desk-problem">
+            {blocked}
+          </div>
+        )}
+        <fieldset className="desk-body" disabled={readOnly || !!blocked || task.locked}>
           {children}
         </fieldset>
         <Problem task={task} />
@@ -266,7 +294,7 @@ export function Editor({
           <button
             className={danger ? 'desk-danger' : 'desk-primary'}
             type="submit"
-            disabled={disabled || task.locked}
+            disabled={disabled || !!blocked || task.locked}
           >
             {task.busy ? 'Saving…' : action}
           </button>

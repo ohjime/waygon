@@ -1,6 +1,7 @@
 import type { Reservation, Progress } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { Confirm } from '../../core/ui/Status.tsx'
+import { GuestContact } from './NotifyGuest.tsx'
 import { CloseBill } from './CloseBill.tsx'
 import { Conversation } from './Conversation.tsx'
 import { progressLabel } from './format.ts'
@@ -12,22 +13,32 @@ const transitions: Partial<Record<Progress, Stage>> = {
   arrived: 'in_progress',
   in_progress: 'completed',
 }
-import { GuestContact } from './NotifyGuest.tsx'
 
 export function nextStage(ride: Reservation) {
   return ride.driverId && ride.billing === 'open' ? transitions[ride.progress] : undefined
 }
 export type Action = { type: 'progress' | 'bill' | 'messages' | 'notify' | 'archive'; ride: Reservation }
-export function TripActions({ action, close, done }: { action: Action; close: () => void; done: () => void }) {
+export function TripActions({
+  action,
+  blocked,
+  close,
+  done,
+}: {
+  action: Action
+  blocked?: string
+  close: () => void
+  done: () => void
+}) {
   const { operations } = useDesk()
   const { type, ride } = action
-  if (type === 'notify') return <GuestContact ride={ride} close={close} />
-  if (type === 'messages') return <Conversation ride={ride} close={close} />
-  if (type === 'bill') return <CloseBill ride={ride} close={close} done={done} />
+  if (type === 'notify') return <GuestContact ride={ride} blocked={blocked} close={close} />
+  if (type === 'messages') return <Conversation ride={ride} blocked={blocked} close={close} />
+  if (type === 'bill') return <CloseBill ride={ride} blocked={blocked} close={close} done={done} />
   if (type === 'archive') {
     const text = ride.archived ? 'Restore' : 'Archive'
     return (
       <Confirm
+        blocked={blocked}
         title={text + ' ' + ride.id + '?'}
         close={close}
         done={done}
@@ -49,6 +60,7 @@ export function TripActions({ action, close, done }: { action: Action; close: ()
   if (!stage) return null
   return (
     <Confirm
+      blocked={blocked}
       title={ride.id + ' · ' + progressLabel(stage) + '?'}
       action={'Mark ' + progressLabel(stage)}
       danger={false}

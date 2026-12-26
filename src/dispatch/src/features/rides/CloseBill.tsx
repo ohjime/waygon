@@ -1,37 +1,56 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { Charges, Reservation } from '../../core/models/rides.ts'
 import type { Adjustment } from '../../core/repositories/operations.ts'
 import { useDesk, useWrite } from '../../core/ui/desk.tsx'
 import { Amounts } from '../../core/ui/Amounts.tsx'
 import { Editor, Input, Numeric, Toggle } from '../../core/ui/Forms.tsx'
 
-export function CloseBill({ ride, close, done }: { ride: Reservation; close: () => void; done: () => void }) {
+export function CloseBill({
+  ride,
+  close,
+  done,
+  blocked,
+}: {
+  blocked?: string
+  ride: Reservation
+  close: () => void
+  done: () => void
+}) {
   const { operations, describe } = useDesk()
   const [terms, set] = useState<Adjustment>({})
-  const [charges, show] = useState<Charges>()
+  const [preview, show] = useState<{ charges: Charges; terms: Adjustment }>()
+  const previewing = useRef(false)
+  const charges = preview?.charges
   const [pending, wait] = useState(false)
   const [error, fail] = useState('')
   const cmd = useWrite()
   const { payment } = ride.booking
   const review = !ride.fare || ride.reviewFare || terms.honorBookedMethod
   function patch(part: Adjustment) {
+    if (previewing.current || preview || cmd.locked || blocked) return
     set({ ...terms, ...part })
     fail('')
     show(undefined)
   }
   async function next() {
-    if (charges) {
-      await cmd.save((key) => operations.close(key, ride, terms), 'Billing closed for ' + ride.id + '.', done)
+    if (blocked || cmd.locked || previewing.current) return
+    if (preview) {
+      await cmd.save(
+        (key) => operations.close(key, ride, preview.terms),
+        'Billing closed for ' + ride.id + '.',
+        done,
+      )
       return
     }
-    if (pending) return
+    previewing.current = true
     wait(true)
     fail('')
     try {
-      show(await operations.billPreview(ride, terms))
+      show({ terms, charges: await operations.billPreview(ride, terms) })
     } catch (e) {
       fail(describe(e))
     } finally {
+      previewing.current = false
       wait(false)
     }
   }
@@ -42,6 +61,8 @@ export function CloseBill({ ride, close, done }: { ride: Reservation; close: () 
       close={close}
       task={cmd}
       disabled={pending}
+      readOnly={pending}
+      blocked={blocked}
       dirty={Object.keys(terms).length > 0}
       action={
         pending
@@ -57,7 +78,7 @@ export function CloseBill({ ride, close, done }: { ride: Reservation; close: () 
           <button
             type="button"
             className="desk-button desk-left"
-            disabled={cmd.locked}
+            disabled={cmd.locked || !!blocked}
             onClick={() => {
               cmd.clear()
               show(undefined)

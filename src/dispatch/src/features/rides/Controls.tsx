@@ -1,4 +1,4 @@
-import {keepOpen} from '../../core/ui/guard.ts'
+import { keepOpen } from '../../core/ui/guard.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Driver, Filter, Search } from '../../core/models/rides.ts'
 import { allRides, filters, logTime } from './format.ts'
@@ -168,7 +168,8 @@ export function Controls({
     if (query.trim() === value.query) return
     const timer = setTimeout(() => search({ query: query.trim() }), 300)
     return () => clearTimeout(timer)
-  }, [query, search, value])
+  }, [query, search, value.query])
+  const apply = (patch: Partial<Search>) => search({ query: query.trim(), ...patch })
   const close = () => setPopup(null)
   const filtered = value.billing !== 'all' || value.driverId !== ''
   return (
@@ -196,7 +197,7 @@ export function Controls({
         className="ow-status"
         aria-label="Status"
         value={value.status}
-        onChange={(e) => search({ status: e.target.value as Filter })}
+        onChange={(e) => apply({ status: e.target.value as Filter })}
       >
         {Object.entries(filters).map(([key, label]) => (
           <option key={key} value={key}>
@@ -245,10 +246,10 @@ export function Controls({
               onSubmit={(e) => {
                 e.preventDefault()
                 const form = new FormData(e.currentTarget)
-                if (popup === 'Pickup date') search({ date: String(form.get('date')) })
+                if (popup === 'Pickup date') apply({ date: String(form.get('date')) })
                 else {
                   const billing = form.get('billing') as Search['billing']
-                  search({ billing, driverId: String(form.get('driverId')) })
+                  apply({ billing, driverId: String(form.get('driverId')) })
                 }
                 close()
               }}
@@ -289,7 +290,11 @@ export function Controls({
                 <button
                   type="button"
                   onClick={() => {
-                    search(popup === 'Pickup date' ? { date: '' } : allRides)
+                    if (popup === 'Pickup date') apply({ date: '' })
+                    else {
+                      setQuery('')
+                      search(allRides)
+                    }
                     close()
                   }}
                 >

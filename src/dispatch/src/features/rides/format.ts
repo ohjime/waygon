@@ -1,4 +1,4 @@
-import type { Draft, Filter, Progress, RideRow, Search } from '../../core/models/rides.ts'
+import type { Booking, Draft, Filter, Progress, RideRow, Search } from '../../core/models/rides.ts'
 
 export const allRides: Search = { status: 'all', date: '', driverId: '', query: '', billing: 'all' }
 // When two filters cannot match a ride, the last explicit choice wins.
@@ -64,6 +64,13 @@ export const logTime = (value: string) =>
     minute: '2-digit',
     second: '2-digit',
   })
+
+// Autofill can deliver several contact edits in one render. Merge each
+// nested change against the latest draft, including the previous edit.
+export type BookingPatch = Partial<Booking> | ((current: Booking) => Partial<Booking>)
+export function patchBooking(current: Booking, patch: BookingPatch): Booking {
+  return { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
+}
 
 export function newDraft(now: string): Draft {
   const when = new Date(now.slice(0, 16) + ':00Z')

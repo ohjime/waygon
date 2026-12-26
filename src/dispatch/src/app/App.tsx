@@ -1,8 +1,10 @@
-import {Boundary} from './Boundary.tsx'
-import {allowNavigation,rememberInterrupted} from '../core/ui/guard.ts'
+import { Boundary } from './Boundary.tsx'
+import { allowNavigation, rememberInterrupted } from '../core/ui/guard.ts'
 import { useCallback, useEffect, useState } from 'react'
 import '../core/theme.css'
 import { RepositoryContext, type Repositories } from '../core/context.ts'
+import type { Page } from '../core/models/navigation.ts'
+import type { Search } from '../core/models/rides.ts'
 import type { Session } from '../core/models/auth.ts'
 import { Playground } from '../examples/Playground.tsx'
 import { SignIn } from '../features/auth/SignIn.tsx'
@@ -23,21 +25,36 @@ export function App({ repositories }: { repositories: Repositories }) {
         operations={repositories.operations}
       />
     )
-  return <Boundary><Staff repositories={repositories} /></Boundary>
+  return (
+    <Boundary>
+      <Staff repositories={repositories} />
+    </Boundary>
+  )
 }
 function Staff({ repositories }: { repositories: Repositories }) {
   const { auth } = repositories
   const [session, setSession] = useState<Session>('checking')
-  const [route, setRoute] = useState(location.hash)
+  const [{ route, boardSearch }, setRoute] = useState<{ route: string; boardSearch?: Search }>({
+    route: location.hash,
+  })
+
+  // Keep passenger search text out of URLs and browser history. Commit the
+  // filter and route only after the current editor permits navigation.
+  const visitBoard = useCallback((page: Page, boardSearch: Search) => {
+    if (!allowNavigation()) return
+    const route = '#/' + page
+    history.pushState(null, '', route)
+    setRoute({ route, boardSearch })
+  }, [])
 
   useEffect(() => {
     const navigate = () => {
-      if(location.hash===route)return
-      if(!allowNavigation()){
-        history.replaceState(null,'',location.pathname+location.search+route)
+      if (location.hash === route) return
+      if (!allowNavigation()) {
+        history.replaceState(null, '', location.pathname + location.search + route)
         return
       }
-      setRoute(location.hash)
+      setRoute({ route: location.hash })
     }
     window.addEventListener('hashchange', navigate)
     return () => window.removeEventListener('hashchange', navigate)
@@ -50,8 +67,8 @@ function Staff({ repositories }: { repositories: Repositories }) {
       const next = await auth.session()
       // A transient check failure must not destroy an in-memory reservation
       // draft. Every API request still checks authorization on the server.
-      if (active && !(session === 'signedIn' && next === 'unavailable')){
-        if(session==='signedIn'&&next!=='signedIn')rememberInterrupted()
+      if (active && !(session === 'signedIn' && next === 'unavailable')) {
+        if (session === 'signedIn' && next !== 'signedIn') rememberInterrupted()
         setSession(next)
       }
     }
@@ -71,20 +88,26 @@ function Staff({ repositories }: { repositories: Repositories }) {
   }, [session, auth])
 
   useEffect(() => {
-    tabs.onmessage = event => {rememberInterrupted();setSession(event.data==='localLogout'?'localLogout':'signedOut')}
+    tabs.onmessage = (event) => {
+      rememberInterrupted()
+      setSession(event.data === 'localLogout' ? 'localLogout' : 'signedOut')
+    }
     return () => {
       tabs.onmessage = null
     }
   }, [])
 
-  const expire = useCallback(() => {rememberInterrupted();setSession('signedOut')}, [])
+  const expire = useCallback(() => {
+    rememberInterrupted()
+    setSession('signedOut')
+  }, [])
 
   async function signOut() {
     const result = await auth.logout()
     if (result === 'failed') return false
     history.replaceState(null, '', '/')
     setSession(result === 'done' ? 'signedOut' : 'localLogout')
-    tabs.postMessage(result==='done'?'signedOut':'localLogout')
+    tabs.postMessage(result === 'done' ? 'signedOut' : 'localLogout')
     return true
   }
 
@@ -106,6 +129,8 @@ function Staff({ repositories }: { repositories: Repositories }) {
   return (
     <Rides
       route={route}
+      boardSearch={boardSearch}
+      visitBoard={visitBoard}
       operations={repositories.operations}
       repository={repositories.rides}
       onExpired={expire}

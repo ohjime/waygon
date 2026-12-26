@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { match, money } from '../../core/models/display.ts'
 import { edmonton } from '../../core/models/map.ts'
 import { navigate } from '../../core/models/navigation.ts'
@@ -42,14 +42,24 @@ export function PricingPage() {
   const [tab, filter] = useState<'active' | 'archived'>('active')
   const [local, set] = useState<Rule>()
   const rows = references?.rules.filter((r) => r.kind === kind) ?? []
-  const current = detail ? rows.find((r) => r.id === detail) : local
+  // Remove the editor and its navigation guard before leaving its detail URL.
+  const [leaving, dismiss] = useState<string>()
+  const current = detail && detail !== leaving ? rows.find((r) => r.id === detail) : local
+  useLayoutEffect(() => {
+    if (!leaving) return
+    if (detail === leaving) navigate(page)
+    else dismiss(undefined)
+  }, [leaving, detail, page])
   function open(rule: Rule) {
     if (rule.id && (kind === 'service' || kind === 'group')) navigate(page, rule.id)
-    else set(rule)
+    else {
+      if (detail) dismiss(detail)
+      set(rule)
+    }
   }
   function close() {
     set(undefined)
-    if (detail) navigate(page)
+    if (detail) dismiss(detail)
   }
   const title = titles[kind]
   const label = (id: string | undefined, any: string) =>
@@ -92,7 +102,11 @@ export function PricingPage() {
   if (kind === 'service' || kind === 'group')
     columns.push(
       { label: 'Fare type', value: (r) => (r.data.rates?.mode === 'custom' ? 'Distance and time' : 'Flat') },
-      { label: 'Base', value: (r) => money(r.data.rates?.base ?? 0),sortValue:r=>r.data.rates?.base??0 },
+      {
+        label: 'Base',
+        value: (r) => money(r.data.rates?.base ?? 0),
+        sortValue: (r) => r.data.rates?.base ?? 0,
+      },
       { label: 'Surcharges', value: (r) => r.data.fees?.length ?? 0 },
     )
   columns.push({ label: 'Notes', value: (r) => r.data.description })
@@ -112,7 +126,7 @@ export function PricingPage() {
         <div className="desk-spacer" />
         <SearchBox label={'Search ' + title.toLowerCase()} value={query} change={search} />
       </div>
-      {detail && !current && references && (
+      {detail && !leaving && !current && references && (
         <div role="alert">
           No matching {singular[kind].toLowerCase()}.
           <button className="desk-link" onClick={close}>
@@ -147,7 +161,8 @@ function RuleEditor({ rule, close }: { rule: Rule; close: () => void }) {
   const priced = kind === 'service' || kind === 'group'
   const coupon = kind === 'coupon'
   const dirty = data !== original.data
-  const fields = { data, change: (patch: Partial<Detail>) => set({ ...data, ...patch }) }
+  const stale = rule.version !== original.version
+  const fields = { data, change: (patch: Partial<Detail>) => set((previous) => ({ ...previous, ...patch })) }
   if (archive)
     return (
       <Confirm
@@ -155,9 +170,11 @@ function RuleEditor({ rule, close }: { rule: Rule; close: () => void }) {
         close={() => ask(false)}
         done={close}
         action="Archive"
+        disabled={stale}
         save={(key) => operations.saveRule(key, { ...original, archived: true })}
         notice={name + ' archived.'}
       >
+        {stale && <p role="alert">This rule changed. Reopen it to review the latest version.</p>}
         <p>Remove {original.data.name} from new quotes and bookings? You can restore it from Archived.</p>
       </Confirm>
     )
@@ -169,7 +186,7 @@ function RuleEditor({ rule, close }: { rule: Rule; close: () => void }) {
       task={task}
       dirty={dirty}
       action={archived ? 'Restore' : 'Save'}
-      disabled={(!archived && !dirty) || data.fees?.some((f) => f.startMinute >= f.endMinute)}
+      disabled={stale || (!archived && !dirty) || data.fees?.some((f) => f.startMinute >= f.endMinute)}
       submit={() =>
         void task.save(
           (key) => operations.saveRule(key, { ...original, data, archived: false }),
@@ -183,7 +200,7 @@ function RuleEditor({ rule, close }: { rule: Rule; close: () => void }) {
           <button
             className="desk-danger desk-left"
             type="button"
-            disabled={task.locked || dirty}
+            disabled={task.locked || dirty || stale}
             onClick={() => ask(true)}
           >
             Archive
@@ -191,9 +208,7 @@ function RuleEditor({ rule, close }: { rule: Rule; close: () => void }) {
         )
       }
     >
-      {rule.version !== original.version && (
-        <p role="alert">This rule has changed. Reopen it to review the latest version.</p>
-      )}
+      {stale && <p role="alert">This rule has changed. Reopen it to review the latest version.</p>}
       <div className="desk-grid">
         <Input
           label={coupon ? 'Code' : 'Name'}

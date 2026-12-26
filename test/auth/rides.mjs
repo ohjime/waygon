@@ -143,6 +143,18 @@ export async function checkRides(context, base) {
   assert.equal(await page.getByLabel('Search rides').inputValue(), '')
   await button(page, 'Clear filters').click()
   await rows.first().waitFor()
+  // Changing a toolbar filter should keep the current search, even while typing.
+  const filtered = page.waitForResponse(r => r.url() === requestPath + '/search' &&
+    r.request().postDataJSON().status === 'scheduled' &&
+    r.request().postDataJSON().query === 'P42' && r.ok())
+  await page.getByLabel('Search rides').fill('P42')
+  await page.getByLabel('Status', { exact: true }).selectOption('scheduled')
+  await filtered
+  assert.equal(await page.getByLabel('Search rides').inputValue(), 'P42')
+  await button(page, 'Filters').click()
+  await button(page.getByRole('dialog', { name: 'Filters' }), 'Clear filters').click()
+  assert.equal(await page.getByLabel('Search rides').inputValue(), '')
+  await rows.first().waitFor()
   await button(page, 'Any Date').click()
   await page.getByLabel('Pickup date in Edmonton').fill('2026-12-27')
   await button(page, 'Apply').click()
@@ -222,6 +234,11 @@ export async function checkRides(context, base) {
   const contact = details.locator('details.ow-customer')
   await contact.locator('summary').click()
   await contact.getByLabel('Email').fill('invalid')
+  await contact.locator('summary').click()
+  await button(details, 'Actions').click()
+  await button(details, 'Quote').click()
+  await contact.getByLabel('Email').waitFor()
+  assert.equal(await page.getByRole('dialog',{name:'Fare estimate'}).count(),0)
   await contact.locator('summary').click()
   await button(details, 'Update').click()
   await contact.getByLabel('Email').waitFor()

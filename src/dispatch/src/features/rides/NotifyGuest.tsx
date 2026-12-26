@@ -33,9 +33,9 @@ export function NotificationLog({ id }: { id: string }) {
   )
 }
 
-type Props = { ride: Reservation; close: () => void }
+type Props = { blocked?: string; ride: Reservation; close: () => void }
 type Channel = MessageOptions['channel']
-export function GuestContact({ ride, close }: Props) {
+export function GuestContact({ ride, close, blocked }: Props) {
   const [channel, choose] = useState<Channel>(ride.booking.guest.email ? 'email' : 'sms')
   const { references } = useDesk()
   if (!references)
@@ -46,7 +46,8 @@ export function GuestContact({ ride, close }: Props) {
     )
   return (
     <GuestPreview
-      key={channel + '-' + references.settings.version}
+      key={channel}
+      blocked={blocked}
       ride={ride}
       close={close}
       channel={channel}
@@ -57,6 +58,7 @@ export function GuestContact({ ride, close }: Props) {
 }
 
 function GuestPreview({
+  blocked,
   ride,
   close,
   channel,
@@ -71,24 +73,30 @@ function GuestPreview({
   const { id, version } = ride
   const purpose = ride.progress === 'scheduled' ? 'confirmation' : 'receipt'
   const task = useWrite()
-  const [consent, allow] = useState(false)
-  const [risk, accept] = useState(false)
-  const read = useCallback(
-    () =>
-      Promise.all([
-        operations.connections(),
-        operations.deliveries(id),
-        operations.previewMessage(id, { version, settingsVersion, channel, purpose }),
-      ]),
-    [channel, purpose, operations, id, version, settingsVersion],
+  // Keep the submitted command across live policy refreshes. A new policy
+  // requires a new preview and consent, even with the same recipient.
+  const [approved, allow] = useState<number>()
+  const [riskFor, accept] = useState<string>()
+  const consent = approved === settingsVersion
+  const read = useCallback(async () => {
+    const [connections, deliveries, preview] = await Promise.all([
+      operations.connections(),
+      operations.deliveries(id),
+      operations.previewMessage(id, { version, settingsVersion, channel, purpose }),
+    ])
+    return { connections, deliveries, preview, settingsVersion }
+  }, [channel, purpose, operations, id, version, settingsVersion])
+  const { value: result, error, pending } = useData(read)
+  const value = result?.settingsVersion === settingsVersion ? result : undefined
+  const enabled = !!value?.connections[channel].enabled
+  const prior = value?.deliveries.find(
+    (d) => d.channel === channel && d.purpose === purpose && d.version === version,
   )
-  const { value, error, pending } = useData(read)
-  const enabled = !!value?.[0][channel].enabled
-  const prior = value?.[1].find((d) => d.channel === channel && d.purpose === purpose && d.version === version)
   const uncertain = prior?.state === 'uncertain'
   const failed = prior && ['rejected', 'superseded', 'expired', 'disabled', 'uncertain'].includes(prior.state)
-  const blocked = prior && !failed
-  const preview = value?.[2]
+  const submitted = prior && !failed
+  const preview = value?.preview
+  const risk = !!prior && riskFor === String(prior.id) && consent
   function submit() {
     void task.save(
       (key) =>
@@ -108,12 +116,13 @@ function GuestPreview({
   return (
     <Editor
       task={task}
+      blocked={blocked}
       title={'Passenger ' + purpose + ' · ' + id}
       close={close}
       action={failed ? 'Retry delivery' : 'Queue delivery'}
       dirty={consent || risk}
       submit={submit}
-      disabled={!enabled || !!error || pending || !preview || !!blocked || !consent || (uncertain && !risk)}
+      disabled={!enabled || !!error || pending || !preview || !!submitted || !consent || (uncertain && !risk)}
     >
       <Field label="Delivery method">
         <select value={channel} onChange={(e) => choose(e.target.value as Channel)}>
@@ -137,19 +146,23 @@ function GuestPreview({
               <DeliveryList items={[prior]} />
             </>
           )}
-          {blocked && <p>This message was already submitted.</p>}
-          {enabled && !blocked && (
+          {submitted && <p>This message was already submitted.</p>}
+          {enabled && !submitted && (
             <>
               <Toggle
                 label="I verified this recipient and their consent to receive this message"
                 value={consent}
-                change={allow}
+                change={(on) => {
+                  allow(on ? settingsVersion : undefined)
+                  accept(undefined)
+                }}
               />
               {uncertain && (
                 <Toggle
                   label="The last result is unknown. I have checked with the provider and understand the risk of a duplicate."
                   value={risk}
-                  change={accept}
+                  disabled={!consent}
+                  change={(on) => accept(on ? String(prior.id) : undefined)}
                 />
               )}
             </>

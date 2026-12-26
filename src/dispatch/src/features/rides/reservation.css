@@ -1,3 +1,12 @@
+.ow-res-grid fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ow-res-grid .ow-res-pricing {
+  margin-top: 12px;
+}
 .ow-res-grid > div {
   min-width: 0;
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import {keepOpen,allowNavigation,useDraftGuard,interrupted,clearInterrupted} from '../../core/ui/guard.ts'
+import { keepOpen, allowNavigation, useDraftGuard, interrupted, clearInterrupted } from '../../core/ui/guard.ts'
 import { DeskContext, type Desk } from '../../core/ui/desk.tsx'
-import { pageFromHash, ridesPages, navigate, type Page } from '../../core/models/navigation.ts'
+import { pageFromHash, ridesPages, type Page } from '../../core/models/navigation.ts'
 import { serviceDefaults, type Operations } from '../../core/repositories/operations.ts'
 import { useLiveRead } from '../../core/ui/useLiveRead.ts'
 import '../../core/ui/desk.css'
@@ -10,7 +10,7 @@ import type { RideRepository } from '../../core/repositories/rides.ts'
 import { useActivitySound, ActivityLinks, Threads } from './Activity.tsx'
 import { Booking } from './Booking.tsx'
 import { Controls, Roster, Sidebar, Popup } from './Controls.tsx'
-import { allRides,mergeSearch, newDraft, repeatBooking } from './format.ts'
+import { allRides, mergeSearch, newDraft, repeatBooking } from './format.ts'
 import { RideTable } from './RideTable.tsx'
 import { Reservation } from './Reservation.tsx'
 import type { Guard, NextStep } from './useSave.ts'
@@ -23,6 +23,8 @@ import './interactions.css'
 type Panel = { kind: 'booking'; draft: Draft } | { kind: 'trip'; id: string; messages?: boolean }
 type Props = {
   route: string
+  boardSearch?: Search
+  visitBoard: (page: Page, search: Search) => void
   operations: Operations
   children: ReactNode
   repository: RideRepository
@@ -76,31 +78,51 @@ function Drawer({
   )
 }
 
-export function Rides({ repository, onExpired, onSignOut, operations, route, children }: Props) {
+export function Rides({
+  repository,
+  onExpired,
+  onSignOut,
+  operations,
+  route,
+  boardSearch,
+  visitBoard,
+  children,
+}: Props) {
   const { page, id: detail } = pageFromHash(route)
-  const { board, filters, search, pending, more, live, error, refresh, revision, activityRevision,handleError } = useBoard(
-    repository,
-    onExpired,
-  )
+  const {
+    board,
+    filters,
+    search,
+    pending,
+    more,
+    live,
+    error,
+    refresh,
+    revision,
+    activityRevision,
+    handleError,
+  } = useBoard(repository, onExpired)
   const [lookups, load] = useState(0)
   const [message, notify] = useState('')
   const [activity, showActivity] = useState(false)
   const { value: references, error: refError } = useLiveRead(operations.references, lookups, handleError)
   const { value: routing } = useLiveRead(operations.maps, 0, handleError)
-  const { value: activityData, error: activityError } = useLiveRead(operations.activity, activityRevision, handleError)
+  const { value: activityData, error: activityError } = useLiveRead(
+    operations.activity,
+    activityRevision,
+    handleError,
+  )
   useActivitySound(references?.settings.alerts, activityData, activityData?.unconfirmed)
   const reload = useCallback(() => {
     load((n) => n + 1)
     refresh()
   }, [refresh])
-  const nextFilters = useRef<Search | null>(null)
   const boardPage = !!ridesPages[page]
-  useEffect(() => {
+  useLayoutEffect(() => {
     const status = ridesPages[page]
-    if (status) search(nextFilters.current ?? { ...allRides, status })
-    nextFilters.current = null
+    if (status) search(boardSearch ?? { ...allRides, status })
     load((n) => n + 1)
-  }, [page, search])
+  }, [page, search, boardSearch])
   useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => notify(''), 5500)
@@ -112,21 +134,24 @@ export function Rides({ repository, onExpired, onSignOut, operations, route, chi
     }, 60000)
     return () => clearInterval(timer)
   }, [])
-  const showRides = useCallback((patch: Partial<Search>) => {
-    const target =
-      (Object.keys(ridesPages) as Page[]).find((p) => ridesPages[p] === patch.status) ?? 'rides/all'
-    const next = { ...allRides, ...patch }
-    if (target === page) search(next)
-    else {
-      nextFilters.current = next
-      navigate(target)
-    }
-  },[page,search])
-  const filterRides=useCallback((patch:Partial<Search>)=>{
-    const next=mergeSearch(filters,patch)
-    if(next.status!==filters.status)showRides(next)
-    else search(patch)
-  },[filters,search,showRides])
+  const showRides = useCallback(
+    (patch: Partial<Search>) => {
+      const target =
+        (Object.keys(ridesPages) as Page[]).find((p) => ridesPages[p] === patch.status) ?? 'rides/all'
+      const next = { ...allRides, ...patch }
+      if (target === page) search(next)
+      else visitBoard(target, next)
+    },
+    [page, search, visitBoard],
+  )
+  const filterRides = useCallback(
+    (patch: Partial<Search>) => {
+      const next = mergeSearch(filters, patch)
+      if (next.status !== filters.status) showRides(next)
+      else search(patch)
+    },
+    [filters, search, showRides],
+  )
   const [logout, setLogout] = useState<'ready' | 'busy' | 'failed'>('ready')
   const [notice, setNotice] = useState<Success | null>(null)
   const [sequence, advance] = useState(0)
@@ -134,8 +159,8 @@ export function Rides({ repository, onExpired, onSignOut, operations, route, chi
   const [roster, setRoster] = useState(false)
   const [saving, setSaving] = useState(false)
   const [guard, setGuard] = useState<Guard>(null)
-  useDraftGuard(!!guard,saving,guard==='uncertain')
-  const [recheck,mark]=useState(interrupted)
+  useDraftGuard(!!guard, saving, guard === 'uncertain')
+  const [recheck, mark] = useState(interrupted)
   const [discard, setDiscard] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [hidden, setHidden] = useState(['Timezone', 'Farm Status'])
@@ -173,13 +198,13 @@ export function Rides({ repository, onExpired, onSignOut, operations, route, chi
     showRides,
     newBooking,
   }
-  useLayoutEffect(()=>{
+  useLayoutEffect(() => {
     setPanel(null)
     setGuard(null)
     setDiscard(false)
     setRoster(false)
     showActivity(false)
-  },[route])
+  }, [route])
   function dismiss() {
     if (guard === 'uncertain') refresh()
     setPanel(null)
@@ -205,7 +230,7 @@ export function Rides({ repository, onExpired, onSignOut, operations, route, chi
   }, [logout])
 
   async function signOut() {
-    if (logout === 'busy'||!allowNavigation()) return
+    if (logout === 'busy' || !allowNavigation()) return
     setLogout('busy')
     if (!(await onSignOut())) setLogout('failed')
   }
@@ -244,7 +269,18 @@ export function Rides({ repository, onExpired, onSignOut, operations, route, chi
           <button onClick={refresh}>Retry</button>
         </>
       )
-    if(recheck)return <button type="button" onClick={()=>{clearInterrupted();mark(false)}}>A prior save may have succeeded. Check records before repeating it. · Dismiss</button>
+    if (recheck)
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            clearInterrupted()
+            mark(false)
+          }}
+        >
+          A prior save may have succeeded. Check records before repeating it. · Dismiss
+        </button>
+      )
     if (message) return <span role="status">{message}</span>
     if (refError)
       return (
