@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { driverFlow } from './driver-flow.mjs'
+import { fakeMaps } from './maps.mjs'
 
 const stops = [
   'Northview Centre, 12 Cedar Avenue', 'Westlake Clinic, 80 Birch Street',
@@ -86,6 +87,29 @@ export async function captureRides(page, capture) {
     await page.keyboard.press('Escape')
   }
   await capture(page, 'phone', 390, 844)
+  const places = await page.context().newPage()
+  await places.addInitScript(fakeMaps)
+  await places.route('**/api/dispatch/maps', (route) =>
+    route.fulfill({ json: { browserKey: 'fixture-local-only' } }),
+  )
+  await places.emulateMedia({ reducedMotion: 'reduce' })
+  await places.setViewportSize({ width: 1316, height: 915 })
+  await places.goto(page.url())
+  await button(places, 'New Booking').click()
+  await button(places, 'Use local map').waitFor()
+  const pickup = places.getByLabel('Pickup Location *', { exact: true })
+  await pickup.fill('Edmonton City H')
+  await places.getByRole('listbox').waitFor()
+  await capture(places, 'typeahead', 1316, 915)
+  await pickup.press('ArrowDown')
+  await pickup.press('Enter')
+  await places.setViewportSize({ width: 390, height: 740 })
+  const destination = places.getByLabel('Destination', { exact: true })
+  await destination.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await destination.fill('Royal Alberta Mu')
+  await places.getByRole('listbox').waitFor()
+  await capture(places, 'typeahead-phone', 390, 740)
+  await places.close()
 }
 
 export async function seedRides(context, base) {

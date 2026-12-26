@@ -221,7 +221,7 @@ export function TripRoute({
   detail,
   readOnly,
 }: { detail: boolean; readOnly?: boolean } & Props) {
-  const { references, routing } = useDesk()
+  const { references, routing, retryMaps } = useDesk()
   const [google, show] = useState(true)
   const stops = booking.stops ?? []
   const keys = useRowKeys(stops)
@@ -234,6 +234,14 @@ export function TripRoute({
   const metered = rates?.mode === 'custom' && !!(rates.distance || rates.duration)
   return (
     <>
+      {!readOnly && retryMaps && (
+        <div className="ow-route-actions">
+          <small role="status">Map settings unavailable. Using local search.</small>
+          <button type="button" className="desk-link" onClick={retryMaps}>
+            Retry map settings
+          </button>
+        </div>
+      )}
       <PlaceInput
         maps={maps}
         compact

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 // The test fleet has no Maps key. Exercise the opt-in UI and the client
 // adapter with a browser-local library. Do not contact Google or send PII.
-function fakeMaps() {
+export function fakeMaps() {
   const calls = (window.calls = { libraries: [], routes: [], polylines: 0, pans: 0 })
   calls.lookups = []
   const AutocompleteSuggestion = {
@@ -11,7 +11,26 @@ function fakeMaps() {
       calls.countries = includedRegionCodes
       if (input === 'Fail lookup') throw new Error('Unavailable')
       if (input === 'No matches') return { suggestions: [] }
+      if (input === 'Delayed' && !window.finishLookup) {
+        await new Promise((resolve) => { window.finishLookup = resolve })
+        return { suggestions: [] }
+      }
+      const landmark = ['Edmonton City Hall', 'Art Gallery of Alberta', 'Royal Alberta Museum'].find(
+        (name) => name.startsWith(input),
+      )
+      if (landmark) {
+        return {
+          suggestions: ['', ' East', ' West', ' North', ' South'].map((suffix, i) => ({
+            placePrediction: {
+              placeId: landmark.replaceAll(' ', '_') + i,
+              text: { text: landmark + suffix + ', Edmonton, AB, Canada' },
+              types: ['establishment'],
+            },
+          })),
+        }
+      }
       const addresses = {
+        Delayed: 'place_retry',
         North: 'place_a',
         '112 Centre': 'place_e',
         '22-84 North': 'place_f',
@@ -138,11 +157,8 @@ function fakeMaps() {
     },
   }
 }
-export async function checkMaps(context, base) {
-  assert.equal(base, 'http://127.0.0.1:18190')
-  const page = await context.newPage()
-  const external = []
-  const errors = []
+
+async function prepareMaps(page, base, external, errors) {
   page.on('pageerror', (e) => errors.push(e.name))
   await page.route('**/*', (r) => {
     const url = new URL(r.request().url())
@@ -154,6 +170,120 @@ export async function checkMaps(context, base) {
     r.fulfill({ json: { browserKey: 'fixture-local-only' } }),
   )
   await page.addInitScript(fakeMaps)
+}
+
+async function checkTouchPlaces(page, base) {
+  await page.goto(base)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('New Booking').tap()
+  await button('Use local map').waitFor()
+  await button('+ Add stop').tap()
+  const linked = page.getByText('Linked', { exact: true })
+  const field = (name) => page.getByRole('combobox', { name, exact: true })
+  async function choose(label, query) {
+    const input = field(label)
+    await input.tap()
+    // Start at the drawer's lower edge, where the footer can hide results.
+    await input.evaluate((el) => el.scrollIntoView({ block: 'end' }))
+    await page.keyboard.type(query)
+    const list = page.getByRole('listbox', { name: label + ' suggestions' })
+    const options = list.getByRole('option')
+    await options.first().waitFor()
+    assert.equal(await options.count(), 5)
+    assert(await input.evaluate((el) => document.activeElement === el), label + ' lost focus')
+    // Locator.tap would scroll the option into view and hide a clipping bug.
+    const first = await options.first().elementHandle()
+    const point = await page.waitForFunction((el) => {
+      const box = el.getBoundingClientRect()
+      const x = box.left + box.width / 2
+      const y = box.top + box.height / 2
+      return el.contains(document.elementFromPoint(x, y)) && { x, y }
+    }, first)
+    const { x, y } = await point.jsonValue()
+    await page.touchscreen.tap(x, y)
+    await list.waitFor({ state: 'detached' })
+    assert.equal(await input.inputValue(), query)
+  }
+  // Model the reduced space above a keyboard, then restore the full height.
+  await page.setViewportSize({ width: 390, height: 430 })
+  await choose('Pickup Location *', 'Edmonton City H')
+  await choose('Stop 1', 'Art Gallery of Al')
+  await page.setViewportSize({ width: 390, height: 740 })
+  await choose('Destination', 'Royal Alberta Mu')
+  assert.equal(await linked.count(), 3)
+  await button('Preview driving route').waitFor()
+  await field('Destination').press('Backspace')
+  assert.equal(await linked.count(), 2)
+  assert.equal(await button('Preview driving route').count(), 0)
+}
+
+async function checkPlaceRecovery(page, base) {
+  // A temporary settings failure must not force a reload and lose the draft.
+  const settings = Promise.withResolvers()
+  await page.route(base + '/api/dispatch/maps', async (route) => {
+    await settings.promise
+    await route.fallback()
+  }, { times: 1 })
+  await page.route(base + '/api/dispatch/maps', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await page.route(base + '/api/dispatch/places', (route) =>
+    route.fulfill({ json: { places: [{ address: 'Edmonton sample road' }] } }),
+  )
+  await page.route(base + '/api/dispatch/places', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await page.clock.install()
+  await page.goto(base)
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  await button('New Booking').click()
+  const pickup = page.getByLabel('Pickup Location *', { exact: true })
+  await pickup.fill('Ed')
+  await button('Retry map settings').click()
+  assert.equal(await pickup.inputValue(), 'Ed')
+  await pickup.fill('Edm')
+  await page.getByText(/Search unavailable/).waitFor()
+  await button('Retry search').click()
+  await page.getByRole('option', { name: 'Edmonton sample road' }).waitFor()
+  await pickup.press('ArrowDown')
+  assert(await pickup.getAttribute('aria-activedescendant'))
+  settings.resolve()
+  await page.getByRole('option', { name: 'Edmonton City Hall, Edmonton, AB, Canada' }).waitFor()
+  assert.equal(await pickup.getAttribute('aria-activedescendant'), null)
+  assert.equal(await page.getByText(/search unavailable/i).count(), 0)
+  await pickup.fill('Delayed')
+  await page.getByText('Searching Google Maps…').waitFor()
+  await page.clock.fastForward(10_100)
+  await button('Retry search').click()
+  const option = page.getByRole('option', { name: 'Delayed sample street, Edmonton' })
+  await option.waitFor()
+  await page.evaluate(() => window.finishLookup())
+  await pickup.press('ArrowDown')
+  await pickup.press('Enter')
+  assert.equal(await pickup.inputValue(), 'Delayed sample street, Edmonton')
+  assert.deepEqual(await page.evaluate(() => window.calls.lookups), ['Edm', 'Delayed', 'Delayed'])
+
+  // Model an overlay keyboard that leaves the full two-column form laid out.
+  await page.setViewportSize({ width: 1316, height: 1080 })
+  const destination = page.getByLabel('Destination', { exact: true })
+  await destination.fill('Royal Alberta Mu')
+  const panel = page.locator('.ow-place-results')
+  await panel.getByRole('listbox').waitFor()
+  const keyboardTop = await destination.evaluate((el) => {
+    const height = Math.ceil(el.getBoundingClientRect().bottom) + 20
+    Object.defineProperty(window.visualViewport, 'height', { value: height })
+    window.visualViewport.dispatchEvent(new Event('resize'))
+    return height
+  })
+  const box = await panel.boundingBox()
+  assert(box.y >= 0 && box.y + box.height <= keyboardTop)
+  await destination.press('ArrowUp')
+  await destination.press('Enter')
+  await page.getByText(/Google Maps · Royal Alberta Museum South/).waitFor()
+}
+
+export async function checkMaps(context, base) {
+  assert.equal(base, 'http://127.0.0.1:18190')
+  const page = await context.newPage()
+  const external = []
+  const errors = []
+  await prepareMaps(page, base, external, errors)
   await page.goto(base + '/')
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('New Booking').click()
@@ -219,17 +349,23 @@ export async function checkMaps(context, base) {
   assert.equal(await button('Preview driving route').count(), 0)
   await pickup.press('Tab')
   await local.click()
-  const fleet = await context.newPage()
-  await fleet.addInitScript(fakeMaps)
-  await fleet.route('**/*', (r) => {
-    const url = new URL(r.request().url())
-    if (url.origin === base) return r.continue()
-    external.push(url.origin)
-    return r.abort()
+  const recovery = await context.browser().newPage({ storageState: await context.storageState() })
+  recovery.setDefaultTimeout(12000)
+  await prepareMaps(recovery, base, external, errors)
+  await checkPlaceRecovery(recovery, base)
+  await recovery.close()
+  const phone = await context.browser().newPage({
+    viewport: { width: 390, height: 740 },
+    hasTouch: true,
+    isMobile: true,
+    storageState: await context.storageState(),
   })
-  await fleet.route(base + '/api/dispatch/maps', (r) =>
-    r.fulfill({ json: { browserKey: 'fixture-local-only' } }),
-  )
+  phone.setDefaultTimeout(12000)
+  await prepareMaps(phone, base, external, errors)
+  await checkTouchPlaces(phone, base)
+  await phone.close()
+  const fleet = await context.newPage()
+  await prepareMaps(fleet, base, external, errors)
   await fleet.route(base + '/api/dispatch/rides/search', async (r) => {
     const response = await r.fetch()
     const board = await response.json()

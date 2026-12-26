@@ -12,6 +12,7 @@ export type Desk = {
   operations: Operations
   references: References | null
   routing: Routing | null
+  retryMaps?: () => void
   board: Board | null
   revision: number
   refresh: () => void

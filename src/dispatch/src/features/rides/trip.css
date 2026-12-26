@@ -141,9 +141,16 @@
   margin: 6px 0;
   color: var(--quiet);
 }
+.ow-book-field input[role='combobox']:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -1px;
+}
 .ow-place-results {
   max-height: min(235px, 34vh);
   overscroll-behavior: contain;
+}
+.ow-place-results button.desk-link {
+  padding: 4px 8px 8px;
 }
 .ow-place-results .ow-place-source,
 .ow-place-label {

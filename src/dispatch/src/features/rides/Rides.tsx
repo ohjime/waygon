@@ -106,7 +106,7 @@ export function Rides({
   const [message, notify] = useState('')
   const [activity, showActivity] = useState(false)
   const { value: references, error: refError } = useLiveRead(operations.references, lookups, handleError)
-  const { value: routing } = useLiveRead(operations.maps, 0, handleError)
+  const { value: routing, error: mapsError, retry: retryMaps } = useLiveRead(operations.maps, 0, handleError)
   const { value: activityData, error: activityError } = useLiveRead(
     operations.activity,
     activityRevision,
@@ -184,6 +184,7 @@ export function Rides({
   const desk: Desk = {
     page,
     routing,
+    retryMaps: mapsError ? retryMaps : undefined,
     detail,
     operations,
     references,
