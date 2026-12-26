@@ -2,6 +2,16 @@
 
 Updated 26 December 2026 · Development host `master` · Git branch `main`
 
+## Open issue · New Booking address typeahead
+
+**Owner report, still open** — Google Places search does not work while typing in **Dispatch → New Booking**. Check the actual pickup, stop and destination fields first. A successful map load or a route between known place IDs does not verify typeahead.
+
+**Expected behavior** — After typing three or more characters and pausing briefly, suggestions should appear under the active field without a separate search box or button. In a blank booking type `Edmonton City H`, choose a suggestion by tap or the arrow keys and Enter, then repeat with `Royal Alberta Mu` in Destination. Check **Linked**, edit one address and confirm the stale link disappears. Check desktop and a narrow touch viewport, including the bottom of the drawer. Discard without saving.
+
+**Observed** — Release `7532024` added inline Google Places to the production drawers. A fresh desktop Chrome session returned suggestions for two public landmarks, accepted both selections, and rendered a route and the fleet map. At 390 × 740 in Chrome touch emulation, typing partial names one character at a time produced five suggestions each for pickup, destination and an intermediate stop. Tapping linked all three. This did not test a physical on-screen keyboard or the affected session. The owner reports the failure on their screen. Capture the exact failing field, browser, viewport and query pattern with public data before closing this issue. If the owner still sees **Enter a start address** instead of **Search Google Maps for pickup**, check for an older open page or missing Maps configuration. Preserve drafts before any reload.
+
+**Trace** — Inspect [PlaceInput](src/dispatch/src/core/ui/PlaceInput.tsx), [TripRoute](src/dispatch/src/features/rides/RouteMap.tsx), [the Google client](src/dispatch/src/core/clients/google.ts) and [the browser checks](test/auth/maps.mjs). Check for a blocked library, denied request, exhausted quota, a late response, clipping or focus loss. Keep tokens, keys, passenger details and private network logs out of reports.
+
 ## Resume here
 
 The owner is moving development to master. Use the existing developer checkout, with its local instructions and tools. The production host is a separate machine. Keep the developer checkout intact, including ignored files.
@@ -22,7 +32,7 @@ curl -fsS https://api.waygon.dev/api/health
 ssh -T -o RemoteCommand=none waygon 'cd /opt/waygon-production && git rev-parse HEAD && make docker-ps'
 ```
 
-Read the local agent instructions, [source boundaries](src/AGENTS.md), [ride workflow](docs/plan/gemini/05-ride-workflow.md), [decisions](docs/plan/gemini/tech-decisions.md) and [operations guide](docker/README.md). Compare GitHub, the development checkout and the deployed commit before releasing anything. Skip deployment when the current build is already healthy and matches.
+Read the local agent instructions, [source boundaries](src/AGENTS.md), [ride workflow](docs/plan/gemini/05-ride-workflow.md), [decisions](docs/plan/gemini/tech-decisions.md) and [operations guide](docker/README.md). Compare GitHub, the development checkout and the deployed commit before releasing anything. Skip deployment when the current build is healthy and matches the application code. A later handoff-only commit does not need a production rebuild.
 
 ## Current work
 
@@ -33,7 +43,7 @@ Read the local agent instructions, [source boundaries](src/AGENTS.md), [ride wor
 
 ## Next checks
 
-1. **Check Google on Dispatch first.** In a blank New Booking, type a public landmark in Pickup and a second one in Destination. Choose each suggestion and press **Preview driving route**. Check distance, duration, the drawn route and the local map fallback on desktop and narrow screens. Close and discard. Never save test trips in production. The JavaScript Routes SDK accepts the top-level `legs` field and rejects nested leg field names.
+1. **Reproduce the typeahead report above.** Once selections work, press **Preview driving route** and check the distance, duration and local map fallback. Never save test trips in production. The JavaScript Routes SDK accepts the top-level `legs` field and rejects nested leg field names.
 2. **Compare EverTransit Dispatch read-only.** Follow the private workspace preflight. Use a browser tab only after confirming `[ReadOnlyLock] ACTIVE` for that exact page. Compare the table, drawers, address search and map interactions. Avoid status menus and any control that can save, notify, charge or change production. Keep real people, trip details, screenshots and credentials out of Git. If the lock cannot be verified, use the private sanitized notes and report the live evidence gap.
 3. **Exercise a trip locally.** Use a fictional passenger and an online Driver. Verify assignment, receipt, refresh, trip progress and External close. For an open job, verify a second claim cannot win. For a real phone trial the owner needs a legitimate ride or a separately authorized trial. Keep the live fleet clean.
 4. **Before customer launch**, arrange an approved off-host backup and restore drill. A future clean database cutover requires its own authorization. Preserve both databases, users and provider configuration during ordinary deployments.
