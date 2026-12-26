@@ -1,0 +1,23 @@
+.DS_Store
+/tmp/
+/env/.env
+/env/.env.*
+!/env/.env.*.example
+**/node_modules/
+**/dist/
+**/__pycache__/
+*.db
+*.db-wal
+*.db-shm
+
+# Local workspace notes, investigation captures and exports
+/AGENTS.md
+/docs/investigation/
+/docs/plan/gemini/01-v1-scope-and-constraints.md
+/output/
+/media/
+.env
+.env.*
+!/env/.env.dev.example
+*.pem
+*.key
