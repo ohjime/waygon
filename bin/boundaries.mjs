@@ -23,7 +23,7 @@ function networkCall(callee) {
   if (['globalThis', 'window', 'self', 'global'].includes(callee.object?.name)) {
     name = callee.computed ? callee.property.value : callee.property.name
   }
-  return ['fetch', 'XMLHttpRequest', 'WebSocket'].includes(name)
+  return ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].includes(name)
 }
 
 function boundary(path) {
@@ -83,8 +83,8 @@ export function createBoundaryChecks(appDir, { parseSync, Visitor, postcss }) {
       const line = node => text.slice(0, node.start).split('\n').length
       const source = node => check(node.source.value, line(node))
       const checkNetwork = node => {
-        if (restrictNetwork && networkCall(node.callee)) {
-          report(line(node), `Keep direct network calls in core/clients, outside core/${sourceLayer}.`)
+        if (sourceLayer !== 'clients' && networkCall(node.callee)) {
+          report(line(node), `Keep direct network calls in core/clients, outside ${file}.`)
         }
       }
       new Visitor({

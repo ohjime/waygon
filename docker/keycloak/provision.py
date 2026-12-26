@@ -1,5 +1,7 @@
-"""Create the two initial identities privately, never reset an existing account."""
+"""Create initial or named identities privately. Never reset an existing account."""
 import argparse
+import hashlib
+import re
 import json
 import os
 from pathlib import Path
@@ -15,7 +17,7 @@ def read_env(path):
                 if "=" in row and not row.lstrip().startswith("#"))
 
 
-def provision(env, directory):
+def provision(env, directory, member=None):
     port = int(os.getenv("KEYCLOAK_PORT", env["KEYCLOAK_PORT"]))
     origin = f"http://127.0.0.1:{port}"
     form = urlencode(dict(client_id="admin-cli", grant_type="password",
@@ -34,20 +36,28 @@ def provision(env, directory):
                 return json.load(response)
 
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
-    for name, role in (("dispatch", "dispatch-admin"), ("driver", "driver")):
-        query = f"users?username={name}&exact=true"
+    accounts = [member] if member else [("dispatch", "dispatch-admin"), ("driver", "driver")]
+    for name, role in accounts:
+        query = "users?" + urlencode({"username": name, "exact": "true"})
         users = admin(query)
-        path = directory / (name + ".txt")
-        if not users:
+        # Keep even email-shaped usernames out of file names and shell output.
+        tag = hashlib.sha256(name.encode()).hexdigest()[:32] if member else name
+        path = directory / (tag + ".txt")
+        created = not users
+        if created:
+            if member and path.exists():
+                sys.exit("A private file already exists without a matching identity. Review before issuing a new password.")
             if not path.exists():
                 with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
                     f.write(secrets.token_urlsafe(24) + "\n")
+            if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+                sys.exit("Check password file ownership and mode 0600.")
             password = path.read_text().strip()
             if len(password) < 24:
                 sys.exit(f"Check the private {name} password file")
-            admin("users", {"username": name, "firstName": "Waygon", "lastName": name.title(),
-                            "enabled": True, "email": name + "@example.test", "emailVerified": True,
-                            "credentials": [{"type": "password", "value": password, "temporary": False}]})
+            admin("users", {"username": name, "firstName": "Waygon", "lastName": "Member" if member else name.title(),
+                            "enabled": True, "email": tag + "@example.test", "emailVerified": not member,
+                            "credentials": [{"type": "password", "value": password, "temporary": bool(member)}]})
             users = admin(query)
             if len(users) != 1 or users[0]["username"] != name:
                 sys.exit("Unable to confirm new account")
@@ -56,15 +66,31 @@ def provision(env, directory):
             sys.exit("Review existing account before continuing")
         roles = {entry["name"] for entry in admin(f"users/{users[0]['id']}/role-mappings/realm")}
         if roles.intersection({"driver", "dispatch-admin"}) != {role}:
-            sys.exit(f"Unexpected {name} permissions. No existing identities were changed.")
-        print(f"{name} role verified")
+            sys.exit("Unexpected permissions. No existing identities were changed.")
+        if member:
+            print(f"Created {role}. Private one-time password file {path}" if created
+                  else f"Existing {role} role verified. No changes.")
+        else:
+            print(f"{name} role verified")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--directory", type=Path, default=Path.home() / ".local/share/waygon/local")
+    location = "initial" if Path("env/.env.production").exists() else "local"
+    parser.add_argument("--directory", type=Path, default=Path.home() / ".local/share/waygon" / location)
+    parser.add_argument("--member", action="store_true", help="Provision one named member with a temporary password")
     args = parser.parse_args()
+    account = None
+    if args.member:
+        username = input("Keycloak username from the pending profile: ").strip().lower()
+        role = input("Realm role (driver or dispatch-admin): ").strip()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9._@+-]{0,253}", username) or username in ("dispatch", "driver"):
+            sys.exit("Enter a valid, separate username.")
+        if role not in ("driver", "dispatch-admin"):
+            sys.exit("Invalid role.")
+        account = (username, role)
+        args.directory = args.directory / "members"
     try:
-        provision(read_env(Path("env/.env.keycloak")), args.directory)
+        provision(read_env(Path("env/.env.keycloak")), args.directory, account)
     except HTTPError as err:
         sys.exit(f"Keycloak setup failed with HTTP {err.code}. Check the private admin configuration.")

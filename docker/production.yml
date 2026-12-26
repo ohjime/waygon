@@ -1,5 +1,11 @@
 # No public containers except the TLS gateway. Ports 5432, 8090 and 9000 stay internal.
 services:
+  server:
+    environment:
+      WAYGON_PROVIDER_DIR: /providers
+    volumes:
+      - /opt/waygon-providers:/providers:ro
+      - ./env/map:/map:ro
   keycloak:
     environment:
       KC_PROXY_HEADERS: xforwarded

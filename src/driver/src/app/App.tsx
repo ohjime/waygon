@@ -1,17 +1,20 @@
 import { StatusBar } from 'expo-status-bar'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context'
 import type { Mode, Session } from '../core/models/connection'
-import { Examples } from '../examples/Examples'
+
 import { SignIn } from '../features/auth/SignIn'
+import { Account } from '../features/account/Account'
+import { Rides } from '../features/rides/Rides'
+import { createShift } from '../features/rides/shift'
 import { Home } from '../features/home/Home'
-import { createRepositories, initialMode } from './bootstrap'
+import { createRepositories, initialMode, Examples } from './bootstrap'
 
 type Props = { startMode?: Mode; connect?: typeof createRepositories }
 
 export function App({ startMode = initialMode(), connect = createRepositories }: Props) {
-  const [mode, setMode] = useState(startMode)
+  const [mode, setMode] = useState<Mode>(__DEV__ ? startMode : 'production')
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <SessionGate key={mode} mode={mode} onMode={setMode} connect={connect} />
@@ -20,46 +23,77 @@ export function App({ startMode = initialMode(), connect = createRepositories }:
 }
 
 // Remount on a mode change so a late response from one environment cannot open another.
-function SessionGate({ mode, onMode, connect }: {
+function SessionGate({
+  mode,
+  onMode,
+  connect,
+}: {
   mode: Mode
   onMode: (mode: Mode) => void
   connect: typeof createRepositories
 }) {
-  const [{ auth, examples }] = useState(() => connect(mode))
+  const [{ auth, examples, rides, driver }] = useState(() => connect(mode))
+  const [shift] = useState(() => createShift(rides))
+  const work = useSyncExternalStore(shift.subscribe, shift.snapshot)
+  useEffect(() => () => shift.reset(), [shift])
   const [session, setSession] = useState<Session>('checking')
   const confirming = useRef(false)
+  const signingOut = useRef(false)
 
   useEffect(() => {
     if (session !== 'signedIn') return
-    const listener = AppState.addEventListener('change', state => {
-      if (state === 'active') setSession(current => current === 'signedIn' ? 'checking' : current)
+    let current = true
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && !signingOut.current && !shift.snapshot().active && !shift.snapshot().busy) {
+        void auth.session().then((next) => {
+          if (current && !signingOut.current && next === 'signedOut') {
+            shift.reset()
+            setSession('signedOut')
+          }
+        })
+      }
     })
-    return () => listener.remove()
-  }, [session])
+    return () => {
+      current = false
+      listener.remove()
+    }
+  }, [session, shift, auth])
 
   useEffect(() => {
     if (session !== 'checking') return
     let active = true
-    auth.session().then(next => {
+    auth.session().then((next) => {
       if (!active) return
+      if (next !== 'signedIn') shift.reset()
       const missing = confirming.current && next === 'signedOut'
       confirming.current = false
       setSession(missing ? 'unavailable' : next)
     })
-    return () => { active = false }
-  }, [session, auth])
+    return () => {
+      active = false
+    }
+  }, [session, auth, shift])
 
   const confirm = useCallback(() => {
     confirming.current = true
     setSession('checking')
   }, [])
 
+  const expire = useCallback(() => {
+    shift.reset()
+    setSession('signedOut')
+  }, [shift])
+
   async function signOut() {
+    signingOut.current = true
     try {
+      await shift.stop()
       setSession(await auth.logout())
       return true
     } catch {
       return false
+    } finally {
+      signingOut.current = false
     }
   }
 
@@ -68,7 +102,26 @@ function SessionGate({ mode, onMode, connect }: {
       <>
         <StatusBar style="dark" />
         <Home mode={mode} onSignOut={signOut}>
-          {examples && <Examples repository={examples} onExpired={() => setSession('signedOut')} />}
+          <Account
+            repository={driver}
+            expectedId={work.driverId}
+            online={work.active}
+            connected={work.connected}
+            mock={__DEV__ && mode === 'mock'}
+            expire={expire}
+            refresh={shift.refresh}
+          >
+            {(profile) => (
+              <Rides
+                shift={shift}
+                mock={__DEV__ && mode === 'mock'}
+                onExpired={expire}
+                repository={driver}
+                profile={profile}
+              />
+            )}
+          </Account>
+          {Examples && examples && <Examples repository={examples} onExpired={expire} />}
         </Home>
       </>
     )
@@ -77,7 +130,11 @@ function SessionGate({ mode, onMode, connect }: {
   return (
     <>
       <StatusBar style="light" />
-      <SignIn mode={mode} onMode={onMode} auth={auth} status={session}
+      <SignIn
+        mode={mode}
+        onMode={onMode}
+        auth={auth}
+        status={session}
         onSuccess={confirm}
         onRetry={() => setSession('checking')}
       />

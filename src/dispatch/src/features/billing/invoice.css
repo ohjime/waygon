@@ -1,0 +1,77 @@
+.invoice-paper {
+  padding: 35px;
+  background: white;
+  color: #21313a;
+  font:
+    13px/1.6 Arial,
+    sans-serif;
+  overflow-wrap: anywhere;
+  overflow-x: auto;
+}
+.invoice-paper header {
+  display: flex;
+  gap: 15px;
+  justify-content: space-between;
+  border-bottom: 2px solid #244052;
+  padding-bottom: 20px;
+  margin-bottom: 18px;
+}
+.invoice-paper header > div:last-child,
+.invoice-paper footer {
+  text-align: right;
+}
+.invoice-paper h2,
+.desk-dialog .invoice-paper h2 {
+  color: #153448;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.4;
+  margin: 0 0 5px;
+}
+.invoice-paper div {
+  white-space: pre-line;
+}
+.invoice-paper table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 24px 0;
+}
+.invoice-paper :is(th, td) {
+  text-align: left;
+  padding: 8px 5px;
+  border-bottom: 1px solid #ccd3d7;
+}
+.invoice-paper tr {
+  break-inside: avoid;
+}
+.invoice-paper :is(th, td):nth-child(n + 3) {
+  text-align: right;
+}
+.invoice-paper footer {
+  font-size: 15px;
+  break-inside: avoid;
+}
+.invoice-print {
+  display: none;
+}
+@media (max-width: 600px) {
+  .invoice-paper {
+    padding: 15px;
+    font-size: 11px;
+  }
+  .desk-dialog .invoice-paper h2 {
+    font-size: 13px;
+  }
+}
+@media print {
+  body:has(.invoice-print) > :not(.invoice-print) {
+    display: none !important;
+  }
+  .invoice-print {
+    display: block;
+  }
+  .invoice-paper {
+    padding: 0;
+    overflow: visible;
+  }
+}

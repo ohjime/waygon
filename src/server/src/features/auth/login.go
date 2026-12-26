@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 
@@ -69,6 +70,10 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	g, err := s.dispatch.verify(r.Context(), tokens, flow.Nonce)
+	if errors.Is(err, verificationUnavailable) {
+		unavailable(w)
+		return
+	}
 	if err != nil {
 		// A non-dispatch identity must be able to try again with the correct user.
 		s.endSSO(r.Context(), g.IDToken)
@@ -76,6 +81,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.issue(w, r, g); err != nil {
+		if errors.Is(err, ErrDisabled) {
+			s.endSSO(r.Context(), g.IDToken)
+			http.Redirect(w, r, home+"?login=denied", http.StatusSeeOther)
+			return
+		}
 		unavailable(w)
 		return
 	}

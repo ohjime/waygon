@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,12 @@ import (
 	"github.com/ohjime/waygon/src/server/src/core"
 	"github.com/ohjime/waygon/src/server/src/examples"
 	"github.com/ohjime/waygon/src/server/src/features/auth"
+	"github.com/ohjime/waygon/src/server/src/features/connectors"
+	"github.com/ohjime/waygon/src/server/src/features/delivery"
+	"github.com/ohjime/waygon/src/server/src/features/finance"
+	"github.com/ohjime/waygon/src/server/src/features/fleet"
+	"github.com/ohjime/waygon/src/server/src/features/pricing"
+	"github.com/ohjime/waygon/src/server/src/features/rides"
 )
 
 // OpenDatabase prepares the schema for the release command and isolated tests.
@@ -23,6 +30,12 @@ func OpenDatabase(dsn string, includeExamples bool) (*sql.DB, error) {
 	if err := auth.Prepare(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+	for _, prepare := range []func(*sql.DB) error{core.Prepare, rides.Prepare, fleet.Prepare, pricing.Prepare, finance.Prepare, delivery.Prepare} {
+		if err := prepare(db); err != nil {
+			db.Close()
+			return nil, err
+		}
 	}
 	if includeExamples {
 		if err := examples.Prepare(db); err != nil {
@@ -47,10 +60,15 @@ func Run() error {
 		}
 		return nil
 	}
+	if len(os.Args) == 2 && os.Args[1] == "providers" {
+		// Print status flags only. Never print the provider objects or browser key.
+		cfg := connectors.Load(os.Getenv("WAYGON_PROVIDER_DIR"), os.Getenv("DISPATCH_ORIGIN"))
+		return json.NewEncoder(os.Stdout).Encode(cfg.Status)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "openapi" {
 		encoder := json.NewEncoder(os.Stdout)
 		encoder.SetIndent("", "  ")
-		return encoder.Encode(examples.Register(http.NewServeMux(), nil))
+		return encoder.Encode(schema())
 	}
 	includeExamples := os.Getenv("ENABLE_EXAMPLES") == "true"
 	if len(os.Args) == 2 && os.Args[1] == "migrate" {
@@ -66,7 +84,7 @@ func Run() error {
 	}
 	defer db.Close()
 	if len(os.Args) > 1 {
-		return errors.New("usage: /dispatch [migrate|openapi|health]")
+		return errors.New("usage: /dispatch [migrate|openapi|health|providers]")
 	}
 	sessions, err := auth.New(db, auth.Config{
 		DispatchOrigin: os.Getenv("DISPATCH_ORIGIN"),
@@ -77,9 +95,15 @@ func Run() error {
 	if err != nil {
 		return err
 	}
+	providers := connectors.Load(os.Getenv("WAYGON_PROVIDER_DIR"), os.Getenv("DISPATCH_ORIGIN"))
+	notifications := delivery.New(db, providers, os.Getenv("SESSION_KEY"))
+	handler := WithProviders(db, os.Getenv("STATIC_DIR"), sessions, includeExamples, providers, notifications)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go notifications.Run(ctx)
 	s := http.Server{
 		Addr:           ":8090",
-		Handler:        New(db, os.Getenv("STATIC_DIR"), sessions, includeExamples),
+		Handler:        handler,
 		ReadTimeout:    5 * time.Second,
 		WriteTimeout:   15 * time.Second,
 		IdleTimeout:    60 * time.Second,

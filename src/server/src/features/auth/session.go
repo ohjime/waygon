@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"mime"
 	"net/http"
 	"net/url"
 	"slices"
@@ -33,9 +34,16 @@ type grant struct {
 	RenewAt                   int64
 }
 
+var verificationUnavailable = errors.New("identity signing keys unavailable")
+
 func (c client) verify(ctx context.Context, t *oauth2.Token, nonce string) (grant, error) {
 	raw, _ := t.Extra("id_token").(string)
 	token, err := c.verifier.Verify(ctx, raw)
+	// go-oidc v3 flattens KeySet errors to text. Only this fetch failure
+	// permits another attempt. A bad signature, issuer or role revokes access.
+	if err != nil && (ctx.Err() != nil || strings.HasPrefix(err.Error(), "failed to verify signature: fetching keys ")) {
+		return grant{}, verificationUnavailable
+	}
 	if err != nil || token.Subject == "" || (nonce != "" && token.Nonce != nonce) || t.RefreshToken == "" {
 		return grant{}, errors.New("invalid Keycloak identity")
 	}
@@ -48,7 +56,7 @@ func (c client) verify(ctx context.Context, t *oauth2.Token, nonce string) (gran
 		!slices.Contains(claims.Roles, c.permission) {
 		return grant{IDToken: raw}, errors.New("missing Waygon permission")
 	}
-	return grant{User: User{claims.Username, c.role}, Subject: token.Subject, IDToken: raw,
+	return grant{User: User{Username: claims.Username, Role: c.role, Subject: token.Subject}, Subject: token.Subject, IDToken: raw,
 		Refresh: t.RefreshToken, RenewAt: token.Expiry.Add(-15 * time.Second).Unix()}, nil
 }
 
@@ -88,6 +96,7 @@ func (s *Service) unprotect(data, key []byte) (grant, error) {
 		return g, err
 	}
 	err = json.Unmarshal(clear, &g)
+	g.User.Subject = g.Subject
 	return g, err
 }
 
@@ -101,6 +110,15 @@ func (s *Service) issue(w http.ResponseWriter, r *http.Request, g grant) error {
 		return err
 	}
 	defer tx.Rollback()
+	if s.allow != nil {
+		allowed, err := s.allow(ctx, tx, g.User)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return ErrDisabled
+		}
+	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM waygon_sessions WHERE digest=$1 OR expires_at<=$2", s.key(r), now.Unix()); err != nil {
 		return err
 	}
@@ -114,6 +132,8 @@ func (s *Service) issue(w http.ResponseWriter, r *http.Request, g grant) error {
 	return nil
 }
 
+// SessionDigest binds delivery registrations to the current opaque cookie.
+func (s *Service) SessionDigest(r *http.Request) []byte { return s.key(r) }
 func (s *Service) Current(r *http.Request) (User, error) {
 	key := s.key(r)
 	if key == nil {
@@ -127,7 +147,19 @@ func (s *Service) Current(r *http.Request) (User, error) {
 	}
 	g, err := s.unprotect(data, key)
 	if err != nil {
-		return User{}, err
+		return User{}, sql.ErrNoRows
+	}
+	if s.allow != nil {
+		ok, err := s.allow(ctx, nil, g.User)
+		if err != nil {
+			return User{}, err
+		}
+		if !ok {
+			if _, err = s.db.ExecContext(ctx, "DELETE FROM waygon_sessions WHERE digest=$1", key); err != nil {
+				return User{}, err
+			}
+			return User{}, ErrDisabled
+		}
 	}
 	if g.RenewAt <= time.Now().Unix() {
 		return s.renew(ctx, key)
@@ -135,22 +167,84 @@ func (s *Service) Current(r *http.Request) (User, error) {
 	return g.User, nil
 }
 
-// Lock only a session that needs renewal. Two tabs can arrive at the same time.
-// A concurrent sign-out cannot be undone by an in-flight refresh.
-func (s *Service) renew(ctx context.Context, key []byte) (User, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return User{}, err
+// Revoke runs only on the infrequent suspension of a staff account. The
+// fleet is small, so scan its active sessions rather than duplicating an
+// identity in plaintext or forcing sign-in again after a schema upgrade.
+// The caller holds the member lock, mutually exclusive with issue().
+func (s *Service) Revoke(ctx context.Context, tx *sql.Tx, subject string, driver bool) error {
+	if subject == "" {
+		return nil
 	}
-	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT digest,sealed_grant FROM waygon_sessions WHERE expires_at>$1`, time.Now().Unix())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var matches [][]byte
+	for rows.Next() {
+		var key, data []byte
+		if err = rows.Scan(&key, &data); err != nil {
+			return err
+		}
+		g, err := s.unprotect(data, key)
+		if err == nil && g.User.Subject == subject && (g.User.Role == DriverRole) == driver {
+			matches = append(matches, key)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	for _, key := range matches {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM waygon_sessions WHERE digest=$1", key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+type renewal struct {
+	done chan struct{}
+	user User
+	err  error
+}
+
+// Coalesce refreshes for this session without holding a database connection
+// while Keycloak responds. The failed-flight backoff never caches an identity.
+func (s *Service) renew(ctx context.Context, key []byte) (User, error) {
+	job := &renewal{done: make(chan struct{})}
+	v, waiting := s.renewals.LoadOrStore(string(key), job)
+	if waiting {
+		call := v.(*renewal)
+		select {
+		case <-ctx.Done():
+			return User{}, ctx.Err()
+		case <-call.done:
+			return call.user, call.err
+		}
+	}
+	job.user, job.err = s.exchange(ctx, key)
+	if job.err != nil && !errors.Is(job.err, sql.ErrNoRows) {
+		job.user = User{}
+		time.AfterFunc(2*time.Second, func() { s.renewals.CompareAndDelete(string(key), job) })
+	} else {
+		s.renewals.Delete(string(key))
+	}
+	close(job.done)
+	return job.user, job.err
+}
+
+func (s *Service) exchange(ctx context.Context, key []byte) (User, error) {
+	// A tab closing mid-refresh must not strand a rotated token.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
+	defer cancel()
 	var data []byte
-	err = tx.QueryRowContext(ctx, "SELECT sealed_grant FROM waygon_sessions WHERE digest=$1 AND expires_at>$2 FOR UPDATE", key, time.Now().Unix()).Scan(&data)
+	err := s.db.QueryRowContext(ctx, "SELECT sealed_grant FROM waygon_sessions WHERE digest=$1 AND expires_at>$2", key, time.Now().Unix()).Scan(&data)
 	if err != nil {
 		return User{}, err
 	}
 	g, err := s.unprotect(data, key)
 	if err != nil {
-		return User{}, err
+		return User{}, sql.ErrNoRows
 	}
 	if g.RenewAt > time.Now().Unix() {
 		return g.User, nil
@@ -167,20 +261,33 @@ func (s *Service) renew(ctx context.Context, key []byte) (User, error) {
 	var next grant
 	if err == nil {
 		next, err = c.verify(ctx, tokens, "")
-	}
-	if err != nil || next.Subject != g.Subject {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM waygon_sessions WHERE digest=$1", key); err != nil {
+		if errors.Is(err, verificationUnavailable) {
+			// Preserve only the rotated refresh token. The expired grant remains
+			// expired, so requests cannot use an unverified identity.
+			if tokens.RefreshToken != "" {
+				g.Refresh = tokens.RefreshToken
+				if _, saveErr := s.db.ExecContext(ctx, `UPDATE waygon_sessions SET sealed_grant=$1 WHERE digest=$2 AND sealed_grant=$3`, s.protect(g, key), key, data); saveErr != nil {
+					return User{}, saveErr
+				}
+			}
 			return User{}, err
 		}
-		if err := tx.Commit(); err != nil {
+	}
+	if err != nil || next.Subject != g.Subject {
+		if _, err = s.db.ExecContext(ctx, "DELETE FROM waygon_sessions WHERE digest=$1 AND sealed_grant=$2", key, data); err != nil {
 			return User{}, err
 		}
 		return User{}, sql.ErrNoRows
 	}
-	if _, err = tx.ExecContext(ctx, "UPDATE waygon_sessions SET sealed_grant=$1 WHERE digest=$2", s.protect(next, key), key); err != nil {
+	// Only rotate the grant that we actually read. A logout or absolute expiry
+	// wins, even when the identity provider successfully returned a new token.
+	var updated bool
+	err = s.db.QueryRowContext(ctx, `UPDATE waygon_sessions SET sealed_grant=$1 WHERE digest=$2 AND sealed_grant=$3 AND expires_at>$4 RETURNING true`,
+		s.protect(next, key), key, data, time.Now().Unix()).Scan(&updated)
+	if err != nil {
 		return User{}, err
 	}
-	return next.User, tx.Commit()
+	return next.User, nil
 }
 
 func (s *Service) Active(r *http.Request) bool {
@@ -209,7 +316,7 @@ func (s *Service) endSSO(ctx context.Context, id string) bool {
 }
 
 func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
 		http.Error(w, "JSON required", 415)
 		return
 	}

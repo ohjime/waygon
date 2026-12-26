@@ -63,7 +63,7 @@ export function Home({ mode, onSignOut, children }: { mode: Mode; onSignOut: () 
           </Text>
         )}
         {mode === 'production' && <Text style={styles.ready}>Signed in to api.waygon.dev</Text>}
-        {children}
+        {pending ? <Text style={styles.ready}>Ending your shift…</Text> : children}
       </ScrollView>
     </SafeAreaView>
   )

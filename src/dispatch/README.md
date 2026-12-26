@@ -2,7 +2,7 @@
 
 Run `make server` and open [Dispatch](http://127.0.0.1:8190/). Use `dispatch` at the local Keycloak page. The private local password is in `~/.local/share/waygon/local/dispatch.txt`. For live editing run `make dispatch run=dev` and use [Vite](http://127.0.0.1:5173/). Use the exact loopback host for cookies and callbacks.
 
-[App](src/app/README.md) confirms the session with Go and renders the [Rides template](src/features/rides/README.md) for **Dispatcher Admin**. The real logout button is in the top bar. The sample list and drawers cannot write rides. The [API playground](src/examples/README.md) is available locally at `/#/examples` after login. Production has no playground route or example endpoints.
+[App](src/app/README.md) confirms the session with Go and renders the [Rides board](src/features/rides/README.md) for **Dispatcher Admin**. Use **New Booking** on the left to save a guest ride. Select a table row to open its Reservation on the right. A change made by Driver appears after the next live refresh. **Log out** ends the web session. The [API playground](src/examples/README.md) is available locally at `/#/examples` after login. Production has no playground route or example endpoints.
 
 ## Changing this app
 
@@ -11,4 +11,11 @@ Run `make server` and open [Dispatch](http://127.0.0.1:8190/). Use `dispatch` at
 - A feature owns its views. Give it callbacks for operations involving another feature. Avoid importing sibling features or Driver code.
 - [Generated types](src/core/generated/examples.d.ts) come from the Go schema. Follow the [generation rules](../AGENTS.md) whenever changing the contract.
 
-Run `make test-dispatch` and `make check`. Use `make preview` for local screenshots in `output/png/`, including the narrow layout. The production image uses the same source and omits the local example client.
+Run `make test-dispatch` and `make check`. Use `make preview` for local screenshots in `output/png/`, including the narrow layout. Its browser intercepts only ride data calls and uses synthetic fixtures. Normal sign-in opens the database-backed board. The production image uses the same source and omits the local example client.
+
+## Operations
+
+- Start with **Rides**. Check the service, pickup time, any additional stops and quoted price before saving. Assign a driver or leave the trip available for a claim. Open a reservation to inspect the timeline, driver messages, dispatch notices and billing actions.
+- **Uploads** previews a CSV before confirmation. **Restore Rides** lists archived items. Customer accounts, affiliates, vehicles and staff have their own pages. Pricing covers service levels, rate groups, zones and coupons. **Settings** controls fleet permissions, integration status and notifications.
+- **Map** uses recent opt-in positions. Address and street data can be built with `make map-index`. The local estimate excludes traffic. Google controls require an enabled provider and a deliberate selection.
+- **Billing** records settlement, invoices and disputes. **Reports** retains generated results for later review. Use synthetic records and disabled channels during local checks.

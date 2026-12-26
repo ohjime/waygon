@@ -1,0 +1,435 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { driverFlow } from './driver-flow.mjs'
+
+const stops = [
+  'Northview Centre, 12 Cedar Avenue', 'Westlake Clinic, 80 Birch Street',
+  'Linden House, 22 Primrose Road', 'Orchard Medical Plaza, 65 Grove Lane',
+  'Oak Terrace, 117 Willow Boulevard', 'Riverpark Pavilion, 41 Spruce Court',
+  'Pine Ridge, 8 Westbrook Place', 'Maple Gardens, 605 Meadow Road',
+  'Hilltop Centre, 45 Old Mill Drive', 'Cloverfield Square, 36 Garden Way',
+  'Springvale Hospital, 77 Sunrise Avenue', 'Kingswood Lodge, 92 Cypress Street',
+  'Lakeshore Village, 208 Crescent Lane',
+]
+
+function sample(i) {
+  const minutes = 10 * 60 + Math.floor(i / 3) * 10
+  const time = Math.floor(minutes / 60) + ':' + String(minutes % 60).padStart(2, '0')
+  return {
+    guest: { firstName: 'Passenger', lastName: 'P' + (i + 1), phone: '555-0100' },
+    pickupLocal: '2026-12-25T' + time,
+    pickup: stops[i * 3 % stops.length] + ', North District',
+    destination: stops[(i * 3 + 1 + i % 7) % stops.length] + ', West District',
+    passengers: i % 7 === 5 ? 2 : 1,
+    service: 'Accessible Van', payment: 'External',
+    customerNotes: 'Please meet at the main entrance.',
+  }
+}
+
+// Preview never reads or writes local reservations. Only the browser receives
+// these synthetic responses. The disposable integration run uses real endpoints.
+export async function previewFixtures(context) {
+  const drivers = Array.from({ length: 11 }, (_, i) => ({ name: 'Driver D' + (i + 1), id: 'D' + (i + 1), online: i < 3 }))
+  const rates={mode:'custom',base:1000,minimum:1500,distance:200,duration:50,waiting:50,grace:5,extraPassenger:0,tax:500,tip:0}
+  const service={id:'van',kind:'service',archived:false,version:1,data:{name:'Accessible Van',capacity:8,rates,roundTrip:true,defaultPayment:'External'}}
+  const records = Array.from({ length: 45 }, (_, i) => {
+    const booking = {...sample(i),serviceId:'van', pickupPoint:{latitude:53.546,longitude:-113.496},destinationPoint:{latitude:53.537,longitude:-113.487}}
+    const driver = drivers[i * 5 % drivers.length]
+    return {
+      id: 'RES-OW' + (1001 + i), version: 1, booking, driverId: driver.id, driverName: driver.name,
+      pickupAt: booking.pickupLocal + ':00-06:00', progress: 'scheduled', billing: 'open',
+      bookedBy: 'Dispatcher', events: [], deliveries: [],
+    }
+  })
+  const rows = records.map((r, i) => ({
+    ...r, ...r.booking, passenger: 'Passenger P' + (i + 1), pending: false,
+  }))
+  await context.route('**/api/dispatch/**', async route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    if (['events','streets','route'].some(p=>path==='/api/dispatch/'+p))return route.continue()
+    if(path==='/api/dispatch/activity')return route.fulfill({json:{unconfirmed:0,unassigned:0,incoming:0,needsReply:0,latestMessage:0,threads:[]}})
+    if(path==='/api/dispatch/maps')return route.fulfill({json:{browserKey:''}})
+    if(path==='/api/dispatch/settings')return route.fulfill({json:{version:1,company:'Waygon',permissions:{},alerts:{},billing:{}}})
+    if(path==='/api/dispatch/directory')return route.fulfill({json:{records:[]}})
+    if(path==='/api/dispatch/pricing')return route.fulfill({json:{rules:[service]}})
+    if (path === '/api/dispatch/rides/search') {
+      const { offset } = req.postDataJSON()
+      return route.fulfill({ json: { drivers, unconfirmed: 0, fleetNow: '2026-12-25T01:05:00-06:00',
+        rows: rows.slice(offset, offset + 40), more: offset + 40 < rows.length } })
+    }
+    const record = records.find(r => path === '/api/dispatch/rides/' + r.id)
+    if (record && req.method() === 'GET') return route.fulfill({ json: record })
+    return route.abort()
+  })
+}
+
+const button = (target, name) => target.getByRole('button', { name, exact: true })
+const table = page => page.getByRole('table', { name: 'Rides' })
+const dialog = page => page.getByRole('dialog', { name: 'Reservation', exact: true })
+
+export async function captureRides(page, capture) {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await button(page, 'RES-OW1001').waitFor()
+  await capture(page, 'dispatch', 1440, 960)
+  for (const [width, height, suffix] of [[1316, 915, ''], [390, 844, '-phone']]) {
+    await page.setViewportSize({ width, height })
+    await button(page, 'New Booking').click()
+    await page.getByRole('dialog', { name: 'New Booking' }).waitFor()
+    await capture(page, 'booking' + suffix, width, height)
+    await page.keyboard.press('Escape')
+    await button(page, 'RES-OW1001').click()
+    await dialog(page).getByLabel('Passenger Name').waitFor()
+    await dialog(page).getByText(/Use estimate|outside|unavailable|No connected road/i).first().waitFor()
+    await dialog(page).getByText('Loading roads…').waitFor({state:'hidden'})
+    await capture(page, 'reservation' + suffix, width, height)
+    await page.keyboard.press('Escape')
+  }
+  await capture(page, 'phone', 390, 844)
+}
+
+export async function seedRides(context, base) {
+  assert.equal(base, 'http://127.0.0.1:18190')
+  assert.match(process.env.DEMO_NAME, /^waygon-check-[0-9]+$/)
+  for (let i = 0; i < 45; i++) {
+    const result = await context.request.post(base + '/api/dispatch/rides', {
+      data: { requestId: randomUUID(), booking: sample(i) },
+    })
+    assert.equal(result.status(), 200)
+  }
+}
+
+export async function checkRides(context, base) {
+  const page = await context.newPage()
+  page.on('pageerror', e => { throw e })
+  await page.setViewportSize({ width: 1316, height: 915 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto(base)
+  const rows = table(page).locator('tbody tr')
+  await rows.first().waitFor()
+  assert.equal(await rows.count(), 40)
+  assert.equal(await table(page).getByRole('columnheader').count(), 11)
+  assert.equal(await page.locator('.ow-rides').evaluate(el=>getComputedStyle(el).colorScheme),'light')
+  assert.equal(await page.getByText('Live',{exact:true}).count(),0)
+  assert.equal((await page.locator('.ow-bar').boundingBox()).y,0)
+  assert.equal((await rows.first().boundingBox()).height, 25)
+  const newBooking = button(page, 'New Booking')
+  const booking = page.getByRole('dialog', { name: 'New Booking' })
+  const requestPath = base + '/api/dispatch/rides'
+  await newBooking.click()
+  await booking.waitFor()
+  assert.deepEqual(await booking.boundingBox(), { x: 0, y: 0, width: 855, height: 915 })
+  assert.equal(await booking.getByText('Booking Agent').count(), 0)
+  assert.equal((await booking.locator('footer').boundingBox()).height, 42)
+  await page.keyboard.press('Escape')
+  await rows.nth(1).click()
+  const details = dialog(page)
+  await details.getByLabel('Passenger Name').waitFor()
+  assert.deepEqual(await details.boundingBox(), { x: 461, y: 0, width: 855, height: 915 })
+  assert.equal(await details.getByLabel('Passenger Name').inputValue(), 'Passenger P2')
+  assert.equal(await details.getByLabel('Pickup Location *').inputValue(), sample(1).pickup)
+  await page.mouse.click(30, 200)
+  await details.waitFor({ state: 'hidden' })
+  await page.locator('.ow-table-window').evaluate(el => { el.scrollTop = el.scrollHeight })
+  await rows.nth(40).waitFor()
+  await button(page, 'Customize').click()
+  await page.getByRole('checkbox', { name: 'Timezone' }).check()
+  await button(page, 'Done').click()
+  assert.equal(await table(page).getByRole('columnheader').count(), 12)
+  // A pending debounce must not override a sidebar choice.
+  await page.getByLabel('Search rides').fill('no such pickup')
+  await button(page, 'Assigned').click()
+  await page.getByText('No matching rides.', { exact: false }).waitFor()
+  assert.equal(await page.getByLabel('Search rides').inputValue(), '')
+  await button(page, 'Clear filters').click()
+  await rows.first().waitFor()
+  await button(page, 'Any Date').click()
+  await page.getByLabel('Pickup date in Edmonton').fill('2026-12-27')
+  await button(page, 'Apply').click()
+  await page.getByText('No matching rides.', { exact: false }).waitFor()
+  await button(page, 'Clear filters').click()
+  await rows.first().waitFor()
+  await newBooking.click()
+  await button(booking, 'Book Ride').click()
+  assert.equal(await booking.locator('input:invalid').count() > 0, true)
+  await booking.getByLabel('Search existing passengers').fill('Passenger P42')
+  await booking.getByRole('button', { name: 'Passenger P42 · 555-0100', exact: true }).click()
+  assert.equal(await booking.getByLabel('First Name *').inputValue(), 'Passenger')
+  await booking.getByLabel('Phone *', { exact: true }).fill('555-0123')
+  await booking.getByLabel('First Name *').fill('Guest')
+  await booking.getByLabel('Last Name *').fill('Example')
+  await booking.getByLabel('Pickup Date/Time *').fill('2026-12-28')
+  await booking.getByLabel('Pickup hour', { exact: true }).fill('10')
+  const minute = booking.getByLabel('Pickup minute', { exact: true })
+  await minute.fill('66')
+  await minute.blur()
+  assert.equal(await minute.evaluate(el => el.validity.valid), false)
+  await minute.fill('25')
+  await booking.getByLabel('Pickup Location *').fill('Cedar Station')
+  await booking.getByLabel('Destination').fill('Park entrance')
+  await booking.getByLabel('Internal Notes').fill('Office only')
+  // The signed-in UI must survive an inconclusive return-to-tab check.
+  // Explicit 401/403 and multi-tab sign-out still remove all private data.
+  const check = base + '/api/auth/session'
+  await page.route(check, route => route.fulfill({ status: 503 }), { times: 1 })
+  const result = page.waitForResponse(check)
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
+  assert.equal((await result).status(), 503)
+  assert.equal(await booking.getByLabel('Internal Notes').inputValue(), 'Office only')
+  await booking.getByLabel('Override pricing').check()
+  await booking.getByLabel('Flat Fare').fill('-1')
+  await button(booking, 'Quote').click()
+  assert.equal(await page.getByRole('dialog', { name: 'Fare estimate' }).count(), 0)
+  await booking.getByLabel('Flat Fare').fill('25.35')
+  await booking.getByLabel('Tax (%)').fill('5')
+  await button(booking, 'Quote').click()
+  await page.getByText('Estimated CAD $26.62').waitFor()
+  await page.keyboard.press('Escape')
+  await booking.waitFor()
+  assert.equal(await booking.getByLabel('Pickup Location *').inputValue(), 'Cedar Station')
+  await page.keyboard.press('Escape')
+  await button(page, 'Keep editing').click()
+  // Drop a response after the server committed. Retrying must reuse the key.
+  let original
+  await page.route(requestPath, async route => {
+    const reply = await route.fetch()
+    assert.equal(reply.status(), 200)
+    original = await reply.json()
+    await route.abort()
+  }, { times: 1 })
+  await button(booking, 'Book Ride').click()
+  await button(booking, 'Retry save').waitFor()
+  await page.keyboard.press('Escape')
+  await button(page, 'Go back').click()
+  await page.route(requestPath,route=>route.fulfill({status:429}),{times:1})
+  await button(booking, 'Retry save').click()
+  await booking.getByText(/Please wait a few seconds/).waitFor()
+  await button(booking, 'Retry save').click()
+  await booking.waitFor({ state: 'hidden' })
+  const search = page.getByLabel('Search rides')
+  await search.fill('Cedar Station')
+  await button(page, original.id).waitFor()
+  await rows.nth(1).waitFor({ state: 'detached' })
+  assert.equal(await rows.count(), 1)
+  await button(page, original.id).click()
+  await details.getByLabel('Flat Fare').waitFor()
+  assert.equal(await details.getByLabel('Flat Fare').inputValue(), '25.35')
+  await details.getByLabel('Rate type').selectOption('custom')
+  await details.getByLabel('Base Fare').fill('-1')
+  await button(details, 'Actions').click()
+  await button(details, 'Discard edits').click()
+  assert.equal(await details.getByLabel('Flat Fare').inputValue(), '25.35')
+  const contact = details.locator('details.ow-customer')
+  await contact.locator('summary').click()
+  await contact.getByLabel('Email').fill('invalid')
+  await contact.locator('summary').click()
+  await button(details, 'Update').click()
+  await contact.getByLabel('Email').waitFor()
+  await contact.getByLabel('Email').fill('')
+  await details.getByLabel('Passengers', { exact: true }).fill('3')
+  await button(details, 'Update').click()
+  await details.waitFor({ state: 'hidden' })
+  await table(page).getByText('(3) Guest Example').waitFor()
+  await button(page, original.id).click()
+  await details.getByLabel('Pickup Location *').fill('Stale edit')
+  const path = requestPath + '/' + original.id
+  const ride = await (await context.request.get(path)).json()
+  assert.equal(ride.booking.pickupLocal.slice(14), '25')
+  assert.equal(ride.booking.internalNotes, 'Office only')
+  const changed = await context.request.put(path, { data: {
+    requestId: randomUUID(), version: ride.version, booking: { ...ride.booking, driverNotes: 'Latest change' },
+  } })
+  assert.equal(changed.status(), 200)
+  await button(details, 'Reload reservation').waitFor()
+  assert.equal(await details.getByLabel('Pickup Location *').inputValue(), 'Stale edit')
+  await button(details, 'Reload reservation').click()
+  assert.equal(await details.getByLabel("Driver's Notes").inputValue(), 'Latest change')
+  await details.getByLabel('Reservation status').selectOption('canceled')
+  await button(page, 'Keep ride').click()
+  assert.equal((await (await context.request.get(path)).json()).progress, 'scheduled')
+  await button(details, 'Actions').click()
+  await button(details, 'Cancel ride').click()
+  await page.route(path + '/cancel', async route => {
+    const result = await route.fetch()
+    assert.equal(result.status(), 200)
+    await route.abort()
+  }, { times: 1 })
+  await button(page, 'Confirm cancellation').click()
+  await button(page, 'Retry cancellation').waitFor()
+  assert.equal(await button(page, 'Keep ride').count(), 0)
+  await button(page, 'Retry cancellation').click()
+  await details.waitFor({ state: 'hidden' })
+  await table(page).getByText(original.id).waitFor({ state: 'hidden' })
+  await button(page, 'Canceled').click()
+  await table(page).getByText(original.id).waitFor()
+  await button(page, 'Filters').click()
+  await page.getByRole('dialog', { name: 'Filters' }).getByLabel('Billing').selectOption('void')
+  await button(page, 'Apply').click()
+  await table(page).getByText(original.id).waitFor()
+  await page.getByLabel('Status', { exact: true }).selectOption('scheduled')
+  await table(page).getByText('RES-OW1001').waitFor()
+  await page.reload()
+  await table(page).getByText('RES-OW1001').waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const control of [page.getByLabel('Status', { exact: true }), table(page).getByRole('columnheader', { name: 'Date', exact: true })]) {
+    assert.ok(await control.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
+  }
+  await newBooking.click()
+  assert.equal((await booking.boundingBox()).width, 390)
+  await button(booking, 'Cancel').click()
+  await button(page, 'RES-OW1001').click()
+  await details.getByLabel('Passenger Name').waitFor()
+  assert.equal((await details.boundingBox()).width, 390)
+  await button(details, 'Close').click()
+  assert.ok(await button(page, 'Log out').evaluate(el => el.getBoundingClientRect().right <= innerWidth))
+  await page.close()
+  console.log('Rides passed paging, filtering, both drawers, guest booking, lost reply, live conflicts, cancellation and narrow layout.')
+}
+
+// The Driver harness sends no scheduled heartbeats. Let a real presence
+// lease lapse without another write, browser refresh or artificial clock.
+async function checkMissedDelivery(page, id, shift) {
+  await page.bringToFront()
+  const started = Date.now()
+  const row = table(page).getByRole('row').filter({ has: button(page, id) })
+  const pending = row.getByRole('img', { name: 'Awaiting driver app receipt' })
+  const offline = row.getByRole('img', { name: 'Driver offline' })
+  const overdue = button(page, '1 awaiting driver receipt')
+  await pending.waitFor()
+  await button(page, '1 driver online').waitFor()
+  assert.equal(await overdue.count(), 0)
+  assert.equal(await offline.count(), 0)
+  await overdue.waitFor({ timeout: 55_000 })
+  const warning = Math.round((Date.now() - started) / 1000)
+  await offline.waitFor({ timeout: 45_000 })
+  await button(page, '0 drivers online').waitFor()
+  console.log('Dispatch showed an overdue app receipt after ' + warning + 's and offline status after ' +
+    Math.round((Date.now() - started) / 1000) + 's with no new writes.')
+  // The Assigned table already contains this row. Wait for the filtered
+  // request and its rendered result before counting the visible rows.
+  const filtered = page.waitForResponse(response =>
+    response.url().endsWith('/api/dispatch/rides/search') &&
+    response.request().method() === 'POST' &&
+    response.request().postDataJSON().status === 'pending' && response.ok())
+  await overdue.click()
+  const { rows } = await (await filtered).json()
+  assert.deepEqual(rows.map(ride => ride.id), [id])
+  await table(page).locator('tbody tr').nth(1).waitFor({ state: 'detached' })
+  await pending.waitFor()
+  assert.equal(await table(page).locator('tbody tr').count(), 1)
+  await shift.refresh()
+  assert.equal(shift.snapshot().connected, true)
+  assert.equal(shift.snapshot().notices.length, 1)
+  await button(page, '1 driver online').waitFor()
+  await offline.waitFor({ state: 'detached' })
+  // Receiving the work and confirming app delivery are separate steps.
+  assert.equal(await overdue.count(), 1)
+  await shift.refresh()
+  await overdue.waitFor({ state: 'detached' })
+  await page.getByText('No matching rides.', { exact: false }).waitFor()
+  await button(page, 'Assigned').click()
+  await button(page, id).waitFor()
+  assert.equal(await pending.count(), 0)
+  console.log('Driver reconnect cleared offline status. The subsequent app receipt cleared the delivery warning.')
+}
+
+export async function mobileRides(context, page, base, get, post, put) {
+  assert.equal(base, 'http://127.0.0.1:18190')
+  const { driver, shift, dropNextReply } = driverFlow(get, post, put)
+  const profile = await driver.profile()
+  await driver.update({...profile, preferences: { navigation:'waze',reminders:false }},driver.requestId())
+  assert.equal((await driver.profile()).preferences.navigation,'waze')
+  assert.equal((await driver.push()).delivery,false)
+  assert.equal((await driver.register(profile.id,'ios','')).registered,false)
+  await shift.start()
+  assert.equal(shift.snapshot().connected, true, shift.snapshot().error)
+  const { driverId } = await (await get('/api/driver/work')).json()
+  assert.equal(driverId,profile.id)
+  const jobs = shift.snapshot()
+  assert.equal(jobs.available.length, 45)
+  assert.equal('passenger' in jobs.available[0], false)
+  const job = jobs.available[0]
+  await shift.claim(job)
+  assert.equal(shift.snapshot().mine[0].id, job.id)
+  await button(page, 'Assigned').click()
+  await button(page, job.id).waitFor()
+  // Use the real booking fields, with a driver selected before the initial save.
+  await button(page, 'New Booking').click()
+  const booking = page.getByRole('dialog', { name: 'New Booking', exact: true })
+  await booking.getByLabel('First Name *').fill('Mobile')
+  await booking.getByLabel('Last Name *').fill('Guest')
+  await booking.getByLabel('Phone *', { exact: true }).fill('555-0110')
+  await booking.getByLabel('Pickup Location *').fill('Mobile pickup')
+  await booking.getByLabel('Internal Notes').fill('Private')
+  await booking.getByLabel('Driver', { exact: true }).selectOption(driverId)
+  const response = page.waitForResponse(base + '/api/dispatch/rides')
+  await button(booking, 'Book Ride').click()
+  const created = await response
+  assert.equal(created.status(), 200)
+  const { id } = await created.json()
+  if (process.env.WAYGON_CHECK_DELIVERY === '1') await checkMissedDelivery(page, id, shift)
+  await button(page, id).click()
+  const details = dialog(page)
+  await details.getByLabel('Passenger Name').waitFor()
+  assert.equal(await details.getByLabel('Reservation status').inputValue(), 'scheduled')
+  await shift.refresh()
+  const work = shift.snapshot()
+  assert.equal(work.mine.length, 2)
+  assert.equal('internalNotes' in work.mine.find(r => r.id === id), false)
+  assert.equal(work.notices.length, 1)
+  await shift.locate({ latitude: 1.25, longitude: 2.5, sampledAt: new Date().toISOString() })
+  await details.getByText('Notification Logs').click()
+  await details.getByText(/App received/).waitFor()
+  const assigned = () => shift.snapshot().mine.find(r => r.id === id)
+  for (const progress of ['en_route', 'arrived', 'in_progress', 'completed']) {
+    if (progress === 'arrived') dropNextReply()
+    await shift.advance(assigned())
+    if (progress === 'arrived') {
+      assert.equal(shift.snapshot().connected, false)
+      assert.equal(shift.snapshot().queue.length, 1)
+      await shift.refresh()
+    }
+    assert.equal(shift.snapshot().error, '')
+    assert.equal(assigned().progress, progress)
+    assert.equal(shift.snapshot().queue.length, 0)
+    await details.locator('option[value="' + progress + '"]').waitFor({ state: 'attached' })
+  }
+  await driver.message(id,driverId,'Sample message from D1',driver.requestId())
+  assert.equal((await driver.messages(id,driverId)).messages.at(-1).body,'Sample message from D1')
+  const bill=await shift.preview(assigned(),{})
+  assert.equal(bill.total,assigned().charges.total)
+  await shift.close(assigned())
+  assert.equal(assigned(), undefined)
+  await details.getByText(/ · closed/).waitFor()
+  await button(details, 'Close').click()
+  const final = await (await context.request.get(base + '/api/dispatch/rides/' + id)).json()
+  assert.equal(final.version, 6)
+  assert.deepEqual(final.events.map(e => e.action), ['booked', 'en_route', 'arrived', 'in_progress', 'completed', 'external_closed'])
+  await page.getByRole('button',{name:/drivers? online/}).click()
+  const roster = page.getByRole('dialog', { name: 'Drivers' })
+  await roster.getByText(/Last fix · 1.25000, 2.50000/).waitFor()
+  await shift.locate()
+  await roster.getByText(/Last fix/).waitFor({ state: 'hidden' })
+  assert.equal((await driver.history(0)).rides.some(r=>r.id===id&&r.progress==='completed'),true)
+  await driver.rate(id,driverId,4,'Synthetic rating',driver.requestId())
+  assert.equal((await driver.history(0)).rides.find(r=>r.id===id).rated,true)
+  const other=shift.snapshot().mine.find(r=>r.id===job.id)
+  assert.equal(await shift.change(other,{action:'update',destination:other.destination,stops:other.stops??[],notes:'Updated by D1'},shift.requestId()),true)
+  assert.equal(shift.snapshot().mine.find(r=>r.id===job.id).driverNotes,'Updated by D1')
+  const {presenceVersion}=await (await get('/api/driver/work')).json()
+  const forced=await context.request.post(base+'/api/dispatch/members/offline',{data:{id:driverId,requestId:randomUUID(),presenceVersion,confirm:true}})
+  assert.equal(forced.status(),200)
+  await shift.refresh()
+  assert.equal(shift.snapshot().active,false)
+  assert.equal(shift.snapshot().mine.length,0)
+  await shift.refresh()
+  assert.equal((await (await get('/api/driver/work')).json()).forcedOffline,true)
+  await shift.start()
+  assert.equal(shift.snapshot().connected,true)
+  await shift.stop()
+  console.log('Driver profile, push status, message, fare preview, rating, history, edits and Dispatch offline control passed through Metro.')
+  await roster.getByText('Offline', { exact: true }).waitFor()
+  await button(roster, 'Close').click()
+  await button(page, 'All').click()
+  console.log('Driver core and Dispatch passed direct booking, claim, receipt, lost reply, live progress, External close and GPS clearing.')
+}

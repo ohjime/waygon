@@ -1,11 +1,15 @@
 # Waygon
 
-[Dispatch](https://dispatch.waygon.dev/) opens a sample ride list after Keycloak sign-in. Open **New Booking** or select a row for a read-only drawer. **Log out** ends the session. Driver has its own account and a minimal signed-in screen. All displayed trips are fictional. This release has no live ride, notification or payment integrations.
+A dispatcher books a guest ride, assigns it to a driver or leaves it open for a claim. Driver records the trip steps. Dispatch follows the same reservation through completion and External billing. [Follow one ride](docs/plan/gemini/05-ride-workflow.md) from the screen to PostgreSQL and back.
+
+Open [Dispatch](https://dispatch.waygon.dev/) with a Dispatcher Admin account. Install the [signed Android APK](https://github.com/ohjime/waygon/releases/latest/download/waygon-driver.apk) on an ARM64 phone and approve the code with a Driver account. Both use the live fleet. Use [local development](#run-locally) for fictional data.
+
+Dispatch also manages accounts, fleet, service levels, zones, estimates, messages, ledger entries, invoices, reports and imports. Edmonton address search and approximate routing work from a local index. An administrator can enable optional Google Maps features. Email, SMS, push and Stripe each need a separate [provider configuration](docker/README.md#service-configuration) and activation.
 
 | Component | Responsibility |
 | --- | --- |
 | [Dispatch](src/dispatch/README.md) | React and TypeScript web app served by Go |
-| [Driver](src/driver/README.md) | React Native app for Expo Go |
+| [Driver](src/driver/README.md) | Signed Android app and React Native development through Expo Go |
 | [Server](src/server/README.md) | Go API, session handling and PostgreSQL with PostGIS |
 | [Docker](docker/README.md) | Keycloak, database, HTTPS and direct production deployment |
 
@@ -28,13 +32,22 @@ Open [local Dispatch](http://127.0.0.1:8190/). Use the username `dispatch`. Firs
 | `make preview` | Builds locally and saves signed-out, desktop and narrow screenshots in `output/png/` |
 | `make stop` | Stops the local stack and retains the data |
 
+## Try a ride
+
+1. Sign into local Dispatch. On the phone select **Local**, approve Driver sign-in on the Mac, then tap **Go online**. The driver appears in the **Drivers** list.
+2. Choose **New Booking** in Dispatch. Add a fictional name, phone and pickup, then select that driver and **Book Ride**. Leave email blank. To try an open job instead, leave the driver unassigned.
+3. In Driver, tap **Refresh**. Use **My rides** for a direct assignment or **Available** and **Confirm claim** for an open job. In Dispatch, open the row and expand **Notification Logs** to check app delivery for a direct assignment.
+4. Record each step through **Complete trip**. Check that Dispatch updates. **Close External billing** records a handoff and takes no payment.
+
+A new database starts empty. **Mock** in Expo Go uses its own sample trips. `make preview` uses browser fixtures for screenshots. Neither populates the local board.
+
 The [API playground](http://127.0.0.1:8190/#/examples) is local only. Sign in first, then open the link. [Developer instructions](src/AGENTS.md) cover ownership and [checks](test/README.md).
 
 ## Give an agent a feature
 
 Example request from a phone, in an existing session on your development machine with this checkout and SSH access available.
 
-> In Waygon, show the number of sample rides beside the list. Work locally. Run the checks, then show me the desktop and narrow screenshots from `make preview`. If they pass, commit, push main, run `make docker-deploy` and report the live revision and health check.
+> In Waygon, show how many rides match the active filters. Work locally. Run the checks, then show me the desktop and narrow screenshots from `make preview`. If they pass, commit, push main, run `make docker-deploy` and report the live revision and health check.
 
 If review is wanted before release, ask for the screenshots and stop there. Keep credentials and session details out of prompts and screenshots.
 

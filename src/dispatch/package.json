@@ -5,19 +5,22 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "lint": "node lint.mjs",
+    "lint": "node lint.mjs && oxlint --react-plugin -A all -D react/rules-of-hooks src",
     "build": "npm run lint && tsc --noEmit && vite build",
     "test": "npm run lint && tsc --noEmit && node --test test/*.test.ts test/*.test.mjs"
   },
   "dependencies": {
+    "@googlemaps/js-api-loader": "2.1.3",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/google.maps": "3.67.1",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "oxlint": "1.99.0",
     "playwright-core": "1.66.1",
     "postcss": "8.5.35",
     "rolldown": "1.6.0",

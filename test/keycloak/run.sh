@@ -21,6 +21,7 @@ cleanup() {
             sed -E 's/[a-f0-9]{48}/[redacted]/g' >&2
     fi
     dc down --volumes >/dev/null
+    rm -rf "$scratch/members"
     rm -f "$scratch/signers.json"
     rmdir "$scratch"
 }
@@ -36,6 +37,19 @@ probe() {
     python3 -B test/keycloak/check.py "http://127.0.0.1:$KEYCLOAK_PORT" "$scratch/signers.json"
 }
 probe
+# Provision a disposable driver. A second call must leave the password and role alone.
+member() {
+    printf '%s\n%s\n' test-login "$1" | python3 -B docker/keycloak/provision.py --directory "$scratch" --member
+}
+member driver
+test "$(find "$scratch/members" -type f -perm 600 | wc -l)" -eq 1
+cp "$scratch/members/"*.txt "$scratch/members/first"
+member driver
+cmp "$scratch/members/first" "$scratch/members/"*.txt
+if member dispatch-admin >/dev/null 2>&1; then
+    echo 'Existing driver received a conflicting role' >&2
+    exit 1
+fi
 if dc run --rm -T --no-deps -e KC_DB_PASSWORD=mismatch keycloak-db >/dev/null 2>&1; then
     echo 'Setup accepted or overwrote a mismatched database password' >&2
     exit 1
@@ -52,5 +66,6 @@ dc stop keycloak
 dc rm -f keycloak keycloak-db
 dc up -d --wait --wait-timeout 180 keycloak
 probe
+member driver
 echo 'SELECT id FROM before_identity' | app_sql | grep -qx 42
 echo 'Database isolation, repeat setup and signing key persistence passed.'

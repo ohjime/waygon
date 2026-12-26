@@ -25,10 +25,13 @@ import (
 // A test-only issuer signs known claims. All requests still use the real Go
 // callback, verifier, encrypted session store and logout handler.
 type testIssuer struct {
+	subject, username                           string
 	origin, key, role, client, nonce, challenge string
 	badNonce, badAudience, expired, wrongIssuer bool
 	exchanges, refreshes, logouts               atomic.Int64
 	lifetime                                    time.Duration
+	refreshGate                                 chan struct{}
+	noKeys                                      atomic.Bool
 }
 
 func newIssuer(t *testing.T) *testIssuer {
@@ -43,15 +46,28 @@ func newIssuer(t *testing.T) *testIssuer {
 	}
 	buf := make([]byte, 32)
 	rand.Read(buf)
-	i := &testIssuer{role: "dispatch-admin", client: "dispatch", key: hex.EncodeToString(buf), lifetime: time.Minute}
+	i := &testIssuer{subject: "subject-1", username: "dispatch", role: "dispatch-admin", client: "dispatch", key: hex.EncodeToString(buf), lifetime: time.Minute}
 	mux := http.NewServeMux()
 	const base = "/realms/waygon/protocol/openid-connect/"
 	mux.HandleFunc("GET "+base+"certs", func(w http.ResponseWriter, r *http.Request) {
+		if i.noKeys.Load() {
+			http.Error(w, "offline", 503)
+			return
+		}
 		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}})
+	})
+	mux.HandleFunc("POST "+base+"auth/device", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{"verification_uri": i.origin + "/realms/waygon/device", "user_code": "SAMPLE", "device_code": "device", "expires_in": 60, "interval": 5})
 	})
 	mux.HandleFunc("POST "+base+"token", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.FormValue("grant_type") {
+		case "urn:ietf:params:oauth:grant-type:device_code":
+			if r.FormValue("device_code") != "device" || i.client != "driver" {
+				w.WriteHeader(400)
+				return
+			}
 		case "authorization_code":
 			if r.FormValue("code") != "accepted" || oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != i.challenge {
 				http.Error(w, "invalid code", 400)
@@ -64,6 +80,9 @@ func newIssuer(t *testing.T) *testIssuer {
 				return
 			}
 			i.refreshes.Add(1)
+			if i.refreshGate != nil {
+				<-i.refreshGate
+			}
 		default:
 			http.Error(w, "unsupported", 400)
 			return
@@ -86,8 +105,8 @@ func newIssuer(t *testing.T) *testIssuer {
 			expiry = time.Now().Add(time.Minute)
 		}
 		token, err := jwt.Signed(signer).Claims(map[string]any{
-			"sub": "subject-1", "iss": issuer, "aud": audience, "azp": i.client, "exp": expiry.Unix(), "iat": time.Now().Unix(),
-			"preferred_username": "dispatch", "waygon_roles": []string{i.role}, "nonce": nonce,
+			"sub": i.subject, "iss": issuer, "aud": audience, "azp": i.client, "exp": expiry.Unix(), "iat": time.Now().Unix(),
+			"preferred_username": i.username, "waygon_roles": []string{i.role}, "nonce": nonce,
 		}).Serialize()
 		if err != nil {
 			t.Error(err)
@@ -269,7 +288,7 @@ func TestRefreshAndCrossSiteProtection(t *testing.T) {
 	if strings.Contains(string(ciphertext), "opaque") || len(ciphertext) < 32 {
 		t.Fatal("session storage invalid")
 	}
-	for _, path := range []string{"/api/auth/logout", "/api/auth/device", "/api/auth/device/poll"} {
+	for _, path := range []string{"/api/auth/logout", "/api/auth/device", "/api/auth/device/poll", "/api/dispatch/rides", "/api/driver/presence"} {
 		r := httptest.NewRequest("POST", "https://dispatch.example.test"+path, nil)
 		r.Header.Set("Origin", "https://elsewhere.example.test")
 		r.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -279,4 +298,83 @@ func TestRefreshAndCrossSiteProtection(t *testing.T) {
 			t.Errorf("%s allowed a cross-site request", path)
 		}
 	}
+}
+
+func TestSlowRenewalDoesNotHoldConnections(t *testing.T) {
+	i := newIssuer(t)
+	i.lifetime = 10 * time.Second
+	i.refreshGate = make(chan struct{})
+	db := testDatabase(t)
+	db.SetMaxOpenConns(2)
+	s := httptest.NewServer(testApp(t, db, i, false))
+	defer s.Close()
+	c := s.Client()
+	c.Jar, _ = cookiejar.New(nil)
+	i.authenticate(t, c, s.URL)
+	results := make(chan int, 12)
+	for range cap(results) {
+		go func() {
+			r, err := c.Get(s.URL + "/api/auth/session")
+			if err != nil {
+				results <- 0
+				return
+			}
+			r.Body.Close()
+			results <- r.StatusCode
+		}()
+	}
+	for n := 0; n < 100 && i.refreshes.Load() == 0; n++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	probe := http.Client{Timeout: time.Second}
+	resp, err := probe.Get(s.URL + "/api/health")
+	if err != nil {
+		close(i.refreshGate)
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if i.refreshes.Load() != 1 {
+		close(i.refreshGate)
+		t.Fatal("expected a single renewal")
+	}
+	// Logout while the upstream refresh is blocked. An old response cannot
+	// resurrect the session or authorize any waiting tab.
+	req, _ := http.NewRequest("POST", s.URL+"/api/auth/logout", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	logoutClient := http.Client{Jar: c.Jar, Timeout: time.Second * 3}
+	r, err := logoutClient.Do(req)
+	close(i.refreshGate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Body.Close()
+	for range cap(results) {
+		if got := <-results; got != 401 {
+			t.Fatalf("expired request status %d", got)
+		}
+	}
+}
+
+func TestRenewalWaitsForIdentityKeys(t *testing.T) {
+	i := newIssuer(t)
+	i.lifetime = 10 * time.Second
+	db := testDatabase(t)
+	first := httptest.NewServer(testApp(t, db, i, false))
+	defer first.Close()
+	c := first.Client()
+	c.Jar, _ = cookiejar.New(nil)
+	i.authenticate(t, c, first.URL)
+	i.noKeys.Store(true)
+	// A restarted API has no cached JWKS.
+	restart := httptest.NewServer(testApp(t, db, i, false))
+	defer restart.Close()
+	callHTTP(t, c, "GET", restart.URL+"/api/auth/session", 503)
+	var count int
+	if db.QueryRow("SELECT count(*) FROM waygon_sessions").Scan(&count) != nil || count != 1 {
+		t.Fatal("temporary failure revoked the session")
+	}
+	i.noKeys.Store(false)
+	ready := httptest.NewServer(testApp(t, db, i, false))
+	defer ready.Close()
+	callHTTP(t, c, "GET", ready.URL+"/api/auth/session", 200)
 }

@@ -1,0 +1,365 @@
+/* Keep the original board geometry while making controls operable. */
+.ow-rides[data-collapsed='true'] {
+  --rail: 45px;
+}
+.ow-rides[data-collapsed='true'] .ow-sidebar button {
+  padding: 0;
+  justify-content: center;
+}
+.ow-rides[data-collapsed='true'] .ow-collapse svg {
+  transform: rotate(180deg);
+}
+.ow-sidebar .ow-nav-list button:enabled:hover {
+  background: #33628e;
+}
+.ow-notice button,
+.ow-empty button {
+  padding: 0;
+  font: inherit;
+  background: none;
+  color: inherit;
+}
+.ow-empty {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  padding: 35px 12px;
+  color: var(--quiet);
+}
+.ow-notice button:hover {
+  text-decoration: underline;
+}
+.ow-empty button {
+  color: var(--link);
+  text-decoration: underline;
+}
+.ow-pending,
+.ow-assignment-status {
+  color: #904b00;
+}
+.ow-assignment-status {
+  font-size: 11px;
+  margin: 6px 0;
+}
+.ow-offline {
+  display: inline-block;
+  margin-left: 5px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid #a06013;
+  border-radius: 50%;
+  vertical-align: 1px;
+}
+.ow-controls select.ow-status {
+  height: 31px;
+  padding-inline: 7px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.ow-controls button.ow-customize {
+  margin-left: auto;
+  padding-right: 6px;
+}
+.ow-controls button:hover {
+  background: var(--tint);
+}
+.ow-controls option,
+.ow-book-choice option {
+  background: var(--panel);
+  color: var(--ink);
+}
+.ow-book-grid :is(input, textarea):enabled {
+  cursor: text;
+}
+.ow-book-grid :is(button, select, input[type='checkbox']):enabled,
+.ow-book-foot button:enabled,
+.ow-res-foot select:enabled,
+.ow-book-grid summary {
+  cursor: pointer;
+}
+.ow-book-grid .ow-book-choice:is(input, select) {
+  display: block;
+}
+.ow-book-grid .ow-book-choice::placeholder {
+  color: var(--ink);
+}
+.ow-book-grid h3 small,
+.ow-book-datetime small {
+  font-size: 10px;
+  color: var(--quiet);
+  font-weight: 400;
+}
+.ow-book-grid h3 small {
+  margin-left: auto;
+}
+.ow-book-grid h3 .ow-rate-type {
+  padding: 3px;
+  font-size: 11px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+}
+.ow-book-grid .ow-book-clock input:invalid {
+  outline: 1px solid #a3281d;
+}
+.ow-book-grid input:read-only {
+  cursor: default;
+}
+.ow-book-grid input[type='date'] {
+  min-width: 0;
+  font-size: 12px;
+}
+.ow-book-clock input {
+  width: 100%;
+  height: 100%;
+  text-align: center;
+  background: transparent;
+  border: none;
+  padding: 0;
+  appearance: textfield;
+}
+.ow-book-clock input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.ow-book-clock .ow-step {
+  position: absolute;
+  width: 100%;
+  height: 13px;
+  left: 0;
+  top: -13px;
+  background: transparent;
+}
+.ow-book-clock .ow-step:last-child {
+  top: auto;
+  bottom: -13px;
+}
+.ow-book-clock .ow-step:enabled:hover {
+  background: #67b3c733;
+}
+.ow-guest-search {
+  position: relative;
+}
+.ow-matches,
+.ow-action-menu {
+  position: absolute;
+  z-index: 3;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  box-shadow: 0 4px 15px #0003;
+  overflow: auto;
+}
+.ow-matches {
+  width: 100%;
+  max-height: 170px;
+}
+.ow-action-menu {
+  right: 24px;
+  bottom: 44px;
+  min-width: 150px;
+}
+.ow-matches p {
+  margin: 7px;
+}
+.ow-matches button,
+.ow-action-menu button {
+  display: block;
+  width: 100%;
+  color: var(--ink);
+  padding: 8px;
+  background: transparent;
+  text-align: left;
+}
+.ow-matches button:hover,
+.ow-action-menu button:enabled:hover {
+  background: var(--tint);
+}
+.ow-action-menu button:disabled {
+  color: var(--quiet);
+}
+.ow-book-foot button:enabled:hover {
+  filter: brightness(0.94);
+}
+.ow-res-contacts {
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.ow-history {
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.ow-history summary {
+  color: var(--link);
+}
+.ow-history p {
+  margin: 6px 0;
+  color: var(--quiet);
+}
+.ow-history p::first-letter {
+  text-transform: uppercase;
+}
+.ow-drawer-message {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  background: #ffeceb;
+  padding: 7px;
+  flex: none;
+}
+.ow-popup {
+  width: min(405px, 95vw);
+  padding: 0;
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 1px 8px 30px #0005;
+  font:
+    12px/1.45 Arial,
+    sans-serif;
+}
+.ow-popup::backdrop {
+  background: #0008;
+}
+.ow-popup-content {
+  padding: 16px 22px;
+}
+.ow-popup p {
+  margin: 0 0 10px;
+}
+.ow-popup label,
+.ow-popup small {
+  color: var(--quiet);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.ow-popup :is(input, select) {
+  font: inherit;
+}
+.ow-popup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 12px;
+}
+.ow-popup-actions button,
+.ow-drawer-message button,
+.ow-driver-row {
+  padding: 6px 10px;
+  color: var(--ink);
+  height: auto;
+  background: #eaf0f6;
+  font: inherit;
+}
+.ow-popup-actions button:last-child {
+  background: var(--green);
+  color: white;
+}
+.ow-popup-actions button.ow-danger {
+  background: #9c3524;
+  color: white;
+}
+.ow-popup-actions button:enabled:hover,
+.ow-driver-row:hover {
+  filter: brightness(0.94);
+}
+.ow-popup [role='alert'],
+.ow-drawer-message[role='alert'] {
+  color: #a3281d;
+  font-size: 12px;
+}
+.ow-column-choices {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+.ow-column-choices label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ow-driver-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  text-align: left;
+  overflow-wrap: anywhere;
+  margin-bottom: 6px;
+}
+.ow-driver-row small {
+  grid-column: 1/-1;
+}
+.ow-online {
+  color: var(--success);
+}
+@media (max-width: 480px) {
+  .ow-table-window col[data-column='Reservation'] {
+    width: clamp(110px, calc(100vw - 257px), 158px);
+  }
+  .ow-controls {
+    padding-inline: 7px;
+  }
+  .ow-controls .ow-search {
+    width: clamp(116px, calc(100% - 116px), 184px);
+  }
+  .ow-controls .ow-search input {
+    min-width: 0;
+    width: calc(100% - 34px);
+    padding-inline: 4px;
+  }
+  .ow-controls .ow-search input::placeholder {
+    font-size: 11px;
+  }
+  .ow-controls select.ow-status {
+    width: 108px;
+    margin-inline: 6px;
+  }
+  .ow-book-datetime small {
+    font-size: 9px;
+  }
+  .ow-book-datetime {
+    gap: 4px;
+  }
+  .ow-res-foot button {
+    white-space: nowrap;
+  }
+  .ow-res-foot select {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media (max-width: 370px) {
+  .ow-book-datetime small {
+    display: none;
+  }
+  .ow-book-foot button,
+  .ow-res-foot button {
+    padding-inline: 4px;
+  }
+  .ow-book-foot {
+    padding-inline: 5px;
+  }
+}
+
+.ow-chat > span {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  border: 2px solid white;
+  background: #ae3928;
+  color: white;
+  min-width: 21px;
+  border-radius: 16px;
+  padding: 2px 4px;
+  font-size: 11px;
+}
+.ow-thread-list {
+  max-height: min(60vh, 500px);
+  overflow: auto;
+}
+.ow-letter {
+  white-space: pre-line;
+  padding: 14px;
+  border: 1px solid #d4dfe4;
+  background: #f6f8fb;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

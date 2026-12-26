@@ -9,7 +9,7 @@
 		-Server
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
+		?Referrer-Policy no-referrer
 	}
 }
 
@@ -23,18 +23,24 @@ dispatch.waygon.dev {
 	encode zstd gzip
 	@driver path /api/auth/device /api/auth/device/*
 	respond @driver 404
-	reverse_proxy server:8090
+	reverse_proxy server:8090 {
+		header_up X-Waygon-Client {remote_host}
+	}
 }
 
 api.waygon.dev {
 	import public
 	@api path /api/*
 	handle @api {
-		reverse_proxy server:8090
+		reverse_proxy server:8090 {
+			header_up X-Waygon-Client {remote_host}
+		}
 	}
 	handle / {
 		rewrite * /api/health
-		reverse_proxy server:8090
+		reverse_proxy server:8090 {
+			header_up X-Waygon-Client {remote_host}
+		}
 	}
 	handle {
 		respond 404

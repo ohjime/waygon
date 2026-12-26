@@ -18,9 +18,9 @@ export function createAuthProvider(send: Send, mode: Mode) {
     async start(): Promise<Device | null> {
       const response = await send('/api/auth/device', post)
       if (response.status !== 200) throw new Error('Sign-in unavailable')
-      if (mode === 'mock') return null
+      if (__DEV__ && mode === 'mock') return null
       const { code, verificationURL, interval, expiresIn } = await response.json()
-      const allowed = mode === 'production'
+      const allowed = !__DEV__ || mode === 'production'
         ? verificationURL === 'https://auth.waygon.dev/realms/waygon/device'
         : typeof verificationURL === 'string' && /^http:\/\/127\.0\.0\.1:\d+\/realms\/waygon\/device$/.test(verificationURL)
       if (!allowed || typeof code !== 'string' || !/^[a-zA-Z0-9-]{4,32}$/.test(code) ||

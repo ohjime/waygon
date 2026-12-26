@@ -1,0 +1,109 @@
+package core
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+)
+
+type Permissions struct {
+	ViewJobs        bool `json:"viewJobs"`
+	AcceptJobs      bool `json:"acceptJobs"`
+	WindowHours     int  `json:"windowHours" minimum:"0" maximum:"720" doc:"Zero disables the advance limit."`
+	RadiusKm        int  `json:"radiusKm" minimum:"0" maximum:"5000" doc:"Zero disables location filtering."`
+	ViewDestination bool `json:"viewDestination"`
+	MarkEnRoute     bool `json:"markEnRoute"`
+	UpdateDetails   bool `json:"updateDetails"`
+	Reject          bool `json:"reject"`
+	Cancel          bool `json:"cancel"`
+	ViewPricing     bool `json:"viewPricing"`
+	EditPricing     bool `json:"editPricing"`
+	AddSurcharges   bool `json:"addSurcharges"`
+	AddTip          bool `json:"addTip"`
+	ViewCommission  bool `json:"viewCommission"`
+	Cash            bool `json:"cash"`
+	External        bool `json:"external"`
+	Invoice         bool `json:"invoice"`
+	AnyVehicle      bool `json:"anyVehicle"`
+	RequireVehicle  bool `json:"requireVehicle"`
+}
+
+func (p Permissions) CanClose(method string) bool {
+	return (method == "Cash" && p.Cash) || (method == "External" && p.External) || (method == "Invoice" && p.Invoice)
+}
+
+type Alerts struct {
+	Overdue         bool   `json:"overdue"`
+	Unassigned      bool   `json:"unassigned"`
+	Messages        bool   `json:"messages"`
+	Audio           bool   `json:"audio"`
+	ReminderMinutes int    `json:"reminderMinutes" minimum:"0" maximum:"1440"`
+	ReceiptLabel    string `json:"receiptLabel" maxLength:"160"`
+	Confirmation    string `json:"confirmation" maxLength:"500"`
+}
+
+type Limits struct {
+	Low  *int `json:"low,omitempty" minimum:"0" maximum:"999999999"`
+	High *int `json:"high,omitempty" minimum:"0" maximum:"999999999"`
+}
+
+type Commission struct {
+	Enabled    bool `json:"enabled"`
+	Subtotal   int  `json:"subtotal" minimum:"0" maximum:"10000"`
+	Waiting    int  `json:"waiting" minimum:"0" maximum:"10000"`
+	Tolls      int  `json:"tolls" minimum:"0" maximum:"10000"`
+	Tips       int  `json:"tips" minimum:"0" maximum:"10000"`
+	Adjustment int  `json:"adjustment" minimum:"-9999999" maximum:"9999999"`
+}
+type BillingRules struct {
+	InvoiceAddress      string     `json:"invoiceAddress" maxLength:"500"`
+	InvoiceDays         int        `json:"invoiceDays" minimum:"0" maximum:"365"`
+	CancellationFee     int        `json:"cancellationFee" minimum:"0" maximum:"9999999"`
+	CancellationMinutes int        `json:"cancellationMinutes" minimum:"0" maximum:"10080"`
+	ReviewMethods       []string   `json:"reviewMethods" nullable:"false" maxItems:"3"`
+	Subtotal            Limits     `json:"subtotal"`
+	Tolls               Limits     `json:"tolls"`
+	Surcharges          Limits     `json:"surcharges"`
+	DistanceKm          Limits     `json:"distanceKm"`
+	Commission          Commission `json:"commission"`
+}
+
+type Widget struct {
+	Enabled bool   `json:"enabled"`
+	Theme   string `json:"theme" enum:"default,night"`
+	Width   int    `json:"width" minimum:"280" maximum:"1920"`
+	Height  int    `json:"height" minimum:"400" maximum:"2000"`
+}
+
+type FleetSettings struct {
+	Version         int          `json:"version" minimum:"1" maximum:"2147483646"`
+	Company         string       `json:"company" minLength:"1" maxLength:"120"`
+	Phone           string       `json:"phone" maxLength:"32"`
+	Email           string       `json:"email" maxLength:"254"`
+	Address         string       `json:"address" maxLength:"500"`
+	OpenMinute      int          `json:"openMinute" minimum:"0" maximum:"1439"`
+	CloseMinute     int          `json:"closeMinute" minimum:"1" maximum:"1440"`
+	Permissions     Permissions  `json:"permissions"`
+	Alerts          Alerts       `json:"alerts"`
+	Billing         BillingRules `json:"billing"`
+	CustomerWidget  Widget       `json:"customerWidget"`
+	ConciergeWidget Widget       `json:"conciergeWidget"`
+}
+
+func Defaults() FleetSettings {
+	widget := Widget{Theme: "default", Width: 420, Height: 720}
+	return FleetSettings{Version: 1, Company: "Waygon", CloseMinute: 1440,
+		Permissions:    Permissions{ViewJobs: true, AcceptJobs: true, MarkEnRoute: true, UpdateDetails: true, ViewPricing: true, AddSurcharges: true, Cash: true, External: true, Invoice: true, AnyVehicle: true},
+		Billing:        BillingRules{InvoiceDays: 30, ReviewMethods: []string{}},
+		Alerts:         Alerts{Overdue: true, Messages: true, ReminderMinutes: 15, ReceiptLabel: "Trip receipt", Confirmation: "Reservation {id} is scheduled for {pickup}."},
+		CustomerWidget: widget, ConciergeWidget: widget}
+}
+
+func Settings(ctx context.Context, tx *sql.Tx) (FleetSettings, error) {
+	out := Defaults()
+	var data []byte
+	if err := tx.QueryRowContext(ctx, `SELECT data FROM fleet_settings WHERE singleton`).Scan(&data); err != nil || json.Unmarshal(data, &out) != nil {
+		return out, Unavailable()
+	}
+	return out, nil
+}

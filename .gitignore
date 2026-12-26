@@ -29,3 +29,22 @@
 !/env/.env.production.example
 /env/.deploy.lock
 /env/.accounts-ready
+
+# Public, replaceable Edmonton street index
+/env/map/
+/env/providers/
+**/GoogleService-Info.plist
+**/google-services.json
+*.p8
+*.p12
+*.keystore
+*.jks
+*.pass
+*.apk
+*.aab
+*.idsig
+**/firebase-adminsdk*.json
+**/*-firebase-adminsdk-*.json
+**/sender.json
+/src/driver/ios/
+/src/driver/android/

@@ -23,7 +23,7 @@ endif
 endif
 
 DC := sh bin/compose.sh
-.PHONY: keycloak keycloak-build keycloak-stop keycloak-logs test-keycloak
+.PHONY: provision-member keycloak keycloak-build keycloak-stop keycloak-logs test-keycloak
 .PHONY: driver driver-login driver-deps lint-driver test-driver bundle-driver generate check-generated server dispatch lint lint-server lint-dispatch test test-server test-dispatch check docker-build docker-up docker-down \
         docker-restart docker-logs docker-ps docker-env docker-db docker-shell docker-migrate build up start stop stats dispatch-dev demo-ready
 
@@ -109,6 +109,11 @@ preview: server
 
 docker-env:
 	@python3 -B bin/setup_env.py
+	@mkdir -p env/map
+
+.PHONY: map-index
+map-index:
+	python3 -B bin/edmonton.py
 
 # Keycloak and Go use separate databases in the same cluster.
 keycloak-build: docker-db
@@ -119,6 +124,9 @@ keycloak: keycloak-build
 	$(DC) up -d --wait --wait-timeout 180 keycloak
 	@python3 -B docker/keycloak/provision.py
 	@printf 'Open http://%s/admin/ (local admin in env/.env.keycloak)\n' "$$($(DC) port keycloak 8080)"
+
+provision-member:
+	@python3 -B docker/keycloak/provision.py --member
 
 keycloak-stop:
 	$(DC) stop keycloak
@@ -178,3 +186,21 @@ stats:
 deploy: docker-deploy
 docker-deploy:
 	@sh bin/deploy.sh
+
+.PHONY: provider-status maps-on maps-off
+provider-status:
+	@sh bin/services.sh status
+
+maps-on maps-off:
+	@sh bin/services.sh $@
+
+
+.PHONY: driver-apk driver-verify driver-publish
+driver-apk: check-generated test-driver
+	python3 -B bin/android.py build
+
+driver-verify:
+	python3 -B bin/android.py verify
+
+driver-publish:
+	python3 -B bin/android.py publish

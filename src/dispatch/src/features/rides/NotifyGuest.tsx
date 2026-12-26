@@ -1,0 +1,161 @@
+import { useCallback, useState } from 'react'
+import type { Reservation } from '../../core/models/rides.ts'
+import type { Delivery, MessageOptions } from '../../core/repositories/operations.ts'
+import { when } from '../../core/models/display.ts'
+import { useData, useDesk, useWrite } from '../../core/ui/desk.tsx'
+import { Editor, Field, Modal, Toggle } from '../../core/ui/Forms.tsx'
+import { LoadError, State } from '../../core/ui/Status.tsx'
+
+function DeliveryList({ items }: { items: Delivery[] }) {
+  return (
+    <>
+      {items.map((d) => (
+        <p key={d.id}>
+          <strong>{d.channel.toUpperCase()}</strong> · {d.purpose} · <State value={d.state} /> ·{' '}
+          {when(d.created)}
+        </p>
+      ))}
+    </>
+  )
+}
+
+export function NotificationLog({ id }: { id: string }) {
+  const { operations } = useDesk()
+  const read = useCallback(() => operations.deliveries(id), [operations, id])
+  const { value, error } = useData(read)
+  return (
+    <>
+      {error ? <p role="alert">{error}</p> : value && <DeliveryList items={value} />}
+      {!!value?.length && (
+        <small>Accepted means the provider accepted the request. App receipt is recorded separately.</small>
+      )}
+    </>
+  )
+}
+
+type Props = { ride: Reservation; close: () => void }
+type Channel = MessageOptions['channel']
+export function GuestContact({ ride, close }: Props) {
+  const [channel, choose] = useState<Channel>(ride.booking.guest.email ? 'email' : 'sms')
+  const { references } = useDesk()
+  if (!references)
+    return (
+      <Modal title="Passenger notification" close={close}>
+        <p className="desk-body">Fleet settings unavailable.</p>
+      </Modal>
+    )
+  return (
+    <GuestPreview
+      key={channel + '-' + references.settings.version}
+      ride={ride}
+      close={close}
+      channel={channel}
+      choose={choose}
+      settingsVersion={references.settings.version}
+    />
+  )
+}
+
+function GuestPreview({
+  ride,
+  close,
+  channel,
+  choose,
+  settingsVersion,
+}: Props & {
+  channel: Channel
+  choose: (v: Channel) => void
+  settingsVersion: number
+}) {
+  const { operations } = useDesk()
+  const { id, version } = ride
+  const purpose = ride.progress === 'scheduled' ? 'confirmation' : 'receipt'
+  const task = useWrite()
+  const [consent, allow] = useState(false)
+  const [risk, accept] = useState(false)
+  const read = useCallback(
+    () =>
+      Promise.all([
+        operations.connections(),
+        operations.deliveries(id),
+        operations.previewMessage(id, { version, settingsVersion, channel, purpose }),
+      ]),
+    [channel, purpose, operations, id, version, settingsVersion],
+  )
+  const { value, error, pending } = useData(read)
+  const enabled = !!value?.[0][channel].enabled
+  const prior = value?.[1].find((d) => d.channel === channel && d.purpose === purpose && d.version === version)
+  const uncertain = prior?.state === 'uncertain'
+  const failed = prior && ['rejected', 'superseded', 'expired', 'disabled', 'uncertain'].includes(prior.state)
+  const blocked = prior && !failed
+  const preview = value?.[2]
+  function submit() {
+    void task.save(
+      (key) =>
+        operations.notifyGuest(key, id, {
+          channel,
+          purpose,
+          version,
+          settingsVersion,
+          consent,
+          retryOf: failed ? prior?.id : undefined,
+          duplicateRisk: uncertain && risk,
+        }),
+      'Queued ' + purpose + '. Check Notification Logs for delivery status.',
+      close,
+    )
+  }
+  return (
+    <Editor
+      task={task}
+      title={'Passenger ' + purpose + ' · ' + id}
+      close={close}
+      action={failed ? 'Retry delivery' : 'Queue delivery'}
+      dirty={consent || risk}
+      submit={submit}
+      disabled={!enabled || !!error || pending || !preview || !!blocked || !consent || (uncertain && !risk)}
+    >
+      <Field label="Delivery method">
+        <select value={channel} onChange={(e) => choose(e.target.value as Channel)}>
+          <option value="email">Email</option>
+          <option value="sms">SMS</option>
+        </select>
+      </Field>
+      <LoadError error={error} />
+      {pending && !value && <p role="status">Checking the saved reservation…</p>}
+      {preview && (
+        <>
+          <h3>{preview.subject}</h3>
+          <p>
+            To <b>{preview.to}</b>
+          </p>
+          <p className="ow-letter">{preview.body}</p>
+          {!enabled && <p>Delivery is switched off for this channel. This is a preview only.</p>}
+          {prior && (
+            <>
+              <h3>Last attempt for this version</h3>
+              <DeliveryList items={[prior]} />
+            </>
+          )}
+          {blocked && <p>This message was already submitted.</p>}
+          {enabled && !blocked && (
+            <>
+              <Toggle
+                label="I verified this recipient and their consent to receive this message"
+                value={consent}
+                change={allow}
+              />
+              {uncertain && (
+                <Toggle
+                  label="The last result is unknown. I have checked with the provider and understand the risk of a duplicate."
+                  value={risk}
+                  change={accept}
+                />
+              )}
+            </>
+          )}
+        </>
+      )}
+    </Editor>
+  )
+}

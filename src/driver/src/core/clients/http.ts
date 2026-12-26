@@ -15,7 +15,7 @@ export function createNativeClient(mode: 'local' | 'production') {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 10_000)
     try {
-      const local = mode === 'local'
+      const local = __DEV__ && mode === 'local'
       const origin = local ? localOrigin() : production
       return await fetch(origin + path, {
         ...options,

@@ -3,13 +3,15 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
+import { checkRides, previewFixtures, captureRides, seedRides, mobileRides } from './rides.mjs'
+import {checkPlatform} from './platform.mjs'
 import { checkDriver } from './mobile.mjs'
 
 const port = Number(process.env.PORT)
 const base = 'http://127.0.0.1:' + port
 const issuer = 'http://127.0.0.1:' + Number(process.env.KEYCLOAK_PORT)
 const preview = process.env.PREVIEW_DIR
-const home = tab => tab.getByRole('table', { name: 'Sample rides' }).waitFor()
+const home = tab => tab.getByRole('table', { name: 'Rides' }).waitFor()
 const logout = tab => tab.getByRole('button', { name: 'Log out', exact: true })
 const login = tab => tab.getByRole('link', { name: 'Sign in', exact: true })
 
@@ -34,6 +36,7 @@ const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const context = await browser.newContext()
   context.setDefaultTimeout(12000)
+  if (preview) await previewFixtures(context)
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
@@ -56,13 +59,13 @@ try {
   await home(page)
   await page.reload()
   await home(page)
-  await capture(page, 'dispatch', 1440, 960)
-  await capture(page, 'phone', 390, 844)
   if (preview) {
+    await captureRides(page, capture)
     await logout(page).click()
     await login(page).waitFor()
-    console.log('Saved Waygon login, desktop and narrow Dispatch screenshots in ' + preview)
+    console.log('Saved Waygon login, desktop, booking, reservation and narrow screenshots in ' + preview)
   } else {
+    await seedRides(context, base)
     // Keep the SSO provider cookie. Re-enter Dispatch without typing a second password.
     await context.clearCookies({ name: 'waygon_session' })
     await page.goto(base + '/auth/login')
@@ -70,7 +73,9 @@ try {
     const second = await context.newPage()
     await second.goto(base)
     await home(second)
-    await checkRidesPreview(context, base)
+    await checkRides(context, base)
+    await checkDriver(browser, port, issuer, signIn, (get, post, put) => mobileRides(context, page, base, get, post, put))
+    await checkPlatform(context,base)
     await page.goto(base + '/#/examples')
     await checkExamples(page)
     await page.getByRole('link', { name: 'Back to rides' }).click()
@@ -92,7 +97,6 @@ try {
     await page.getByRole('alert').filter({ hasText: 'Dispatcher Admin' }).waitFor()
     assert.equal((await context.request.get(base + '/api/auth/session')).status(), 401)
     console.log('Dispatch passed SSO, session restore, logout retry, two-tab logout and Driver rejection.')
-    await checkDriver(browser, port, issuer, signIn)
   }
   assert.deepEqual(errors, [])
 } finally {
@@ -179,65 +183,4 @@ async function checkExamples(page) {
   await toggle.click()
   await closed
   console.log('Chrome passed all seven greeting methods and a WebSocket echo exchange.')
-}
-
-async function checkRidesPreview(context, base) {
-  const preview = await context.newPage()
-  await preview.setViewportSize({ width: 1316, height: 915 })
-  await preview.emulateMedia({ reducedMotion: 'reduce' })
-  await preview.goto(base)
-  await home(preview)
-  // Chrome can fetch the document's own favicon again on hash navigation.
-  const icon = new URL(await preview.locator('link[rel="icon"]').getAttribute('href'), base)
-  assert.equal(icon.origin, base)
-  assert.match(icon.pathname, /^\/assets\/marker-[\w-]+\.svg$/)
-  const requests = []
-  preview.on('request', request => {
-    if (request.method() === 'GET' && request.resourceType() === 'other' && request.url() === icon.href) return
-    if (request.method() === 'GET' && request.url() === base + '/api/auth/session') return
-    requests.push([request.method(), request.resourceType(), new URL(request.url()).pathname])
-  })
-  preview.on('websocket', () => requests.push('websocket'))
-  const table = preview.getByRole('table', { name: 'Sample rides' })
-  const rows = table.locator('tbody tr')
-  await rows.first().waitFor()
-  assert.equal(await rows.count(), 40)
-  assert.equal(await table.getByRole('columnheader').count(), 12)
-  assert.equal((await rows.first().boundingBox()).height, 26.25)
-  assert.equal(await preview.getByRole('navigation').getByRole('button', { name: 'Billing' }).isDisabled(), true)
-  const dialog = preview.getByRole('dialog')
-  const newBooking = preview.getByRole('button', { name: 'New Booking', exact: true })
-  await newBooking.click()
-  await dialog.waitFor()
-  assert.deepEqual(await dialog.boundingBox(), { x: 0, y: 0, width: 855, height: 915 })
-  assert.equal(await dialog.getByText('Booking Agent').count(), 0)
-  assert.equal(await dialog.locator('input:enabled, select:enabled, textarea:enabled').count(), 0)
-  assert.equal(await dialog.getByRole('button', { name: 'Book Ride', exact: true }).isDisabled(), true)
-  const footer = dialog.locator('footer')
-  const before = await footer.boundingBox()
-  await dialog.locator('.ow-book-scroll').evaluate(el => { el.scrollTop = el.scrollHeight })
-  assert.deepEqual(await footer.boundingBox(), before)
-  await preview.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'hidden' })
-  await rows.nth(1).locator('td').nth(3).click()
-  await dialog.getByRole('heading', { name: 'Reservation RES-OW1001' }).waitFor()
-  assert.deepEqual(await dialog.boundingBox(), { x: 461, y: 0, width: 855, height: 915 })
-  assert.equal(await dialog.getByText('Booking Agent').count(), 0)
-  assert.equal(await dialog.getByLabel('Reservation status').isDisabled(), true)
-  assert.equal(await dialog.getByRole('button', { name: 'Update' }).isDisabled(), true)
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-  await rows.first().click()
-  await dialog.waitFor()
-  await preview.mouse.click(100, 200)
-  await dialog.waitFor({ state: 'hidden' })
-  await preview.locator('.ow-table-window').evaluate(el => { el.scrollTop = el.scrollHeight })
-  await rows.nth(40).waitFor()
-  await preview.setViewportSize({ width: 390, height: 844 })
-  await newBooking.click()
-  assert.equal((await dialog.boundingBox()).width, 390)
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-  assert.ok(await logout(preview).evaluate(el => el.getBoundingClientRect().right <= innerWidth))
-  assert.deepEqual(requests, [])
-  await preview.close()
-  console.log('Rides preview passed mock paging, left booking, right reservation, inert controls and zero data requests.')
 }

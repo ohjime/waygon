@@ -2,7 +2,7 @@
 
 [Dispatch](https://dispatch.waygon.dev/) · [Run locally](../../../README.md) · [Decisions](tech-decisions.md) · [Sign-in preview](figures/dispatch-sign-in.png)
 
-A Dispatcher Admin chooses **Sign in**, authenticates on the Waygon Keycloak page and lands on the read-only [Rides template](../../../src/dispatch/src/features/rides/README.md). Reloading restores the session. **Log out** returns the open tabs to sign-in.
+A Dispatcher Admin chooses **Sign in**, authenticates on the Waygon Keycloak page and lands on the [Rides board](../../../src/dispatch/src/features/rides/README.md). Reloading restores the session. **Log out** returns the open tabs to sign-in.
 
 ## Follow the browser
 
@@ -26,7 +26,8 @@ sequenceDiagram
     G->>P: Store session digest and encrypted grant
     G-->>W: Host-only session cookie and redirect
     W->>G: Confirm Dispatcher Admin
-    W-->>D: Show fictional rides
+    W->>G: Search for rides and open the event stream
+    W-->>D: Show the current board
     D->>W: Log out
     W->>G: POST /api/auth/logout
     G->>P: Revoke application session
@@ -42,6 +43,6 @@ The [Driver app](../../../src/driver/README.md) uses the same realm with a separ
 
 ## Evidence
 
-**Observed (C), local Waygon** · The [Chrome check](../../../test/auth/browser.mjs) verifies a reload, re-entry with the existing Keycloak session, denied Driver access, logout failure and retry, two-tab sign-out and the sample drawers. The [device check](../../../test/auth/mobile.mjs) uses independent browser and native HTTP cookies. [Go tests](../../../src/server/test/auth_http_test.go) cover invalid identity claims, expiration, refresh and persistence across a server restart.
+**Observed (C), local Waygon** · The [Chrome check](../../../test/auth/browser.mjs) verifies a reload, re-entry with the existing Keycloak session, denied Driver access, logout failure and retry, two-tab sign-out and both booking and reservation drawers. The [device check](../../../test/auth/mobile.mjs) uses independent browser and native HTTP cookies. [Go tests](../../../src/server/test/auth_http_test.go) cover invalid identity claims, expiration, refresh and persistence across a server restart.
 
-**Unknown (U)** · The new Expo Go browser handoff on a physical iPhone requires a device observation. Earlier phone results apply to the previous app version.
+**Unknown (U)** · The current Driver ride workflow still needs a physical iPhone observation. Earlier phone results apply to the previous app version.

@@ -1,0 +1,27 @@
+.desk-rail.report-rail > aside button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  border-bottom: 1px solid var(--rule);
+}
+.report-rail > aside small {
+  color: var(--quiet);
+  font-size: 11px;
+}
+.report-lines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+@media (max-width: 820px) {
+  .report-rail {
+    min-height: 450px;
+  }
+  .report-rail > aside button {
+    min-width: max-content;
+  }
+}

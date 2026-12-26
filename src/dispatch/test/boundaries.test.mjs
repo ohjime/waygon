@@ -13,9 +13,13 @@ test('entry, app, core and future features can follow the rules without a featur
     ['core/clients/http.ts', "import type { Session } from '../models/auth'"],
     ['core/repositories/examples.ts', "import type { createExampleProvider } from '../providers/examples.ts'"],
     ['core/ui.ts', "export * from './styles'"],
-    ['features/reports/ui/Page.tsx', "import '../data'; import '../../../core/ui'; import { useState } from 'react'"],
+    [
+      'features/reports/ui/Page.tsx',
+      "import '../data'; import '../../../core/ui'; import { useState } from 'react'",
+    ],
     ['features/reports/page.css', "@import '../../core/theme.css';"],
-  ]) assert.deepEqual(lintSource(file, code), [])
+  ])
+    assert.deepEqual(lintSource(file, code), [])
 })
 
 test('imports, re-exports, type references and lazy imports cannot cross boundaries', () => {
@@ -39,11 +43,12 @@ test('imports, re-exports, type references and lazy imports cannot cross boundar
     ['features/home/view.ts', "import('../../app/App')"],
     ['features/home/view.ts', "import('../../core/../features/auth/login')"],
     ['features/home/view.ts', "import('/src/features/auth/login')"],
-    ['features/home/view.ts', "import(variable)"],
+    ['features/home/view.ts', 'import(variable)'],
     ['features/home/view.ts', "require('../auth/login')"],
     ['features/home/view.ts', "import.meta.glob('../auth/*.ts')"],
     ['features/home/view.ts', "import '../../../test/helpers'"],
-  ]) assert.equal(lintSource(file, code).length, 1, file + ' ' + code)
+  ])
+    assert.equal(lintSource(file, code).length, 1, file + ' ' + code)
 })
 
 test('core layer rules include type-only imports', () => {
@@ -52,7 +57,8 @@ test('core layer rules include type-only imports', () => {
     ['core/repositories/auth.ts', "import '../models/auth'; import './profile'; import '../providers/auth'"],
     ['core/providers/auth.ts', "import '../models/auth'; import '../generated/auth'; import '../clients/http'"],
     ['core/clients/http.ts', "import '../generated/auth'; import '../models/auth'; fetch(url)"],
-  ]) assert.deepEqual(lintSource(file, source), [])
+  ])
+    assert.deepEqual(lintSource(file, source), [])
   for (const [file, source] of [
     ['core/models/auth.ts', "import type { AuthProvider } from '../providers/auth'"],
     ['core/models/auth.ts', "import type { User } from 'react'"],
@@ -63,14 +69,18 @@ test('core layer rules include type-only imports', () => {
     ['core/repositories/auth.ts', 'new globalThis.WebSocket(url)'],
     ['core/repositories/auth.ts', 'fetch(url)'],
     ['core/repositories/auth.ts', 'new XMLHttpRequest()'],
+    ['features/rides/Rides.tsx', 'new EventSource(url)'],
+    ['features/rides/Rides.tsx', 'fetch(url)'],
+    ['app/session.ts', 'window.fetch(url)'],
     ['core/clients/http.ts', "import '../repositories/auth'"],
     ['core/providers/auth.ts', "import '../repositories/auth'"],
     ['core/providers/auth.ts', "window['fetch'](url)"],
-  ]) assert.equal(lintSource(file, source).length, 1, file + ' ' + source)
+  ])
+    assert.equal(lintSource(file, source).length, 1, file + ' ' + source)
   assert.deepEqual(lintSource('core/clients/http.ts', "import createClient from 'openapi-fetch'"), [])
 })
 
-test('only main.tsx is loose and each feature needs its own folder under features', t => {
+test('only main.tsx is loose and each feature needs its own folder under features', (t) => {
   const root = mkdtempSync('layout-')
   t.after(() => rmSync(root, { recursive: true }))
   assert.equal(lintTree(root).length, 5)

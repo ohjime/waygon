@@ -1,0 +1,169 @@
+import { useCallback, useState } from 'react'
+import { createPortal } from 'react-dom'
+import type { Charge, Invoice } from '../../core/repositories/operations.ts'
+import { useDesk, useData, useWrite } from '../../core/ui/desk.tsx'
+import { Editor, Modal, Input } from '../../core/ui/Forms.tsx'
+import { LoadError } from '../../core/ui/Status.tsx'
+import { money, when } from '../../core/models/display.ts'
+import './invoice.css'
+
+export function Issue({
+  entries,
+  close,
+  show,
+}: {
+  entries: Charge[]
+  close: () => void
+  show: (id: string) => void
+}) {
+  const { operations } = useDesk()
+  const cmd = useWrite()
+  return (
+    <Editor
+      title="Create corporate invoice"
+      close={close}
+      task={cmd}
+      action="Issue invoice"
+      submit={() =>
+        void cmd.save(
+          (key) => operations.invoice(key, entries),
+          'Invoice issued.',
+          (v) => show(v.id),
+        )
+      }
+    >
+      <h3>
+        {entries[0].account} · {entries.length} rides
+      </h3>
+      <dl className="desk-pairs">
+        {entries.map((e) => (
+          <div key={e.id} style={{ display: 'contents' }}>
+            <dt>{e.id}</dt>
+            <dd>{money(e.charges.total)}</dd>
+          </div>
+        ))}
+        <dt>Total CAD</dt>
+        <dd>{money(entries.reduce((sum, r) => sum + r.charges.total, 0))}</dd>
+      </dl>
+      <p>The selected rides will be grouped on one invoice. Download or print it to share separately.</p>
+    </Editor>
+  )
+}
+function Document({ invoice: i, entries }: { invoice: Invoice; entries: Charge[] }) {
+  return (
+    <article className="invoice-paper">
+      <header>
+        <div>
+          <h2>{i.company}</h2>
+          {i.returnAddress}
+        </div>
+        <div>
+          <h2>Invoice {i.id}</h2>
+          {when(i.issuedAt)}
+          <br />
+          {i.paidAt ? 'Paid ' + when(i.paidAt) : 'Due ' + i.dueOn}
+        </div>
+      </header>
+      <div>
+        Bill to
+        <br />
+        <b>{i.customer}</b>
+        <br />
+        {i.address}
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Reservation</th>
+            <th>Pickup · Edmonton</th>
+            <th>Tax</th>
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.map((r) => (
+            <tr key={r.id}>
+              <td>{r.id}</td>
+              <td>{when(r.pickupAt)}</td>
+              <td>{money(r.charges.tax)}</td>
+              <td>{money(r.charges.total)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <footer>
+        <strong>Total CAD · {money(i.total)}</strong>
+        <br />
+        {i.paidAt ? 'Paid · ' + i.reference : 'Due ' + i.dueOn}
+      </footer>
+    </article>
+  )
+}
+export function InvoiceDialog({ id, close }: { id: string; close: () => void }) {
+  const { operations } = useDesk()
+  const read = useCallback(() => operations.billing({ invoiceId: id }), [operations, id])
+  const { value, error } = useData(read)
+  const cmd = useWrite()
+  const [reference, type] = useState('')
+  const [settling, settle] = useState<Invoice>()
+  const i = value?.invoices[0]
+  if (settling)
+    return (
+      <Editor
+        title={'Settle ' + id}
+        task={cmd}
+        close={() => settle(undefined)}
+        action="Record payment"
+        dirty={!!reference}
+        submit={() =>
+          void cmd.save(
+            (key) => operations.payInvoice(key, settling, reference.trim()),
+            'Invoice payment recorded.',
+            close,
+          )
+        }
+      >
+        <p>
+          Confirm full payment of {money(settling.total)} from {settling.customer}. All {settling.count} rides
+          will be marked settled. This does not transfer funds.
+        </p>
+        <Input label="Payment reference" value={reference} required maxLength={250} set={type} />
+      </Editor>
+    )
+  const ready = !!value && !!i && i.count === value.entries.length && !value.more && !error
+  return (
+    <Modal title={id} close={close} wide>
+      <LoadError error={error} />
+      {ready ? (
+        <>
+          <Document entries={value.entries} invoice={i} />
+          {createPortal(
+            <div className="invoice-print" aria-hidden="true">
+              <Document entries={value.entries} invoice={i} />
+            </div>,
+            document.body,
+          )}
+        </>
+      ) : (
+        !error && (
+          <p className="desk-empty">
+            {value ? 'Invoice details are incomplete. Reopen the invoice.' : 'Loading invoice…'}
+          </p>
+        )
+      )}
+      <footer className="desk-actions">
+        <button className="desk-button desk-left" onClick={close}>
+          Close
+        </button>
+        <button className="desk-button" disabled={!ready} onClick={() => window.print()}>
+          Print / PDF
+        </button>
+        {i && !i.paidAt && (
+          <button className="desk-primary" disabled={!ready} onClick={() => settle(i)}>
+            Record payment
+          </button>
+        )}
+      </footer>
+    </Modal>
+  )
+}

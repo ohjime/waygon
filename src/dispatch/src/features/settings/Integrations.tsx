@@ -1,0 +1,172 @@
+import { useState } from 'react'
+import type { Connections, Settings } from '../../core/repositories/operations.ts'
+import { Field, Numeric, Toggle } from '../../core/ui/Forms.tsx'
+import { useData, useDesk } from '../../core/ui/desk.tsx'
+import { LoadError, State } from '../../core/ui/Status.tsx'
+
+const services = [
+  ['push', 'Driver notifications', 'Native build and device permission required.'],
+  ['sms', 'Passenger SMS', 'An approved sending number or messaging service is required.'],
+  ['email', 'Passenger email', 'Use a verified sender. SendGrid and Resend use HTTPS. SMTP needs a host that allows mail ports.'],
+  ['payment', 'Hosted checkout', 'Uses a restricted API key and verified webhook events.'],
+  ['maps', 'Search and routing', 'Local by default. Google requests use the project’s Maps, Routes and Places quotas.'],
+] as const
+function ConnectionsPanel({ v }: { v: Connections }) {
+  return (
+    <>
+      <div className="desk-connections">
+        {services.map(([key, label, help]) => {
+          const c = v[key]
+          return (
+            <div key={key}>
+              <span>
+                {label}
+                <small>
+                  {c.provider}
+                  {key === 'payment' && c.enabled ? (v.livePayments ? ' · Live' : ' · Sandbox') : ''}
+                </small>
+              </span>
+              <State
+                value={
+                  c.enabled
+                    ? 'enabled'
+                    : c.configured
+                      ? 'configured · off'
+                      : c.credential
+                        ? 'incomplete'
+                        : 'not connected'
+                }
+              />
+              <small>{help}</small>
+            </div>
+          )
+        })}
+      </div>
+      <p>
+        {v.devices} registered devices · {v.pending} queued messages · {v.attention} delivery issues in the last
+        24 hours
+      </p>
+    </>
+  )
+}
+export function Integrations({ value, change }: { value: Settings; change: (p: Partial<Settings>) => void }) {
+  const { operations } = useDesk()
+  const { value: connections, error } = useData(operations.connections)
+  return (
+    <>
+      <h3>Connected services</h3>
+      <p>
+        Provider keys and activation are managed privately on the server. These statuses show configuration
+        only.
+      </p>
+      <LoadError error={error} />
+      {connections ? <ConnectionsPanel v={connections} /> : !error && <p>Checking providers…</p>}
+      <h3>Online booking widgets</h3>
+      <p>
+        These public forms collect requests for Dispatch to review. Each form has a separate link. Both work
+        without a passenger account.
+      </p>
+      <Widget
+        channel="customer"
+        value={value.customerWidget}
+        change={(customerWidget) => change({ customerWidget })}
+      />
+      <Widget
+        channel="concierge"
+        value={value.conciergeWidget}
+        change={(conciergeWidget) => change({ conciergeWidget })}
+      />
+    </>
+  )
+}
+function Widget({
+  channel,
+  value: v,
+  change,
+}: {
+  channel: 'customer' | 'concierge'
+  value: Settings['customerWidget']
+  change: (v: Settings['customerWidget']) => void
+}) {
+  const { notify, references } = useDesk()
+  const [fail, problem] = useState(false)
+  const title = channel === 'customer' ? 'Customer' : 'Concierge'
+  const saved =
+    channel === 'customer' ? references?.settings.customerWidget : references?.settings.conciergeWidget
+  const url = location.origin + '/schedule/' + channel
+  const embed =
+    '<iframe src="' +
+    url +
+    '" title="' +
+    title +
+    ' booking request" width="' +
+    v.width +
+    '" height="' +
+    v.height +
+    '" loading="lazy"></iframe>'
+  async function copy(value: string) {
+    try {
+      await navigator.clipboard.writeText(value)
+      problem(false)
+      notify('Copied to clipboard.')
+    } catch {
+      problem(true)
+    }
+  }
+  return (
+    <div className="desk-widget">
+      <Toggle
+        label={title + ' requests'}
+        value={v.enabled}
+        change={(enabled) => change({ ...v, enabled })}
+        hint="Save changes to update public access."
+      />
+      <div className="desk-grid">
+        <Field label="Theme" wide>
+          <select
+            value={v.theme}
+            onChange={(e) => change({ ...v, theme: e.target.value === 'night' ? 'night' : 'default' })}
+          >
+            <option value="default">Light</option>
+            <option value="night">Dark</option>
+          </select>
+        </Field>
+        <Numeric
+          label="Width (px)"
+          min={280}
+          max={1920}
+          value={v.width}
+          set={(width) => change({ ...v, width })}
+        />
+        <Numeric
+          label="Height (px)"
+          min={400}
+          max={2000}
+          value={v.height}
+          set={(height) => change({ ...v, height })}
+        />
+        <Field wide label="Embed code">
+          <textarea rows={3} readOnly value={embed} onFocus={(e) => e.target.select()} />
+        </Field>
+        <div className="desk-choices wide">
+          <button className="desk-button" type="button" onClick={() => void copy(embed)}>
+            Copy embed code
+          </button>
+          <button className="desk-button" type="button" onClick={() => void copy(url)}>
+            Copy link
+          </button>
+          {saved?.enabled && (
+            <a className="desk-link" href={url} target="_blank" rel="noopener">
+              Open saved form ↗
+            </a>
+          )}
+        </div>
+        {fail && (
+          <div role="alert" className="wide">
+            Select the embed code above or copy {url} manually.
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

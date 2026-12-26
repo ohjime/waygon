@@ -1,0 +1,111 @@
+-- The current fleet has one realm. The account subject is private and stable
+-- across username changes. A roster ID is safe to use in an assignment.
+CREATE TABLE IF NOT EXISTS ride_drivers (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    subject text UNIQUE NOT NULL,
+    name text NOT NULL,
+    last_seen timestamptz,
+    position jsonb
+);
+
+ALTER TABLE ride_drivers ADD COLUMN IF NOT EXISTS presence_version bigint NOT NULL DEFAULT 0;
+
+CREATE SEQUENCE IF NOT EXISTS ride_numbers START 1001;
+CREATE TABLE IF NOT EXISTS rides (
+    id text PRIMARY KEY DEFAULT ('RES-OW' || nextval('ride_numbers')),
+    version integer NOT NULL DEFAULT 1 CHECK (version > 0),
+    pickup_at timestamptz NOT NULL,
+    booking jsonb NOT NULL,
+    booked_by text NOT NULL,
+    driver_id uuid REFERENCES ride_drivers,
+    progress text NOT NULL DEFAULT 'scheduled'
+        CHECK (progress IN ('scheduled','en_route','arrived','in_progress','completed','canceled')),
+    billing text NOT NULL DEFAULT 'open' CHECK (billing IN ('open','closed','void')),
+    changed_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (progress IN ('scheduled','canceled') OR driver_id IS NOT NULL),
+    CHECK ((billing='void') = (progress='canceled')),
+    CHECK (billing <> 'closed' OR progress='completed')
+);
+CREATE INDEX IF NOT EXISTS rides_pickup ON rides(pickup_at,id);
+CREATE INDEX IF NOT EXISTS rides_driver ON rides(driver_id,progress,pickup_at);
+
+-- One append-only event per committed ride version, including client retries.
+CREATE TABLE IF NOT EXISTS ride_events (
+    ride_id text NOT NULL REFERENCES rides,
+    version integer NOT NULL,
+    actor text NOT NULL,
+    request_id text NOT NULL,
+    fingerprint bytea NOT NULL,
+    action text NOT NULL,
+    occurred_at timestamptz NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (ride_id,version),
+    UNIQUE (actor,request_id)
+);
+CREATE TABLE IF NOT EXISTS ride_notices (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    ride_id text NOT NULL,
+    version integer NOT NULL,
+    driver_id uuid NOT NULL REFERENCES ride_drivers,
+    kind text NOT NULL CHECK (kind IN ('assigned','updated','removed','canceled')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY (ride_id,version) REFERENCES ride_events,
+    UNIQUE (ride_id,version,driver_id)
+);
+CREATE INDEX IF NOT EXISTS notices_driver ON ride_notices(driver_id,created_at);
+CREATE TABLE IF NOT EXISTS ride_receipts (
+    notice_id uuid PRIMARY KEY REFERENCES ride_notices,
+    received_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+
+-- Closing External billing records a handoff only. No payment processor.
+CREATE TABLE IF NOT EXISTS ride_closures (
+    ride_id text PRIMARY KEY,
+    version integer NOT NULL,
+    driver_id uuid NOT NULL REFERENCES ride_drivers,
+    closed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    FOREIGN KEY (ride_id,version) REFERENCES ride_events
+);
+
+-- The quote is a price snapshot, independent of subsequent service edits.
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS fare jsonb;
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'Dispatch';
+CREATE INDEX IF NOT EXISTS rides_customer ON rides((booking->>'customerId'));
+CREATE INDEX IF NOT EXISTS rides_account ON rides((booking->>'accountId'));
+
+
+CREATE TABLE IF NOT EXISTS ride_messages (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ ride_id text NOT NULL REFERENCES rides,
+ driver_id uuid NOT NULL REFERENCES ride_drivers,
+ from_driver boolean NOT NULL,
+ body text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX IF NOT EXISTS ride_thread ON ride_messages(ride_id,driver_id,id DESC);
+CREATE TABLE IF NOT EXISTS ride_ratings(
+ ride_id text NOT NULL REFERENCES rides,
+ by_driver boolean NOT NULL,
+ stars integer NOT NULL CHECK(stars BETWEEN 1 AND 5),
+ comment text NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ PRIMARY KEY(ride_id,by_driver)
+);
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS stops_done integer NOT NULL DEFAULT 0;
+
+
+CREATE TABLE IF NOT EXISTS ride_requests(
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ channel text NOT NULL CHECK(channel IN ('customer','concierge')),
+ booking jsonb NOT NULL,
+ requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ reviewed_at timestamptz,
+ reviewed_by text,
+ ride_id text UNIQUE REFERENCES rides,
+ decision text NOT NULL DEFAULT 'pending' CHECK(decision IN ('pending','booked','declined')),
+ CHECK ((decision='booked') = (ride_id IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS request_queue ON ride_requests(decision,requested_at);
+
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS review_fare boolean NOT NULL DEFAULT false;

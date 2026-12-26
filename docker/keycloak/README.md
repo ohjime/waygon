@@ -15,6 +15,13 @@
 
 For local administration start `make keycloak` and open [the local console](http://127.0.0.1:8191/admin/). Keep `env/.env.keycloak` private. Production administration requires host access. Use the loopback management API over SSH. The public host blocks the admin console and master realm. Users can change their own passwords from the [Waygon account page](https://auth.waygon.dev/realms/waygon/account/). Initial password files do not update after a change.
 
+## Give a new member access
+
+1. Save a pending Driver or Dispatcher Admin profile in Dispatch. Record its unique Keycloak username.
+2. In the matching checkout run `make provision-member`. For production, SSH to Waygon and run it from `/opt/waygon-production`. Enter the same username and the realm role `driver` or `dispatch-admin`. The operator must already have access to the private Keycloak configuration.
+3. The command prints the path of a private temporary password file under the operator's Waygon directory. Share the temporary password privately with the intended person. Keycloak requires a change at first login. The matching profile then links to the authenticated subject. Remove the operator's temporary file after handoff.
+4. Running the command again verifies an existing enabled account. It never grants a second role, changes an existing password or emails a password. If the role conflicts or provisioning is interrupted, inspect the private console before proceeding.
+
 ## Updating an existing realm
 
 Startup import leaves an existing realm unchanged. Review a separate, targeted admin change for existing installations. Verify the affected client, callback, roles and login flow afterward. Preserve existing users and keys. Do not import a live export or delete the realm to apply a template edit.

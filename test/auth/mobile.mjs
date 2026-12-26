@@ -6,7 +6,7 @@ import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { authBridge } from './auth-bridge.cjs'
 
-export async function checkDriver(browser, port, issuer, signIn) {
+export async function checkDriver(browser, port, issuer, signIn, checkRides) {
   const proxy = createServer(authBridge((req, res) => res.writeHead(404).end(), port))
   proxy.listen(0, '127.0.0.1')
   await once(proxy, 'listening')
@@ -14,7 +14,7 @@ export async function checkDriver(browser, port, issuer, signIn) {
   const system = await browser.newContext()
   const native = await browser.newContext({ extraHTTPHeaders: { 'X-Waygon': 'expo-go' } })
   const get = path => native.request.get(origin + path)
-  const post = path => native.request.post(origin + path, { data: {} })
+  const post = (path, data = {}) => native.request.post(origin + path, { data })
   try {
     const page = await system.newPage()
     page.setDefaultTimeout(10000)
@@ -38,6 +38,8 @@ export async function checkDriver(browser, port, issuer, signIn) {
     assert.deepEqual(cookies.map(c => [c.name, c.path, c.httpOnly]), [['waygon_session', '/api', true]])
     assert.equal((await get('/api/examples/nearby')).status(), 200)
     assert.equal((await post('/api/examples/claim')).status(), 200)
+    const put = (path, data) => native.request.put(origin + path, { data })
+    await checkRides(get, post, put)
     assert.equal((await post('/api/auth/logout')).status(), 204)
     assert.equal((await get('/api/auth/session')).status(), 401)
     console.log('Driver passed browser approval, Metro cookie isolation, examples and logout.')

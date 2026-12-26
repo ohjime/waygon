@@ -1,0 +1,81 @@
+.map-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  flex: 1;
+  min-height: 350px;
+}
+.map-desk aside {
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--edge);
+}
+.map-title {
+  font-size: 14px;
+  padding: 12px 15px;
+  border-bottom: 1px solid var(--edge);
+}
+.map-title strong {
+  float: right;
+  color: var(--success);
+}
+.map-desk aside .desk-search {
+  margin: 12px;
+}
+.map-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.map-desk .map-driver {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 5px;
+  align-items: center;
+  text-align: left;
+  background: none;
+  width: 100%;
+  padding: 12px 15px;
+  border-top: 1px solid var(--rule);
+}
+.map-driver strong {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--link);
+}
+.map-driver small {
+  grid-column: 1/-1;
+  font-size: 11px;
+  color: var(--quiet);
+}
+.map-driver[aria-expanded='true'],
+.map-driver:hover,
+.map-scroll section .desk-choices {
+  background: var(--tint);
+}
+.map-scroll section .desk-choices {
+  padding: 0 15px 12px;
+}
+.map-desk aside p {
+  font-size: 11px;
+  margin: 8px 13px 63px;
+  color: var(--quiet);
+}
+@media (max-width: 765px) {
+  .map-desk {
+    grid-template-rows: minmax(280px, 1fr) 245px;
+    grid-template-columns: 1fr;
+    min-height: 525px;
+  }
+  .map-desk aside p {
+    margin-bottom: 10px;
+  }
+  .map-title {
+    padding: 6px 12px;
+  }
+  .map-desk aside .desk-search {
+    margin: 6px 10px;
+  }
+}

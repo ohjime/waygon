@@ -1,0 +1,37 @@
+.desk-connections {
+  display: grid;
+  border-top: 1px solid var(--rule);
+  margin-bottom: 12px;
+}
+.desk-connections > div {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) 144px 1.45fr;
+  gap: 8px 14px;
+  align-items: center;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.desk-connections small {
+  display: block;
+  color: var(--quiet);
+  line-height: 1.45;
+  margin-top: 3px;
+  font-size: 12px;
+}
+.desk-widget {
+  background: var(--panel);
+  padding: 16px;
+  border: 1px solid var(--edge);
+  margin: 12px 0;
+}
+.desk-widget > .desk-toggle {
+  margin-bottom: 8px;
+}
+@media (max-width: 800px) {
+  .desk-connections > div {
+    grid-template-columns: 1fr auto;
+  }
+  .desk-connections > div > small {
+    grid-column: 1/-1;
+  }
+}

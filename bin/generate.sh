@@ -14,6 +14,7 @@ npm ci --ignore-scripts --no-audit --no-fund
 ./node_modules/.bin/openapi-typescript openapi.json -o examples.d.ts
 sync_file() {
     if [ "$1" = write ]; then
+        mkdir -p "$(dirname "$root/$3")"
         cp "$2" "$root/$3"
     elif ! cmp -s "$2" "$root/$3"; then
         echo "$3 is stale. Run make generate." >&2
@@ -22,3 +23,4 @@ sync_file() {
 }
 sync_file "$1" openapi.json src/server/openapi.json
 sync_file "$1" examples.d.ts src/dispatch/src/core/generated/examples.d.ts
+sync_file "$1" examples.d.ts src/driver/src/core/generated/api.d.ts

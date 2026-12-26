@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -43,7 +44,11 @@ type client struct {
 	role       string
 }
 
+var ErrDisabled = errors.New("account unavailable")
+
 type Service struct {
+	allow            func(context.Context, *sql.Tx, User) (bool, error)
+	renewals         sync.Map // digest -> *renewal, only while refreshing or backing off
 	db               *sql.DB
 	config           Config
 	dispatch, driver client
@@ -54,6 +59,7 @@ type Service struct {
 }
 
 type User struct {
+	Subject  string `json:"-"` // Stable Keycloak identity, never taken from a client.
 	Username string `json:"username"`
 	Role     string `json:"role"`
 }
@@ -112,7 +118,8 @@ func New(db *sql.DB, cfg Config) (*Service, error) {
 	return s, nil
 }
 
-func (s *Service) Register(mux *http.ServeMux) {
+func (s *Service) Register(mux *http.ServeMux, allow func(context.Context, *sql.Tx, User) (bool, error)) {
+	s.allow = allow
 	mux.HandleFunc("GET /auth/login", s.login)
 	mux.HandleFunc("GET /auth/callback", s.callback)
 	mux.HandleFunc("POST /api/auth/device", s.startDevice)
@@ -123,6 +130,8 @@ func (s *Service) Register(mux *http.ServeMux) {
 		switch {
 		case err == nil:
 			reply(w, map[string]User{"user": user})
+		case errors.Is(err, ErrDisabled):
+			http.Error(w, "account unavailable", http.StatusForbidden)
 		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "sign in required", http.StatusUnauthorized)
 		default:

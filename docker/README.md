@@ -28,6 +28,12 @@ An interactive `ssh waygon` can also run `make docker-deploy` in `/opt/waygon-pr
 
 For intentional base-image maintenance, review the image versions and use `make docker-deploy REBUILD=1` during a maintenance window. A forced build can restart identity and database services. Ordinary releases use the cached images.
 
+## Releasing the first ride workflow
+
+The [release step](../src/server/src/app/start.go) adds [ride tables](../src/server/src/features/rides/schema.sql) to the existing application database. It leaves identities and stored sessions intact. It does not seed trips. A driver appears in the dispatch roster after initially going online. A new board can therefore be empty even when sign-in works.
+
+Review the [workflow checks](../docs/plan/gemini/05-ride-workflow.md) and have a restorable backup before operational use. Deploy Go and Dispatch together. The updated Expo client needs the corresponding API. The prior visual version can still sign in but cannot operate stored rides. A rollback of the binaries leaves the new tables in place. Keep a single Go process while live invalidations are in memory.
+
 ## One-time host setup
 
 The production host is named `waygon`. It needs Git, Make, curl, Python 3, OpenSSL, flock, Docker BuildKit and Compose. Set up the `waygon` SSH alias on each authorized developer machine and independently verify its host key. Keep GitHub write credentials on developer machines. Production pulls public code without credentials.
@@ -59,3 +65,24 @@ The 4 GB host caps PostgreSQL at 600 MB, Go at 400 MB, Keycloak at 2 GB and Cadd
 ## Local operations
 
 `make server` generates private credentials and runs [local Compose](local.yml) with examples enabled. `make keycloak` starts just the database and identity dependencies. `make stop` and `make docker-down` retain volumes. `make docker-shell` opens the application database as the restricted application role. Use `make stats` for the running app, identity and database containers. See [the project README](../README.md) for local URLs.
+
+## Service configuration
+
+Secrets live outside the checkout and images. The server mounts `/opt/waygon-providers` read-only. Its files belong to root and group 65532 with mode 0440. Run `make provider-status` from the developer checkout for redacted readiness and activation. A valid configuration alone does not enable a channel. Only administrators can open the web integration view.
+
+| Function | Private configuration | Activation value |
+| --- | --- | --- |
+| Email | `sendgrid.json` or `resend.json` with a restricted sending key and verified From address | `email` set to `sendgrid` or `resend` |
+| Other mail hosts | `smtp.json` with a TLS endpoint and credentials on a host that permits SMTP | `email` set to `smtp` |
+| SMS | `twilio.json` with account SID, restricted key SID, secret and approved sender | `sms` set to `twilio` |
+| Push | `firebase.json` with the dedicated FCM sender service account | `push` set to `fcm` |
+| Hosted payment | `stripe.json` with restricted test key and matching webhook signing secret | `payment` set to `stripe-test` |
+| Optional mapping | `maps.json` with a Dispatch-origin browser key restricted to Maps JavaScript, Places API (New) and Routes | `maps` set to `google` |
+
+To change the email provider, prepare the matching restricted account. Run `python3 -B bin/provider.py save resend` and then `python3 -B bin/provider.py install resend`, substituting `sendgrid` when appropriate. The first command serves a short-lived loopback form and stores the credentials in `~/.local/share/waygon/providers`. The second sends the file over SSH. Both refuse to replace an existing file unless given `--replace`. Standard SMTP ports are [blocked on DigitalOcean Droplets](https://docs.digitalocean.com/support/why-is-smtp-blocked/). Both email API adapters use HTTPS.
+
+For a deliberate change, atomically update the relevant field in `activation.json` on the host, preserving other fields and file permissions. An absent field keeps its channel off. Plan for any in-flight deliveries before switching. After a configuration change, recreate just the server with `sh bin/compose.sh up -d --wait --no-build --no-deps --force-recreate server` and verify `make provider-status`. Keep secrets and raw webhook bodies out of logs. Never enable payments using a live key during development. The signed Stripe callback endpoint is `https://api.waygon.dev/api/hooks/stripe`. The return URL alone cannot settle a transaction.
+
+For Google, `make maps-on` and `make maps-off` update only the Maps field, under the deployment lock, and restart the HTTP server. The local map remains available. Restrict the key, configure quotas at Google and check usage separately. A Dispatch user must explicitly select Google before a provider request. `make map-index` refreshes the replaceable Edmonton data from the city's public catalogue. Deployment reuses a cached index if present.
+
+The [Android release](../src/driver/README.md#publish-a-driver-update) is built and published from the developer machine using GitHub CLI. The production Droplet requires neither an Android toolchain nor the private signing key.

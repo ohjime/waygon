@@ -54,7 +54,7 @@ In the current Go source, [login.go](../features/auth/login.go) calls the sessio
 
 Imagine that Core creates the session tables every time someone opens a connection. The next feature with its own table would force Core to learn about that feature too. Even a command that only verifies an identity would need schema setup.
 
-Here [Compose](../../../../docker/docker-compose.yml) starts a short-lived release process. [App](start.go) gets a PostgreSQL connection from [Core](../core/store.go) and asks [Auth](../features/auth/session.go) to prepare sessions. Only local development adds [Examples](../examples/claim.go). Core imports neither package.
+Here [Compose](../../../../docker/docker-compose.yml) starts a short-lived release process. [App](start.go) gets a PostgreSQL connection from [Core](../core/store.go) and asks [Auth](../features/auth/session.go) to prepare sessions. [Rides](../features/rides/rides.go) prepares its own tables and indexes. Only local development adds [Examples](../examples/claim.go). Core imports neither package.
 
 ```mermaid
 sequenceDiagram
@@ -62,11 +62,13 @@ sequenceDiagram
     participant App
     participant Core
     participant Auth
+    participant Rides
     participant Examples
     Compose->>App: Run migrate after PostgreSQL is healthy
     App->>Core: Open PostgreSQL
     Core-->>App: Connection pool
     App->>Auth: Prepare sessions
+    App->>Rides: Prepare rides, events, receipts and closures
     opt Local examples enabled
         App->>Examples: Prepare sample claims
     end
@@ -81,7 +83,7 @@ sequenceDiagram
     end
 ```
 
-Keycloak owns a separate database. [App also connects authentication to example routes](routes.go). A signed-in driver can run the two database lessons, while only a dispatcher can open the echo socket. Examples never needs to import Auth to make this work.
+Keycloak owns a separate database. [App](api.go) checks the role through Auth and gives Rides a verified actor. Rides can then check ownership during a write without importing Auth. The same route registrations produce [the generated contract](../../openapi.json). App also connects authentication to local example routes. A signed-in driver can run the two database lessons, while only a dispatcher can open the echo socket. Examples never needs to import Auth to make this work.
 
 ## When should code move?
 

@@ -1,0 +1,73 @@
+import type { Point, Stop } from './rides.ts'
+
+export type Size = { width: number; height: number }
+export type View = { center: Point; scale: number }
+export type MapPin = { point: Point; key: string; text: string; title: string; color?: string }
+export type Ring = { center: Point; meters: number }
+type XY = { x: number; y: number }
+
+export const edmonton = { latitude: 53.5447, longitude: -113.4902 }
+export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value))
+// A local equirectangular projection. All distances on this canvas are approximate.
+const east = 66200,
+  north = 111300
+export function project(view: View, size: Size, p: Point): XY {
+  return {
+    x: size.width / 2 + ((p.longitude - view.center.longitude) * east) / view.scale,
+    y: size.height / 2 - ((p.latitude - view.center.latitude) * north) / view.scale,
+  }
+}
+export function offset(view: View, dx: number, dy: number): Point {
+  return {
+    latitude: clamp(view.center.latitude - (dy * view.scale) / north, -90, 90),
+    longitude: clamp(view.center.longitude + (dx * view.scale) / east, -180, 180),
+  }
+}
+export function zoom(view: View, ratio: number, dx = 0, dy = 0): View {
+  const scale = clamp(view.scale * ratio, 0.25, 120)
+  return { center: offset(view, dx * (1 - scale / view.scale), dy * (1 - scale / view.scale)), scale }
+}
+export function frame(points: Point[], size: Size, ring?: Ring): View {
+  if (ring) points = [...points, ring.center]
+  if (!points.length) return { center: edmonton, scale: Math.min(40, 9000 / Math.max(size.width, 200)) }
+  const latitudes = points.map((p) => p.latitude),
+    longitudes = points.map((p) => p.longitude)
+  const top = Math.max(...latitudes),
+    bottom = Math.min(...latitudes),
+    left = Math.min(...longitudes),
+    right = Math.max(...longitudes)
+  const ext = (ring?.meters ?? 0) * 2
+  const scale = clamp(
+    Math.max(
+      ((top - bottom) * north + ext) / Math.max(40, size.height - 88),
+      ((right - left) * east + ext) / Math.max(60, size.width - 135),
+      points.length === 1 ? 3 : 1.1,
+    ),
+    0.25,
+    120,
+  )
+  return { center: { latitude: (top + bottom) / 2, longitude: (left + right) / 2 }, scale }
+}
+
+export function viewport(view: View, size: Size) {
+  const length = (n: number) => clamp(Math.ceil(n * view.scale * 1.25), 50, 300000)
+  return { center: view.center, width: length(size.width), height: length(size.height) }
+}
+
+export function bar(scale: number) {
+  const meters =
+    [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000].filter((n) => n / scale <= 100).at(-1) ?? 10
+  return { width: Math.round(meters / scale), label: meters < 1000 ? meters + ' m' : meters / 1000 + ' km' }
+}
+
+export type RouteLocation = Point | { placeId: string }
+export function routeLocations(stops: Stop[]): RouteLocation[] | null {
+  if (stops.length < 2) return null
+  const result: RouteLocation[] = []
+  for (const stop of stops) {
+    if (stop.placeId) result.push({ placeId: stop.placeId })
+    else if (stop.point) result.push({ latitude: stop.point.latitude, longitude: stop.point.longitude })
+    else return null
+  }
+  return result
+}

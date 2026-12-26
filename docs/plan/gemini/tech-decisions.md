@@ -1,6 +1,6 @@
 # Waygon technical decisions
 
-> The [production deployment](../../../docker/README.md) serves a signed-in visual starting point. Rides are synthetic. Live operations and integrations remain future work.
+> [The ride workflow](05-ride-workflow.md) is implemented and checked locally. The [production deployment](../../../docker/README.md) changes only on an approved release. Implementation choices marked Proposed are open for review.
 > Private investigation materials stay outside the application repository.
 
 ## Pre-Existing Product Constraints (from Investigation)
@@ -21,18 +21,19 @@
 | --- | --- | --- | --- |
 | 1 | **Backend architecture** | Decided for this release | A single stateful Go application serves HTTP, reads PostgreSQL and validates identities from a separate Keycloak process. No additional application services are needed for the first workflow. |
 | 2 | **Hosting and operations** | Decided | **2026-12-26** · One 4 GB DigitalOcean Droplet. Route 53 resolves the apex, Dispatch, API and Auth. Caddy terminates HTTPS. Push a reviewed commit and use [make docker-deploy](../../../docker/README.md) over restricted SSH. A future clean database cutover is a separate operation. |
-| 3 | **Driver platform** | Decided | **2026-12-26** · [React Native and Expo Go](../../../src/driver/README.md). Driver owns its UI, session logic, API adapter and examples. Background GPS and a development build remain open. |
-| 4 | **Dispatch web app** | Decided | **2026-12-26** · [React and TypeScript](../../../src/dispatch/README.md) with Vite for local editing. Go serves compiled assets in production. [App](../../../src/dispatch/src/app/README.md) connects sign-in, Rides and logout. The local playground lives behind an explicit URL fragment. |
+| 3 | **Driver platform** | Decided | **2026-12-26** · React Native and Expo Go for development. Publish a signed production-only Android ARM64 APK and checksum to GitHub Releases for every mobile update. Preserve its package, signing identity and increasing version code. Apple delivery is deferred. |
+| 4 | **Dispatch web app** | Decided | **2026-12-26** · React and TypeScript with Vite. Go serves the light web app at the Dispatch origin. Retain the Trips table, New Booking and Reservation drawers. Features depend on their own Core and are wired in App. |
 | 5 | **Language and repository structure** | Decided | **2026-12-26** · Go and three independent source roots under [src](../../../src/). Each owns app, core, features and examples. Reuse only generated contracts across applications. [Boundary checks](../../../bin/boundaries.mjs) keep repositories independent of clients and generated types. Keycloak belongs under Docker. |
-| 6 | **Database and geospatial queries** | Decided for this release | PostgreSQL 16 with PostGIS and pgx through database/sql. Compose runs a release step before serving HTTP. The local [radius and claim examples](../../../src/server/src/examples/README.md) illustrate parameterized queries. Versioned migrations and query generation remain open. |
-| 7 | **Real-Time Dispatch Stream & Concurrency/State Store** *(timed offer timers deferred post-v1)* | Pending | _TBD_ |
+| 6 | **Database and geospatial queries** | Decided for this release | **2026-12-26** · PostgreSQL 16, PostGIS and pgx. The server owns stored records, revisions, assignments, ledger entries and queued deliveries. A replaceable local index of public Edmonton addresses and roads supports search and route estimates. |
+| 7 | **Real-time Dispatch and concurrency** | Proposed, implemented locally | One Go process sends server-sent events after commits. Dispatch refetches PostgreSQL state on an event, reconnect and a timer. Atomic claim, reservation versions, per-actor retry keys and a separate presence version protect competing changes. Multiple Go instances would need an external invalidation channel. |
 | 8 | **Authentication and sessions** | Decided | **2026-12-26** · One [Keycloak](../../../docker/keycloak/README.md) realm with separate clients and an isolated database. Dispatch uses an authorization code and S256 PKCE. Driver uses browser approval with a device code. [Go](02-dispatch-authentication.md) enforces roles and stores an encrypted grant behind each session cookie. Account recovery and MFA remain open. |
-| 9 | **Maps, Places & Routing Provider** | Pending | _TBD_ |
-| 10 | **Notifications Stack (Push, SMS & Email)** | Pending | _TBD_ |
-| 11 | **Payments & Billing Integration** | Pending | _TBD_ |
+| 9 | **Maps, places and routing** | Decided | **2026-12-26** · Edmonton search and approximate routes are the default. An administrator can enable Google Maps, Places and Routes. Dispatch selects Google explicitly. Restrict the browser key by origin and API and limit daily requests. Retain place IDs for selected stops. |
+| 10 | **Notifications** | Decided | **2026-12-26** · Keep provider interfaces in server Core. Use a leased database queue with Firebase Cloud Messaging, Twilio SMS and an interchangeable email adapter. Prefer SendGrid HTTPS. Resend HTTPS also works on the Droplet. Each provider defaults to off. Keep foreground updates and separate app receipts. |
+| 11 | **Payments and billing** | Decided for initial setup | **2026-12-26** · Use hosted Stripe Checkout in the sandbox through a replaceable gateway. Require a verified server callback for processor settlement. Keep payment activation off. Record cash confirmation, External handoff, account invoices, disputes and reports in the ledger without storing card data. |
 | 12 | **Observability, Logging & Error Tracking** | Pending | _TBD_ |
 | 13 | **Frontend modes** | Decided | **2026-12-26** · Each app owns its own fixtures and in-memory state. Expo Go offers Mock, Local through Metro, or Production at https://api.waygon.dev. Release builds default to Production and exclude the selector. Mock works without the API. |
-| 14 | **Rides visual prototype** | Decided | **2026-12-26** · [Rides](../../../src/dispatch/src/features/rides/README.md) is the signed-in landing page. New Booking opens on the left and Reservation on the right. Both show Passenger only. Sample data stays local in the view and ride actions remain inert. Log out is real. Live paging behavior remains unknown. |
+| 14 | **Rides, New Booking and Reservation** | Decided | **2026-12-26** · Keep the [Rides table](../../../src/dispatch/src/features/rides/README.md), left booking drawer, right reservation drawer and Passenger section. Wire these surfaces to Go. Use synthetic data for preview screenshots. |
+| 15 | **Mobile recovery** | Proposed, implemented | **2026-12-26** · Scope saved progress commands to their environment and driver. Use the original timestamp, version and request ID on retry. A blocked ride does not prevent other rides from syncing. Claims, edits and billing need a connection. Preserve unreadable steps separately only after explicit confirmation. |
 
 ## Guest trips and registered riders
 

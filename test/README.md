@@ -4,12 +4,16 @@ Run from the repository root. Test projects use disposable synthetic records and
 
 | Command | Coverage |
 | --- | --- |
-| `make check-generated` | Compare the Go schema and Dispatch declarations with regeneration |
+| `make check-generated` | Compare the Go schema and the declarations in Dispatch and Driver with regeneration |
 | `make lint` | Go, Dispatch and Driver dependency boundaries and client checks |
 | `make test` | Go race tests with real PostGIS, browser unit checks, Expo UI and bridge checks |
-| `make check` | Isolated Compose stack, Chrome SSO, roles, two-tab logout, sample drawers, local examples, WebSocket and Driver browser approval |
+| `make check` | Isolated Compose stack, Chrome SSO, roles, two-tab logout, both ride drawers, real Driver sync through the Metro bridge, local examples, WebSocket and Driver browser approval |
 | `make test-keycloak` | Separate identity database, repeated bootstrap, PKCE enforcement and signing keys across restart |
 | `make bundle-driver` | Export a release iOS bundle under `tmp/driver-ios/` |
 | `make preview` | Local screenshots for desktop and narrow Dispatch layouts |
 
-For the end-to-end check, keep ports 18190 and 18192 free. The [runner](auth/run.sh) creates credentials in a private temporary directory and removes the disposable project on exit. The [browser test](auth/browser.mjs) and [device check](auth/mobile.mjs) use only loopback. A successful bundle export does not verify a physical iPhone.
+Run `WAYGON_CHECK_DELIVERY=1 make check` to include about one extra minute of real elapsed time. The Driver harness stops sending heartbeats. With no further writes, the board must flag an overdue app receipt and an offline driver. Reconnecting restores availability first. The next heartbeat confirms delivery and removes the warning.
+
+For the end-to-end check, keep ports 18190 and 18192 free. The [runner](auth/run.sh) creates credentials in a private temporary directory and removes the disposable project on exit. The [browser test](auth/browser.mjs) and [device check](auth/mobile.mjs) use only loopback. The [Driver harness](auth/driver-flow.mjs) uses the app's provider, repository and shift code with a test cookie jar and in-memory storage. The [ride check](auth/rides.mjs) verifies direct assignment, claim, a lost response after commit, receipt, GPS clearing and one External closure. Expo UI tests exercise persistence, session changes and permission prompts with mocked native services. Report physical iPhone observations separately.
+
+`make preview` supplies browser-only sample responses and cannot save a ride. `make check` writes only to a disposable local database. Its seeding code checks the expected project prefix and loopback port first.

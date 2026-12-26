@@ -82,7 +82,7 @@ export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props
                   Driver sign in
                 </Text>
                 <Text style={styles.subtitle}>
-                  {mode === 'mock' ? 'Explore sample trips offline.' : mode === 'local' ? 'Connect to the development server on your Mac.' : 'Connect to api.waygon.dev with your Driver account.'}
+                  {__DEV__ && mode === 'mock' ? 'Explore sample trips offline.' : __DEV__ && mode === 'local' ? 'Connect to the development server on your Mac.' : 'Connect to api.waygon.dev with your Driver account.'}
                 </Text>
 
                 {__DEV__ && (
@@ -115,7 +115,7 @@ export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props
                       accessibilityLiveRegion="assertive"
                       style={styles.alert}
                     >
-                      {mode === 'local' ? 'Start the Mac server with make server, then retry on the same Wi-Fi.' : 'Couldn’t check your session. Check your connection and try again.'}
+                      {__DEV__ && mode === 'local' ? 'Start the Mac server with make server, then retry on the same Wi-Fi.' : 'Couldn’t check your session. Check your connection and try again.'}
                     </Text>
                     <Pressable
                       accessibilityRole="button"
@@ -132,7 +132,7 @@ export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props
                 )}
               </View>
 
-              <Text style={styles.footer}>{mode === 'production' ? 'Production · api.waygon.dev' : mode === 'local' ? 'Local · Mac server' : 'Mock · No server connection'}</Text>
+              <Text style={styles.footer}>{!__DEV__ || mode === 'production' ? 'Production · api.waygon.dev' : mode === 'local' ? 'Local · Mac server' : 'Mock · No server connection'}</Text>
             </View>
           </View>
         </ScrollView>

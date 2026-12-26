@@ -2,7 +2,9 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,7 +21,7 @@ type deviceFlow struct {
 }
 
 func (s *Service) startDevice(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
 		http.Error(w, "JSON required", 415)
 		return
 	}
@@ -42,7 +44,7 @@ func (s *Service) startDevice(w http.ResponseWriter, r *http.Request) {
 // Perform one bounded poll per request. No goroutine or open connection is
 // needed while a driver reads the code or switches to the browser.
 func (s *Service) pollDevice(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if media, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); media != "application/json" {
 		http.Error(w, "JSON required", 415)
 		return
 	}
@@ -92,12 +94,21 @@ func (s *Service) pollDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	t := (&oauth2.Token{RefreshToken: token.RefreshToken}).WithExtra(map[string]any{"id_token": token.IDToken})
 	g, err := s.driver.verify(r.Context(), t, "")
+	if errors.Is(err, verificationUnavailable) {
+		unavailable(w)
+		return
+	}
 	if err != nil {
 		s.endSSO(r.Context(), g.IDToken)
 		http.Error(w, "driver access required", http.StatusForbidden)
 		return
 	}
 	if err := s.issue(w, r, g); err != nil {
+		if errors.Is(err, ErrDisabled) {
+			s.endSSO(r.Context(), g.IDToken)
+			http.Error(w, "account unavailable", http.StatusForbidden)
+			return
+		}
 		unavailable(w)
 		return
 	}

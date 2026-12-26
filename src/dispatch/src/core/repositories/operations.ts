@@ -1,0 +1,161 @@
+import type { createOperationsProvider } from '../providers/operations.ts'
+import type { Booking, Draft, Driver, Revision } from '../models/rides.ts'
+import { RideError } from '../models/rides.ts'
+
+type Provider = ReturnType<typeof createOperationsProvider>
+type Data<K extends keyof Provider> = Awaited<ReturnType<Provider[K]>>
+export type Routing = NonNullable<Data<'maps'>>
+export type Delivery = Data<'deliveries'>['items'][number]
+export type Activity = Data<'activity'>
+export type MessagePreview = Parameters<Provider['previewMessage']>[1]
+export type Connections = Data<'connections'>
+export type PaymentLink = Data<'checkout'>
+export type MessageOptions = Omit<Parameters<Provider['notifyGuest']>[1], 'requestId'>
+export type Settings = Data<'settings'>
+export type Entry = Data<'directory'>['records'][number]
+export type Member = Data<'team'>['members'][number]
+export type Rule = Data<'catalog'>['rules'][number]
+export type LedgerFilter = NonNullable<Parameters<Provider['billing']>[0]>
+export type Ledger = Data<'billing'>
+export type Charge = Ledger['entries'][number]
+export type Invoice = Ledger['invoices'][number]
+export type AccountingAction = Parameters<Provider['reconcile']>[0]['action']
+export type Adjustment = NonNullable<Parameters<Provider['close']>[1]['adjustments']>
+export type ReportType = Parameters<Provider['generate']>[0]['kind']
+export type Report = Data<'report'>
+export type Place = Data<'places'>['places'][number]
+export type StreetMap = Data<'streets'>
+export type Directions = Data<'route'>
+export type Conversation = Data<'thread'>
+export type Schedule = Data<'schedule'>
+export type RequestForm = Omit<Parameters<Provider['request']>[1], 'requestId'>
+export type Incoming = Data<'inbox'>['requests'][number]
+
+export function createOperationsRepository(provider: Provider) {
+  return {
+    async references() {
+      const [settings, { records }, { rules }] = await Promise.all([
+        provider.settings(),
+        provider.directory(),
+        provider.catalog(),
+      ])
+      if (!Array.isArray(records) || !Array.isArray(rules) || !settings.permissions)
+        throw new RideError(0, 'Could not load fleet data.')
+      return {
+        settings,
+        records,
+        rules,
+        services: rules.filter((r) => r.kind === 'service' && !r.archived),
+        customers: records.filter((r) => r.kind === 'customer' && !r.archived && r.data.status === 'active'),
+        accounts: records.filter((r) => r.kind === 'account' && !r.archived && r.data.status === 'active'),
+      }
+    },
+    activity: provider.activity,
+    previewMessage: provider.previewMessage,
+    verifyCheckout: (r: Charge, live: boolean) =>
+      provider.verifyCheckout({ id: r.id, version: r.version, live }),
+    connections: provider.connections,
+    maps: provider.maps,
+    deliveries: async (id: string) => (await provider.deliveries(id)).items,
+    notifyGuest: (requestId: string, id: string, options: MessageOptions) =>
+      provider.notifyGuest(id, { requestId, ...options }),
+    checkout: (requestId: string, r: Charge, live: boolean) =>
+      provider.checkout({
+        requestId,
+        id: r.id,
+        version: r.version,
+        amount: r.charges.total,
+        live,
+        confirm: true,
+      }),
+    settings: provider.settings,
+    saveSettings: (requestId: string, settings: Settings) => provider.saveSettings({ settings, requestId }),
+    saveEntry: (requestId: string, r: Entry) =>
+      provider.saveEntry({
+        requestId,
+        kind: r.kind,
+        data: r.data,
+        archived: r.archived,
+        version: r.version,
+        id: r.id || undefined,
+      }),
+    members: async () => (await provider.team()).members,
+    saveMember: (requestId: string, m: Member) =>
+      provider.saveMember({
+        requestId,
+        role: m.role,
+        profile: m.profile,
+        username: m.username,
+        version: m.version,
+        id: m.id || undefined,
+        disabled: m.disabled,
+      }),
+    offline: (requestId: string, d: Driver) =>
+      provider.offline({ requestId, id: d.id, presenceVersion: d.presenceVersion, confirm: true }),
+    saveRule: (requestId: string, r: Rule) =>
+      provider.saveRule({
+        requestId,
+        kind: r.kind,
+        data: r.data,
+        archived: r.archived,
+        version: r.version,
+        id: r.id || undefined,
+      }),
+    places: async (query: string) =>
+      query.trim().length < 3 ? [] : (await provider.places(query.trim())).places,
+    streets: provider.streets,
+    route: provider.route,
+    quote: provider.quote,
+    billing: provider.billing,
+    reconcile: (requestId: string, r: Charge, action: AccountingAction, reference: string, amount?: number) =>
+      provider.reconcile({ id: r.id, version: r.version, requestId, action, reference, amount }),
+    invoice: (requestId: string, charges: Charge[]) =>
+      provider.invoice({ requestId, charges: charges.map(({ id, version }) => ({ id, version })) }),
+    payInvoice: (requestId: string, i: Invoice, reference: string) =>
+      provider.payInvoice({ requestId, id: i.id, version: i.version, reference }),
+    reports: async () => (await provider.reports()).runs,
+    report: provider.report,
+    generate: (requestId: string, kind: ReportType, from: string, to: string) =>
+      provider.generate({ requestId, kind, from, to }),
+    archive: (requestId: string, r: Revision, archived: boolean) =>
+      provider.archive(r.id, { requestId, version: r.version, archived, confirm: true }),
+    progress: (requestId: string, r: Revision, progress: Parameters<Provider['progress']>[1]['progress']) =>
+      provider.progress(r.id, { requestId, version: r.version, progress, confirm: true }),
+    billPreview: (r: Revision, adjustments: Adjustment) =>
+      provider.billPreview(r.id, { requestId: crypto.randomUUID(), version: r.version, adjustments }),
+    close: (requestId: string, r: Revision, adjustments: Adjustment) =>
+      provider.close(r.id, { requestId, version: r.version, adjustments, confirm: true }),
+    thread: async (id: string) => {
+      const t = await provider.thread(id)
+      return { ...t, messages: [...t.messages].reverse() }
+    },
+    message: (requestId: string, id: string, driverId: string, body: string) =>
+      provider.message(id, { requestId, driverId, body }),
+    rate: (requestId: string, id: string, driverId: string, stars: number, comment: string) =>
+      provider.rate(id, { requestId, driverId, stars, comment }),
+    uploads: async () => (await provider.uploads()).batches,
+    importRides: (requestId: string, bookings: Booking[]) =>
+      provider.importRides({ requestId, bookings, confirm: true }),
+    inbox: async () => (await provider.inbox()).requests,
+    decline: (requestId: string, id: string) => provider.decline({ requestId, id, confirm: true }),
+    schedule: provider.schedule,
+    request: (requestId: string, channel: 'customer' | 'concierge', form: RequestForm) =>
+      provider.request(channel, { ...form, requestId }),
+  }
+}
+
+export type Operations = ReturnType<typeof createOperationsRepository>
+export type References = Awaited<ReturnType<Operations['references']>>
+
+export function serviceDefaults(draft: Draft, service: Rule | undefined): Draft {
+  if (!service) return draft
+  return {
+    ...draft,
+    booking: {
+      ...draft.booking,
+      serviceId: service.id,
+      service: service.data.name,
+      payment: service.data.defaultPayment ?? 'External',
+    },
+  }
+}

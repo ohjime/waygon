@@ -1,0 +1,19 @@
+.pricing-map {
+  height: 280px;
+  border: 1px solid var(--edge);
+}
+.pricing-fee {
+  border: 1px solid var(--edge);
+  padding: 12px;
+  margin: 12px 0;
+  min-width: 0;
+}
+.pricing-fee legend {
+  font-weight: 600;
+}
+.pricing-fee .desk-choices {
+  margin-top: 10px;
+}
+.pricing-fee .desk-choices button {
+  align-self: center;
+}

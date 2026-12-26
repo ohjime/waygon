@@ -1,13 +1,30 @@
 {
   "expo": {
     "name": "Waygon Driver",
-    "slug": "open-wagon-driver",
+    "slug": "waygon-driver",
+    "icon": "./assets/icon.png",
     "version": "0.1.0",
     "platforms": ["ios", "android"],
     "userInterfaceStyle": "light",
     "backgroundColor": "#fbfcfb",
     "experiments": { "reactCompiler": true },
     "ios": { "bundleIdentifier": "com.openwagon.mobile" },
-    "android": { "package": "com.openwagon.mobile" }
+    "android": {
+      "package": "com.openwagon.mobile",
+      "versionCode": 1,
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive.png",
+        "monochromeImage": "./assets/mono.png",
+        "backgroundColor": "#80e9ca"
+      },
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "com.google.android.gms.permission.AD_ID"
+      ]
+    }
   }
 }

@@ -1,0 +1,56 @@
+import type { Booking } from './rides.ts'
+
+type Customer = {
+  id: string
+  data: {
+    name: string
+    lastName?: string
+    email?: string
+    phone?: string
+    reference?: string
+    accountId?: string
+    address?: string
+  }
+}
+type Account = { id: string; data: { settlementMethods?: string[] } }
+type Service={id:string;data:{name:string;corporate?:boolean;defaultPayment?:Booking['payment']}}
+export function allowedPayments(account?:Account,service?:Service){
+ return (account?.data.settlementMethods??['External','Cash']).filter(m=>m!=='Invoice'||service?.data.corporate)
+}
+function paymentFor(b:Booking,account?:Account,service?:Service):Booking['payment']{
+ const methods=allowedPayments(account,service)
+ if(methods.includes(b.payment))return b.payment
+ return methods.includes('Invoice')?'Invoice':methods.includes('Cash')?'Cash':'External'
+}
+export function withService(b:Booking,service:Service,account?:Account):Booking{
+ const next={...b,serviceId:service.id,service:service.data.name,rates:undefined,payment:service.data.defaultPayment??'External'}
+ return {...next,payment:paymentFor(next,account,service)}
+}
+export function withAccount(b:Booking,account:Account|undefined,services:Service[]):Booking {
+ const next={...b,accountId:account?.id}
+ const current=services.find(v=>v.id===b.serviceId||(!b.serviceId&&v.data.name===b.service))
+ if(!current||(!account&&current.data.corporate)||!allowedPayments(account,current).length){
+  const other=services.find(s=>(account||!s.data.corporate)&&allowedPayments(account,s).length)
+  if(other)return withService(next,other,account)
+ }
+ return {...next,payment:paymentFor(next,account,current)}
+}
+export function withCustomer(b: Booking, c: Customer, accounts: Account[],services:Service[]): Booking {
+  const { data } = c
+  const next = withAccount(
+    b,
+    accounts.find((a) => a.id === data.accountId),services,
+  )
+  return {
+    ...next,
+    customerId: c.id,
+    guest: {
+      firstName: data.name,
+      lastName: data.lastName ?? '',
+      phone: data.phone ?? '',
+      email: data.email,
+      externalId: data.reference,
+    },
+    pickup: b.pickup || data.address || '',
+  }
+}

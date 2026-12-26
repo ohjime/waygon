@@ -1,5 +1,6 @@
 module.exports = {
   preset: 'jest-expo/ios',
-  testMatch: ['<rootDir>/test/**/*.test.tsx'],
+  setupFilesAfterEnv: ['<rootDir>/test/setup.cjs'],
+  testMatch: ['<rootDir>/test/**/*.test.ts', '<rootDir>/test/**/*.test.tsx'],
   modulePaths: ['<rootDir>/node_modules'],
 }

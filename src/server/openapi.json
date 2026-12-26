@@ -1,6 +1,886 @@
 {
   "components": {
     "schemas": {
+      "AccountingAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "approve",
+              "settle",
+              "dispute",
+              "won",
+              "lost",
+              "payout",
+              "release"
+            ],
+            "type": "string"
+          },
+          "amount": {
+            "format": "int64",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 250,
+            "minLength": 1,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "reference",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "Activity": {
+        "additionalProperties": false,
+        "properties": {
+          "incoming": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "latestMessage": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "needsReply": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "threads": {
+            "items": {
+              "$ref": "#/components/schemas/ThreadSummary"
+            },
+            "type": "array"
+          },
+          "unassigned": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unconfirmed": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unconfirmed",
+          "unassigned",
+          "incoming",
+          "needsReply",
+          "latestMessage",
+          "threads"
+        ],
+        "type": "object"
+      },
+      "Adjustments": {
+        "additionalProperties": false,
+        "properties": {
+          "extra": {
+            "$ref": "#/components/schemas/Surcharge"
+          },
+          "fareCents": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "honorBookedMethod": {
+            "type": "boolean"
+          },
+          "reviewNote": {
+            "maxLength": 250,
+            "type": "string"
+          },
+          "tipCents": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tolls": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waitingMinutes": {
+            "format": "int64",
+            "maximum": 10080,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "AdvanceRide": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedDriverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "progress": {
+            "enum": [
+              "en_route",
+              "arrived",
+              "in_progress",
+              "completed"
+            ],
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "progress",
+          "occurredAt",
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Alerts": {
+        "additionalProperties": false,
+        "properties": {
+          "audio": {
+            "type": "boolean"
+          },
+          "confirmation": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "messages": {
+            "type": "boolean"
+          },
+          "overdue": {
+            "type": "boolean"
+          },
+          "receiptLabel": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "reminderMinutes": {
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unassigned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "overdue",
+          "unassigned",
+          "messages",
+          "audio",
+          "reminderMinutes",
+          "receiptLabel",
+          "confirmation"
+        ],
+        "type": "object"
+      },
+      "ArchiveRide": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "archived",
+          "confirm",
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Attempt": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "created": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "channel",
+          "purpose",
+          "state",
+          "created",
+          "attempts"
+        ],
+        "type": "object"
+      },
+      "Balance": {
+        "additionalProperties": false,
+        "properties": {
+          "disputed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "due": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "paid": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "settled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unsettled": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "unsettled",
+          "settled",
+          "disputed",
+          "due",
+          "paid"
+        ],
+        "type": "object"
+      },
+      "Batch": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "author",
+          "at",
+          "ids"
+        ],
+        "type": "object"
+      },
+      "BillingEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rideId",
+          "action",
+          "author",
+          "reference",
+          "at"
+        ],
+        "type": "object"
+      },
+      "BillingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustments": {
+            "$ref": "#/components/schemas/Adjustments"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "expectedDriverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "BillingRules": {
+        "additionalProperties": false,
+        "properties": {
+          "cancellationFee": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cancellationMinutes": {
+            "format": "int64",
+            "maximum": 10080,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "commission": {
+            "$ref": "#/components/schemas/Commission"
+          },
+          "distanceKm": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "invoiceAddress": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "invoiceDays": {
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviewMethods": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "subtotal": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "surcharges": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "tolls": {
+            "$ref": "#/components/schemas/Limits"
+          }
+        },
+        "required": [
+          "invoiceAddress",
+          "invoiceDays",
+          "cancellationFee",
+          "cancellationMinutes",
+          "reviewMethods",
+          "subtotal",
+          "tolls",
+          "surcharges",
+          "distanceKm",
+          "commission"
+        ],
+        "type": "object"
+      },
+      "Board": {
+        "additionalProperties": false,
+        "properties": {
+          "drivers": {
+            "items": {
+              "$ref": "#/components/schemas/Driver"
+            },
+            "type": "array"
+          },
+          "fleetNow": {
+            "description": "Current time with the Edmonton UTC offset.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "more": {
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/RideRow"
+            },
+            "type": "array"
+          },
+          "unconfirmed": {
+            "description": "Outstanding changes older than 30 seconds across the fleet.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fleetNow",
+          "rows",
+          "more",
+          "drivers",
+          "unconfirmed"
+        ],
+        "type": "object"
+      },
+      "Booking": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "coupon": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "customerId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "customerNotes": {
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "destination": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "destinationPlaceId": {
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "destinationPoint": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "distanceMeters": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "driverNotes": {
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "durationMinutes": {
+            "format": "int64",
+            "maximum": 10080,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "externalTripId": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "guest": {
+            "$ref": "#/components/schemas/Guest"
+          },
+          "internalNotes": {
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "passengers": {
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "payment": {
+            "enum": [
+              "External",
+              "Cash",
+              "Invoice"
+            ],
+            "type": "string"
+          },
+          "pickup": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pickupLocal": {
+            "description": "Edmonton local date and time, YYYY-MM-DDTHH:mm.",
+            "maxLength": 16,
+            "minLength": 16,
+            "type": "string"
+          },
+          "pickupPlaceId": {
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "pickupPoint": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/Rates"
+          },
+          "service": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "serviceId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/Stop"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
+          "surcharges": {
+            "items": {
+              "$ref": "#/components/schemas/Surcharge"
+            },
+            "maxItems": 12,
+            "type": "array"
+          }
+        },
+        "required": [
+          "guest",
+          "pickupLocal",
+          "pickup",
+          "passengers",
+          "service",
+          "payment"
+        ],
+        "type": "object"
+      },
+      "BookingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "guest": {
+            "$ref": "#/components/schemas/Guest"
+          },
+          "notes": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "passengers": {
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pickup": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pickupLocal": {
+            "maxLength": 16,
+            "minLength": 16,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "serviceId": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "guest",
+          "pickupLocal",
+          "pickup",
+          "destination",
+          "passengers",
+          "serviceId",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "CancelRide": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "confirm",
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Catalog": {
+        "additionalProperties": false,
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/PriceRule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "type": "object"
+      },
+      "ChangeTrip": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "reject",
+              "cancel",
+              "update",
+              "stop"
+            ],
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "destination": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "expectedDriverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/Stop"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "confirm",
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Changed": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Charges": {
+        "additionalProperties": false,
+        "properties": {
+          "discount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "subtotal": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "surcharges": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tax": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tip": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tolls": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "waiting": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subtotal",
+          "discount",
+          "waiting",
+          "surcharges",
+          "tolls",
+          "tax",
+          "tip",
+          "total"
+        ],
+        "type": "object"
+      },
+      "CheckoutRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "maximum": 99999999,
+            "minimum": 50,
+            "type": "integer"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "amount",
+          "live",
+          "confirm",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "CheckoutState": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "ClaimAttempt": {
         "additionalProperties": false,
         "properties": {
@@ -37,6 +917,607 @@
         "required": [
           "winner",
           "attempts"
+        ],
+        "type": "object"
+      },
+      "Commission": {
+        "additionalProperties": false,
+        "properties": {
+          "adjustment": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": -9999999,
+            "type": "integer"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "subtotal": {
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tips": {
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tolls": {
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "waiting": {
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "subtotal",
+          "waiting",
+          "tolls",
+          "tips",
+          "adjustment"
+        ],
+        "type": "object"
+      },
+      "Connection": {
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "credential": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "credential",
+          "configured",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "Contact": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateRide": {
+        "additionalProperties": false,
+        "properties": {
+          "booking": {
+            "$ref": "#/components/schemas/Booking"
+          },
+          "driverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "intakeId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requestId",
+          "booking"
+        ],
+        "type": "object"
+      },
+      "DeclineRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "confirm",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "Deliveries": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "Delivery": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "assigned",
+              "updated",
+              "removed",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "receivedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "driver",
+          "id",
+          "rideId",
+          "kind",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "DeviceRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "driverId": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "type": "string"
+          },
+          "token": {
+            "description": "An empty token unregisters only this mobile session.",
+            "maxLength": 4096,
+            "type": "string"
+          }
+        },
+        "required": [
+          "driverId",
+          "platform",
+          "token"
+        ],
+        "type": "object"
+      },
+      "Directions": {
+        "additionalProperties": false,
+        "properties": {
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "maxItems": 14,
+            "minItems": 2,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "type": "object"
+      },
+      "Directory": {
+        "additionalProperties": false,
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/Record"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "type": "object"
+      },
+      "DirectoryChange": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Entry"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "customer",
+              "account",
+              "vehicle",
+              "affiliate"
+            ],
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "archived",
+          "data",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "DispatchProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "progress": {
+            "enum": [
+              "en_route",
+              "arrived",
+              "in_progress",
+              "completed"
+            ],
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "progress",
+          "confirm",
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Dispute": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "openedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string"
+          },
+          "resolvedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "won",
+              "lost"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "reason",
+          "openedAt",
+          "status",
+          "resolution"
+        ],
+        "type": "object"
+      },
+      "Driver": {
+        "additionalProperties": false,
+        "properties": {
+          "busy": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "presenceVersion": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "vehicle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "presenceVersion",
+          "vehicle",
+          "busy",
+          "id",
+          "name",
+          "online"
+        ],
+        "type": "object"
+      },
+      "DriverProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "company": {
+            "type": "string"
+          },
+          "companyPhone": {
+            "type": "string"
+          },
+          "contact": {
+            "$ref": "#/components/schemas/Contact"
+          },
+          "id": {
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/Permissions"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/Preferences"
+          },
+          "reminderMinutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/FleetVehicle"
+            },
+            "type": "array"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "company",
+          "companyPhone",
+          "contact",
+          "username",
+          "preferences",
+          "vehicles",
+          "permissions",
+          "reminderMinutes",
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "DriverRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedDriverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "DriverSession": {
+        "additionalProperties": false,
+        "properties": {
+          "driverId": {
+            "type": "string"
+          },
+          "presenceVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "presenceVersion",
+          "driverId"
+        ],
+        "type": "object"
+      },
+      "Entry": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "address": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "capacity": {
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "color": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "driverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 254,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "make": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "plate": {
+            "maxLength": 24,
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "settlementMethods": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "pending",
+              "suspended"
+            ],
+            "type": "string"
+          },
+          "year": {
+            "format": "int64",
+            "maximum": 2100,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "name"
         ],
         "type": "object"
       },
@@ -112,6 +1593,161 @@
         },
         "type": "object"
       },
+      "Fare": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "charges": {
+            "$ref": "#/components/schemas/Charges"
+          },
+          "discountCents": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "discountPercent": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "distanceMeters": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "durationMinutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "passengers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/Rates"
+          },
+          "service": {
+            "type": "string"
+          },
+          "serviceId": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "surcharges": {
+            "items": {
+              "$ref": "#/components/schemas/Surcharge"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "serviceId",
+          "service",
+          "source",
+          "account",
+          "rates",
+          "surcharges",
+          "discountCents",
+          "discountPercent",
+          "distanceMeters",
+          "durationMinutes",
+          "passengers",
+          "charges"
+        ],
+        "type": "object"
+      },
+      "FleetSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "alerts": {
+            "$ref": "#/components/schemas/Alerts"
+          },
+          "billing": {
+            "$ref": "#/components/schemas/BillingRules"
+          },
+          "closeMinute": {
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "company": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "conciergeWidget": {
+            "$ref": "#/components/schemas/Widget"
+          },
+          "customerWidget": {
+            "$ref": "#/components/schemas/Widget"
+          },
+          "email": {
+            "maxLength": 254,
+            "type": "string"
+          },
+          "openMinute": {
+            "format": "int64",
+            "maximum": 1439,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/Permissions"
+          },
+          "phone": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "company",
+          "phone",
+          "email",
+          "address",
+          "openMinute",
+          "closeMinute",
+          "permissions",
+          "alerts",
+          "billing",
+          "customerWidget",
+          "conciergeWidget"
+        ],
+        "type": "object"
+      },
+      "FleetVehicle": {
+        "additionalProperties": false,
+        "properties": {
+          "capacity": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "capacity"
+        ],
+        "type": "object"
+      },
       "Greeting": {
         "additionalProperties": false,
         "properties": {
@@ -129,6 +1765,911 @@
         "required": [
           "word",
           "name"
+        ],
+        "type": "object"
+      },
+      "Guest": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "type": "string"
+          },
+          "extension": {
+            "maxLength": 10,
+            "pattern": "^[0-9]*$",
+            "type": "string"
+          },
+          "externalId": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "firstName": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 32,
+            "minLength": 7,
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "firstName",
+          "lastName"
+        ],
+        "type": "object"
+      },
+      "GuestPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ],
+        "type": "object"
+      },
+      "GuestSearchBody": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "maxLength": 100,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "History": {
+        "additionalProperties": false,
+        "properties": {
+          "more": {
+            "type": "boolean"
+          },
+          "rides": {
+            "items": {
+              "$ref": "#/components/schemas/PastRide"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rides",
+          "more"
+        ],
+        "type": "object"
+      },
+      "ImportHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/Batch"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "batches"
+        ],
+        "type": "object"
+      },
+      "ImportResult": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "Inbox": {
+        "additionalProperties": false,
+        "properties": {
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/Intake"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "requests"
+        ],
+        "type": "object"
+      },
+      "Intake": {
+        "additionalProperties": false,
+        "properties": {
+          "booking": {
+            "$ref": "#/components/schemas/Booking"
+          },
+          "channel": {
+            "type": "string"
+          },
+          "decision": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "requestedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reviewedBy": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "channel",
+          "booking",
+          "requestedAt",
+          "decision",
+          "rideId",
+          "reviewedBy"
+        ],
+        "type": "object"
+      },
+      "IntegrationStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "attention": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "devices": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "email": {
+            "$ref": "#/components/schemas/Connection"
+          },
+          "livePayments": {
+            "type": "boolean"
+          },
+          "maps": {
+            "$ref": "#/components/schemas/Connection"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/Connection"
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "push": {
+            "$ref": "#/components/schemas/Connection"
+          },
+          "sms": {
+            "$ref": "#/components/schemas/Connection"
+          }
+        },
+        "required": [
+          "devices",
+          "pending",
+          "attention",
+          "email",
+          "sms",
+          "push",
+          "payment",
+          "maps",
+          "livePayments"
+        ],
+        "type": "object"
+      },
+      "Invoice": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "company": {
+            "type": "string"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "customer": {
+            "type": "string"
+          },
+          "dueOn": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issuedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "paidAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "returnAddress": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "count",
+          "company",
+          "customer",
+          "address",
+          "returnAddress",
+          "issuedAt",
+          "dueOn",
+          "reference",
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "InvoicePayment": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 250,
+            "minLength": 1,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reference",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "InvoiceRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "charges": {
+            "items": {
+              "$ref": "#/components/schemas/Saved"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charges",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "Job": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "passengers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pickup": {
+            "type": "string"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "pickupAt",
+          "pickup",
+          "service",
+          "passengers"
+        ],
+        "type": "object"
+      },
+      "Ledger": {
+        "additionalProperties": false,
+        "properties": {
+          "balance": {
+            "$ref": "#/components/schemas/Balance"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/LedgerEntry"
+            },
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/BillingEvent"
+            },
+            "type": "array"
+          },
+          "invoices": {
+            "items": {
+              "$ref": "#/components/schemas/Invoice"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "more",
+          "balance",
+          "entries",
+          "invoices",
+          "events"
+        ],
+        "type": "object"
+      },
+      "LedgerEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "adjustments": {
+            "$ref": "#/components/schemas/Adjustments"
+          },
+          "approvedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "charges": {
+            "$ref": "#/components/schemas/Charges"
+          },
+          "checkoutOpen": {
+            "type": "boolean"
+          },
+          "checkoutUnresolved": {
+            "type": "boolean"
+          },
+          "commission": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "dispute": {
+            "$ref": "#/components/schemas/Dispute"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "flags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "invoiceId": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "passenger": {
+            "type": "string"
+          },
+          "payoutAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "payoutRef": {
+            "type": "string"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "settledAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checkoutOpen",
+          "checkoutUnresolved",
+          "driver",
+          "passenger",
+          "account",
+          "accountId",
+          "method",
+          "pickupAt",
+          "charges",
+          "adjustments",
+          "flags",
+          "recordedAt",
+          "reference",
+          "invoiceId",
+          "payoutRef",
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "LedgerFilter": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "invoiceId": {
+            "maxLength": 48,
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "Cash",
+              "External",
+              "Invoice",
+              "Cancellation"
+            ],
+            "type": "string"
+          },
+          "offset": {
+            "format": "int64",
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "query": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "section": {
+            "enum": [
+              "all",
+              "unsettled",
+              "settled",
+              "invoices",
+              "disputes",
+              "banking"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Limits": {
+        "additionalProperties": false,
+        "properties": {
+          "high": {
+            "format": "int64",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "low": {
+            "format": "int64",
+            "maximum": 999999999,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "Location": {
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "sampledAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude",
+          "sampledAt"
+        ],
+        "type": "object"
+      },
+      "Lookup": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "maxLength": 300,
+            "minLength": 3,
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "MapsSetup": {
+        "additionalProperties": false,
+        "properties": {
+          "browserKey": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "browserKey"
+        ],
+        "type": "object"
+      },
+      "Matches": {
+        "additionalProperties": false,
+        "properties": {
+          "guests": {
+            "items": {
+              "$ref": "#/components/schemas/Guest"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "guests"
+        ],
+        "type": "object"
+      },
+      "Member": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Contact"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "driver"
+            ],
+            "type": "string"
+          },
+          "self": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "role",
+          "username",
+          "disabled",
+          "pending",
+          "self",
+          "profile",
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "MemberChange": {
+        "additionalProperties": false,
+        "properties": {
+          "disabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Contact"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "driver"
+            ],
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 254,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9@._+-]+$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "role",
+          "username",
+          "disabled",
+          "profile",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "Message": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "driverId": {
+            "type": "string"
+          },
+          "fromDriver": {
+            "type": "boolean"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "driverId",
+          "fromDriver",
+          "body",
+          "at"
+        ],
+        "type": "object"
+      },
+      "MyRide": {
+        "additionalProperties": false,
+        "properties": {
+          "arrivedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "billing": {
+            "enum": [
+              "open",
+              "closed",
+              "void"
+            ],
+            "type": "string"
+          },
+          "charges": {
+            "$ref": "#/components/schemas/Charges"
+          },
+          "commission": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "customerNotes": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "destinationPlaceId": {
+            "type": "string"
+          },
+          "destinationPoint": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "distanceMeters": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "driverNotes": {
+            "type": "string"
+          },
+          "durationMinutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "messages": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "passenger": {
+            "type": "string"
+          },
+          "passengers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "payment": {
+            "type": "string"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "pickup": {
+            "type": "string"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "pickupPlaceId": {
+            "type": "string"
+          },
+          "pickupPoint": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "progress": {
+            "enum": [
+              "scheduled",
+              "en_route",
+              "arrived",
+              "in_progress",
+              "completed",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "reviewFare": {
+            "type": "boolean"
+          },
+          "service": {
+            "type": "string"
+          },
+          "startedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/Stop"
+            },
+            "type": "array"
+          },
+          "stopsDone": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reviewFare",
+          "stopsDone",
+          "distanceMeters",
+          "durationMinutes",
+          "messages",
+          "pickup",
+          "service",
+          "passengers",
+          "passenger",
+          "phone",
+          "extension",
+          "destination",
+          "customerNotes",
+          "driverNotes",
+          "payment",
+          "id",
+          "version",
+          "pickupAt",
+          "progress",
+          "billing"
         ],
         "type": "object"
       },
@@ -164,6 +2705,669 @@
         ],
         "type": "object"
       },
+      "Notice": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "assigned",
+              "updated",
+              "removed",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rideId",
+          "kind",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "NotifyGuest": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "email",
+              "sms"
+            ],
+            "type": "string"
+          },
+          "consent": {
+            "type": "boolean"
+          },
+          "duplicateRisk": {
+            "type": "boolean"
+          },
+          "purpose": {
+            "enum": [
+              "confirmation",
+              "receipt"
+            ],
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "retryOf": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "settingsVersion": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "settingsVersion",
+          "channel",
+          "purpose",
+          "consent",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "PastRide": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "type": "string"
+          },
+          "commission": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "progress": {
+            "type": "string"
+          },
+          "rated": {
+            "type": "boolean"
+          },
+          "service": {
+            "type": "string"
+          },
+          "stars": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "pickupAt",
+          "progress",
+          "service",
+          "method",
+          "rated",
+          "comment"
+        ],
+        "type": "object"
+      },
+      "PaymentLink": {
+        "additionalProperties": false,
+        "properties": {
+          "expires": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires",
+          "live"
+        ],
+        "type": "object"
+      },
+      "Permissions": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptJobs": {
+            "type": "boolean"
+          },
+          "addSurcharges": {
+            "type": "boolean"
+          },
+          "addTip": {
+            "type": "boolean"
+          },
+          "anyVehicle": {
+            "type": "boolean"
+          },
+          "cancel": {
+            "type": "boolean"
+          },
+          "cash": {
+            "type": "boolean"
+          },
+          "editPricing": {
+            "type": "boolean"
+          },
+          "external": {
+            "type": "boolean"
+          },
+          "invoice": {
+            "type": "boolean"
+          },
+          "markEnRoute": {
+            "type": "boolean"
+          },
+          "radiusKm": {
+            "description": "Zero disables location filtering.",
+            "format": "int64",
+            "maximum": 5000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reject": {
+            "type": "boolean"
+          },
+          "requireVehicle": {
+            "type": "boolean"
+          },
+          "updateDetails": {
+            "type": "boolean"
+          },
+          "viewCommission": {
+            "type": "boolean"
+          },
+          "viewDestination": {
+            "type": "boolean"
+          },
+          "viewJobs": {
+            "type": "boolean"
+          },
+          "viewPricing": {
+            "type": "boolean"
+          },
+          "windowHours": {
+            "description": "Zero disables the advance limit.",
+            "format": "int64",
+            "maximum": 720,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "viewJobs",
+          "acceptJobs",
+          "windowHours",
+          "radiusKm",
+          "viewDestination",
+          "markEnRoute",
+          "updateDetails",
+          "reject",
+          "cancel",
+          "viewPricing",
+          "editPricing",
+          "addSurcharges",
+          "addTip",
+          "viewCommission",
+          "cash",
+          "external",
+          "invoice",
+          "anyVehicle",
+          "requireVehicle"
+        ],
+        "type": "object"
+      },
+      "Place": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "point": {
+            "$ref": "#/components/schemas/Point"
+          }
+        },
+        "required": [
+          "address",
+          "point"
+        ],
+        "type": "object"
+      },
+      "Point": {
+        "additionalProperties": false,
+        "properties": {
+          "latitude": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude"
+        ],
+        "type": "object"
+      },
+      "PostMessage": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "driverId": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "driverId",
+          "body",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "PostRating": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "driverId": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "stars": {
+            "format": "int64",
+            "maximum": 5,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "driverId",
+          "stars",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "Preferences": {
+        "additionalProperties": false,
+        "properties": {
+          "navigation": {
+            "enum": [
+              "system",
+              "google",
+              "waze"
+            ],
+            "type": "string"
+          },
+          "reminders": {
+            "type": "boolean"
+          },
+          "vehicleId": {
+            "maxLength": 36,
+            "type": "string"
+          }
+        },
+        "required": [
+          "navigation",
+          "reminders"
+        ],
+        "type": "object"
+      },
+      "Presence": {
+        "additionalProperties": false,
+        "properties": {
+          "clearLocation": {
+            "type": "boolean"
+          },
+          "expectedDriverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/Location"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "presenceVersion": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "receipts": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "start": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "presenceVersion",
+          "online"
+        ],
+        "type": "object"
+      },
+      "PreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "email",
+              "sms"
+            ],
+            "type": "string"
+          },
+          "purpose": {
+            "enum": [
+              "confirmation",
+              "receipt"
+            ],
+            "type": "string"
+          },
+          "settingsVersion": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "settingsVersion",
+          "channel",
+          "purpose"
+        ],
+        "type": "object"
+      },
+      "PriceChange": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Rule"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "service",
+              "group",
+              "zone",
+              "coupon"
+            ],
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "archived",
+          "data",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "PriceRule": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Rule"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "service",
+              "group",
+              "zone",
+              "coupon"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "archived",
+          "data",
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "PublicService": {
+        "additionalProperties": false,
+        "properties": {
+          "advanceDays": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "capacity": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "leadMinutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "capacity",
+          "advanceDays",
+          "leadMinutes"
+        ],
+        "type": "object"
+      },
+      "Rates": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "distance": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "duration": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "extraPassenger": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "grace": {
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "interval": {
+            "format": "int64",
+            "maximum": 60,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "minimum": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "flat",
+              "custom"
+            ],
+            "type": "string"
+          },
+          "tax": {
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "tip": {
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "km",
+              "mile"
+            ],
+            "type": "string"
+          },
+          "waiting": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "base",
+          "minimum",
+          "distance",
+          "duration",
+          "extraPassenger",
+          "waiting",
+          "grace",
+          "tax",
+          "tip"
+        ],
+        "type": "object"
+      },
+      "Rating": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "byDriver": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "stars": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "byDriver",
+          "stars",
+          "comment",
+          "at"
+        ],
+        "type": "object"
+      },
       "Recipient": {
         "additionalProperties": false,
         "properties": {
@@ -178,6 +3382,70 @@
         ],
         "type": "object"
       },
+      "Record": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "changedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "creator": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Entry"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "customer",
+              "account",
+              "vehicle",
+              "affiliate"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "archived",
+          "creator",
+          "changedAt",
+          "data",
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Registration": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "delivery": {
+            "type": "boolean"
+          },
+          "registered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "delivery",
+          "registered"
+        ],
+        "type": "object"
+      },
       "ReplyBody": {
         "additionalProperties": false,
         "properties": {
@@ -187,6 +3455,1159 @@
         },
         "required": [
           "message"
+        ],
+        "type": "object"
+      },
+      "Report": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ReportLine"
+            },
+            "type": "array"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "lines",
+          "id",
+          "kind",
+          "from",
+          "to",
+          "author",
+          "at"
+        ],
+        "type": "object"
+      },
+      "ReportLine": {
+        "additionalProperties": false,
+        "properties": {
+          "billed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "canceled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "commission": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "disputed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "lost": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "paidOut": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "passengers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rides": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "settled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tax": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "rides",
+          "passengers",
+          "completed",
+          "canceled",
+          "billed",
+          "settled",
+          "disputed",
+          "lost",
+          "commission",
+          "paidOut",
+          "tax"
+        ],
+        "type": "object"
+      },
+      "ReportList": {
+        "additionalProperties": false,
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRun"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "type": "object"
+      },
+      "ReportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "trips",
+              "daily",
+              "weekly",
+              "drivers",
+              "accounts",
+              "methods",
+              "services"
+            ],
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "to": {
+            "maxLength": 10,
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "from",
+          "to",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "ReportRun": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "from",
+          "to",
+          "author",
+          "at"
+        ],
+        "type": "object"
+      },
+      "Reservation": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "billing": {
+            "enum": [
+              "open",
+              "closed",
+              "void"
+            ],
+            "type": "string"
+          },
+          "bookedBy": {
+            "type": "string"
+          },
+          "booking": {
+            "$ref": "#/components/schemas/Booking"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/Delivery"
+            },
+            "type": "array"
+          },
+          "driverId": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/RideEvent"
+            },
+            "type": "array"
+          },
+          "fare": {
+            "$ref": "#/components/schemas/Fare"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "progress": {
+            "enum": [
+              "scheduled",
+              "en_route",
+              "arrived",
+              "in_progress",
+              "completed",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "reviewFare": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          },
+          "stopsDone": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "reviewFare",
+          "stopsDone",
+          "archived",
+          "source",
+          "booking",
+          "bookedBy",
+          "driverId",
+          "deliveries",
+          "events",
+          "id",
+          "version",
+          "pickupAt",
+          "progress",
+          "billing"
+        ],
+        "type": "object"
+      },
+      "RideEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "recordedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "occurredAt",
+          "recordedAt"
+        ],
+        "type": "object"
+      },
+      "RideRow": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "billing": {
+            "enum": [
+              "open",
+              "closed",
+              "void"
+            ],
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "driverId": {
+            "type": "string"
+          },
+          "driverName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "passenger": {
+            "type": "string"
+          },
+          "passengers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "payment": {
+            "type": "string"
+          },
+          "pending": {
+            "description": "The driver app has not yet acknowledged this change.",
+            "type": "boolean"
+          },
+          "pickup": {
+            "type": "string"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "progress": {
+            "enum": [
+              "scheduled",
+              "en_route",
+              "arrived",
+              "in_progress",
+              "completed",
+              "canceled"
+            ],
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "account",
+          "total",
+          "source",
+          "passenger",
+          "passengers",
+          "pickup",
+          "destination",
+          "service",
+          "payment",
+          "driverId",
+          "driverName",
+          "pending",
+          "id",
+          "version",
+          "pickupAt",
+          "progress",
+          "billing"
+        ],
+        "type": "object"
+      },
+      "RouteEstimate": {
+        "additionalProperties": false,
+        "properties": {
+          "meters": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "minutes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "points",
+          "meters",
+          "minutes"
+        ],
+        "type": "object"
+      },
+      "Rule": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "advanceDays": {
+            "format": "int64",
+            "maximum": 730,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "amount": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "capacity": {
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "center": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "corporate": {
+            "type": "boolean"
+          },
+          "defaultPayment": {
+            "enum": [
+              "External",
+              "Cash",
+              "Invoice"
+            ],
+            "type": "string"
+          },
+          "description": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "destinationRequired": {
+            "type": "boolean"
+          },
+          "destinationZone": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "ends": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "fees": {
+            "items": {
+              "$ref": "#/components/schemas/TimedFee"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
+          "leadMinutes": {
+            "format": "int64",
+            "maximum": 43200,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "percent": {
+            "format": "int64",
+            "maximum": 10000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pickupZone": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "priority": {
+            "format": "int64",
+            "maximum": 999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "radiusMeters": {
+            "format": "int64",
+            "maximum": 500000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/Rates"
+          },
+          "roundTrip": {
+            "type": "boolean"
+          },
+          "serviceId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "starts": {
+            "maxLength": 10,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "Saved": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "Schedule": {
+        "additionalProperties": false,
+        "properties": {
+          "closeMinute": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "company": {
+            "type": "string"
+          },
+          "fleetNow": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "openMinute": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "phone": {
+            "type": "string"
+          },
+          "services": {
+            "items": {
+              "$ref": "#/components/schemas/PublicService"
+            },
+            "type": "array"
+          },
+          "theme": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "company",
+          "phone",
+          "theme",
+          "openMinute",
+          "closeMinute",
+          "fleetNow",
+          "services"
+        ],
+        "type": "object"
+      },
+      "SearchInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "billing": {
+            "enum": [
+              "all",
+              "open",
+              "closed",
+              "void"
+            ],
+            "type": "string"
+          },
+          "date": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "driverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "offset": {
+            "format": "int64",
+            "maximum": 2147483647,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "query": {
+            "maxLength": 160,
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "all",
+              "unassigned",
+              "assigned",
+              "active",
+              "pending",
+              "deleted",
+              "canceled",
+              "completed",
+              "en_route",
+              "arrived",
+              "in_progress",
+              "scheduled"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "Stop": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "placeId": {
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "point": {
+            "$ref": "#/components/schemas/Point"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "StopShift": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "presenceVersion": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "presenceVersion",
+          "confirm",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "Street": {
+        "additionalProperties": false,
+        "properties": {
+          "coordinates": {
+            "description": "Alternating latitude and longitude in millionths of a degree.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "level": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "level",
+          "coordinates"
+        ],
+        "type": "object"
+      },
+      "StreetMap": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "type": "string"
+          },
+          "streets": {
+            "items": {
+              "$ref": "#/components/schemas/Street"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "streets"
+        ],
+        "type": "object"
+      },
+      "Suggestions": {
+        "additionalProperties": false,
+        "properties": {
+          "indexed": {
+            "type": "boolean"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/Place"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "indexed",
+          "places"
+        ],
+        "type": "object"
+      },
+      "Surcharge": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "taxable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "amount",
+          "taxable"
+        ],
+        "type": "object"
+      },
+      "Team": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "members"
+        ],
+        "type": "object"
+      },
+      "Thread": {
+        "additionalProperties": false,
+        "properties": {
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array"
+          },
+          "ratings": {
+            "items": {
+              "$ref": "#/components/schemas/Rating"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "messages",
+          "ratings"
+        ],
+        "type": "object"
+      },
+      "ThreadSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "driver": {
+            "type": "string"
+          },
+          "fromDriver": {
+            "type": "boolean"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rideId",
+          "driver",
+          "open",
+          "fromDriver",
+          "pickupAt"
+        ],
+        "type": "object"
+      },
+      "TimedFee": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "days": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "type": "array"
+          },
+          "endMinute": {
+            "format": "int64",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "startMinute": {
+            "format": "int64",
+            "maximum": 1439,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "taxable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "days",
+          "startMinute",
+          "endMinute",
+          "label",
+          "amount",
+          "taxable"
+        ],
+        "type": "object"
+      },
+      "UpdateProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "firstName": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "lastName": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 32,
+            "type": "string"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/Preferences"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "firstName",
+          "preferences",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "UpdateRide": {
+        "additionalProperties": false,
+        "properties": {
+          "booking": {
+            "$ref": "#/components/schemas/Booking"
+          },
+          "driverId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "booking",
+          "requestId",
+          "version"
+        ],
+        "type": "object"
+      },
+      "UpdateSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FleetSettings"
+          }
+        },
+        "required": [
+          "settings",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "Upload": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "items": {
+              "$ref": "#/components/schemas/Booking"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bookings",
+          "confirm",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "VerifyCheckout": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 32,
+            "pattern": "^RES-OW[0-9]+$",
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "live"
+        ],
+        "type": "object"
+      },
+      "Viewport": {
+        "additionalProperties": false,
+        "properties": {
+          "center": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "height": {
+            "format": "int64",
+            "maximum": 300000,
+            "minimum": 50,
+            "type": "integer"
+          },
+          "width": {
+            "description": "Metres across.",
+            "format": "int64",
+            "maximum": 300000,
+            "minimum": 50,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "center",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "Widget": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "height": {
+            "format": "int64",
+            "maximum": 2000,
+            "minimum": 400,
+            "type": "integer"
+          },
+          "theme": {
+            "enum": [
+              "default",
+              "night"
+            ],
+            "type": "string"
+          },
+          "width": {
+            "format": "int64",
+            "maximum": 1920,
+            "minimum": 280,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "theme",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "Work": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "type": "array"
+          },
+          "driverId": {
+            "type": "string"
+          },
+          "forcedOffline": {
+            "type": "boolean"
+          },
+          "mine": {
+            "items": {
+              "$ref": "#/components/schemas/MyRide"
+            },
+            "type": "array"
+          },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            },
+            "type": "array"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/Permissions"
+          },
+          "presenceVersion": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "forcedOffline",
+          "permissions",
+          "presenceVersion",
+          "driverId",
+          "online",
+          "mine",
+          "available",
+          "notices"
         ],
         "type": "object"
       }
@@ -200,11 +4621,2424 @@
     }
   },
   "info": {
-    "title": "Waygon examples",
+    "title": "Waygon",
     "version": "1.0.0"
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/dispatch/activity": {
+      "get": {
+        "operationId": "get-api-dispatch-activity",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Activity"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch activity"
+      }
+    },
+    "/api/dispatch/billing": {
+      "get": {
+        "operationId": "get-api-dispatch-billing",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ledger"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch billing"
+      },
+      "post": {
+        "operationId": "post-api-dispatch-billing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountingAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing"
+      }
+    },
+    "/api/dispatch/billing/checkout": {
+      "post": {
+        "operationId": "post-api-dispatch-billing-checkout",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentLink"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing checkout"
+      }
+    },
+    "/api/dispatch/billing/checkout/status": {
+      "post": {
+        "operationId": "post-api-dispatch-billing-checkout-status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCheckout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing checkout status"
+      }
+    },
+    "/api/dispatch/billing/search": {
+      "post": {
+        "operationId": "post-api-dispatch-billing-search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LedgerFilter"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ledger"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing search"
+      }
+    },
+    "/api/dispatch/connections": {
+      "get": {
+        "operationId": "get-api-dispatch-connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationStatus"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch connections"
+      }
+    },
+    "/api/dispatch/directory": {
+      "get": {
+        "operationId": "get-api-dispatch-directory",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "enum": [
+                "customer",
+                "account",
+                "vehicle",
+                "affiliate"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch directory"
+      },
+      "put": {
+        "operationId": "put-api-dispatch-directory",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectoryChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API dispatch directory"
+      }
+    },
+    "/api/dispatch/events": {
+      "get": {
+        "operationId": "dispatch-events",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Invalidation stream without ride data"
+          }
+        },
+        "summary": "Refetch Dispatch state on connect or change"
+      }
+    },
+    "/api/dispatch/guests/search": {
+      "post": {
+        "operationId": "post-api-dispatch-guests-search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestSearchBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Matches"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch guests search"
+      }
+    },
+    "/api/dispatch/invoices": {
+      "post": {
+        "operationId": "post-api-dispatch-invoices",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch invoices"
+      }
+    },
+    "/api/dispatch/invoices/settle": {
+      "post": {
+        "operationId": "post-api-dispatch-invoices-settle",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicePayment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch invoices settle"
+      }
+    },
+    "/api/dispatch/maps": {
+      "get": {
+        "operationId": "get-api-dispatch-maps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapsSetup"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch maps"
+      }
+    },
+    "/api/dispatch/members": {
+      "get": {
+        "operationId": "get-api-dispatch-members",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Team"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch members"
+      },
+      "put": {
+        "operationId": "put-api-dispatch-members",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API dispatch members"
+      }
+    },
+    "/api/dispatch/members/offline": {
+      "post": {
+        "operationId": "post-api-dispatch-members-offline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StopShift"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch members offline"
+      }
+    },
+    "/api/dispatch/places": {
+      "post": {
+        "operationId": "post-api-dispatch-places",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Lookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Suggestions"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch places"
+      }
+    },
+    "/api/dispatch/pricing": {
+      "get": {
+        "operationId": "get-api-dispatch-pricing",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch pricing"
+      },
+      "put": {
+        "operationId": "put-api-dispatch-pricing",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API dispatch pricing"
+      }
+    },
+    "/api/dispatch/quote": {
+      "post": {
+        "operationId": "post-api-dispatch-quote",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Booking"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Fare"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch quote"
+      }
+    },
+    "/api/dispatch/reports": {
+      "get": {
+        "operationId": "get-api-dispatch-reports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch reports"
+      },
+      "post": {
+        "operationId": "post-api-dispatch-reports",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch reports"
+      }
+    },
+    "/api/dispatch/reports/{id}": {
+      "get": {
+        "operationId": "get-api-dispatch-reports-by-id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch reports by ID"
+      }
+    },
+    "/api/dispatch/requests": {
+      "get": {
+        "operationId": "get-api-dispatch-requests",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch requests"
+      }
+    },
+    "/api/dispatch/requests/decline": {
+      "post": {
+        "operationId": "post-api-dispatch-requests-decline",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch requests decline"
+      }
+    },
+    "/api/dispatch/rides": {
+      "post": {
+        "operationId": "post-api-dispatch-rides",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides"
+      }
+    },
+    "/api/dispatch/rides/search": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-search",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides search"
+      }
+    },
+    "/api/dispatch/rides/{id}": {
+      "get": {
+        "operationId": "get-api-dispatch-rides-by-id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reservation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch rides by ID"
+      },
+      "put": {
+        "operationId": "put-api-dispatch-rides-by-id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API dispatch rides by ID"
+      }
+    },
+    "/api/dispatch/rides/{id}/archive": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveRide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID archive"
+      }
+    },
+    "/api/dispatch/rides/{id}/bill-preview": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-bill-preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Charges"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID bill preview"
+      }
+    },
+    "/api/dispatch/rides/{id}/cancel": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID cancel"
+      }
+    },
+    "/api/dispatch/rides/{id}/close": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-close",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID close"
+      }
+    },
+    "/api/dispatch/rides/{id}/deliveries": {
+      "get": {
+        "operationId": "get-api-dispatch-rides-by-id-deliveries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Deliveries"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch rides by ID deliveries"
+      }
+    },
+    "/api/dispatch/rides/{id}/messages": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-messages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID messages"
+      }
+    },
+    "/api/dispatch/rides/{id}/notification-preview": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-notification-preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID notification preview"
+      }
+    },
+    "/api/dispatch/rides/{id}/notify": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-notify",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyGuest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID notify"
+      }
+    },
+    "/api/dispatch/rides/{id}/progress": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchProgress"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID progress"
+      }
+    },
+    "/api/dispatch/rides/{id}/rating": {
+      "post": {
+        "operationId": "post-api-dispatch-rides-by-id-rating",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostRating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch rides by ID rating"
+      }
+    },
+    "/api/dispatch/rides/{id}/thread": {
+      "get": {
+        "operationId": "get-api-dispatch-rides-by-id-thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch rides by ID thread"
+      }
+    },
+    "/api/dispatch/route": {
+      "post": {
+        "operationId": "post-api-dispatch-route",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Directions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteEstimate"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch route"
+      }
+    },
+    "/api/dispatch/settings": {
+      "get": {
+        "operationId": "get-api-dispatch-settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetSettings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch settings"
+      },
+      "put": {
+        "operationId": "put-api-dispatch-settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API dispatch settings"
+      }
+    },
+    "/api/dispatch/streets": {
+      "post": {
+        "operationId": "post-api-dispatch-streets",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Viewport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreetMap"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch streets"
+      }
+    },
+    "/api/dispatch/uploads": {
+      "get": {
+        "operationId": "get-api-dispatch-uploads",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportHistory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch uploads"
+      },
+      "post": {
+        "operationId": "post-api-dispatch-uploads",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Upload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch uploads"
+      }
+    },
+    "/api/driver/history": {
+      "get": {
+        "operationId": "get-api-driver-history",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "format": "int64",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API driver history"
+      }
+    },
+    "/api/driver/presence": {
+      "post": {
+        "operationId": "post-api-driver-presence",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Presence"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSession"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver presence"
+      }
+    },
+    "/api/driver/profile": {
+      "get": {
+        "operationId": "get-api-driver-profile",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverProfile"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API driver profile"
+      },
+      "put": {
+        "operationId": "put-api-driver-profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API driver profile"
+      }
+    },
+    "/api/driver/push": {
+      "get": {
+        "operationId": "get-api-driver-push",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API driver push"
+      },
+      "put": {
+        "operationId": "put-api-driver-push",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Registration"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API driver push"
+      }
+    },
+    "/api/driver/rides/{id}/actions": {
+      "post": {
+        "description": "Requires an online driver. A 403 problem with type urn:waygon:driver-offline requires a new heartbeat. All other denials require signing in again.",
+        "operationId": "post-api-driver-rides-by-id-actions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeTrip"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver rides by ID actions"
+      }
+    },
+    "/api/driver/rides/{id}/bill-preview": {
+      "post": {
+        "description": "Requires an online driver. A 403 problem with type urn:waygon:driver-offline requires a new heartbeat. All other denials require signing in again.",
+        "operationId": "post-api-driver-rides-by-id-bill-preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Charges"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver rides by ID bill preview"
+      }
+    },
+    "/api/driver/rides/{id}/claim": {
+      "post": {
+        "description": "Requires an online driver. A 403 problem with type urn:waygon:driver-offline requires a new heartbeat. All other denials require signing in again.",
+        "operationId": "post-api-driver-rides-by-id-claim",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver rides by ID claim"
+      }
+    },
+    "/api/driver/rides/{id}/close": {
+      "post": {
+        "description": "Requires an online driver. A 403 problem with type urn:waygon:driver-offline requires a new heartbeat. All other denials require signing in again.",
+        "operationId": "post-api-driver-rides-by-id-close",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver rides by ID close"
+      }
+    },
+    "/api/driver/rides/{id}/messages": {
+      "post": {
+        "operationId": "post-api-driver-rides-by-id-messages",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver rides by ID messages"
+      }
+    },
+    "/api/driver/rides/{id}/progress": {
+      "post": {
+        "description": "Requires an online driver. A 403 problem with type urn:waygon:driver-offline requires a new heartbeat. All other denials require signing in again.",
+        "operationId": "post-api-driver-rides-by-id-progress",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvanceRide"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver rides by ID progress"
+      }
+    },
+    "/api/driver/rides/{id}/rating": {
+      "post": {
+        "operationId": "post-api-driver-rides-by-id-rating",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostRating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API driver rides by ID rating"
+      }
+    },
+    "/api/driver/rides/{id}/thread": {
+      "get": {
+        "operationId": "get-api-driver-rides-by-id-thread",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 32,
+              "pattern": "^RES-OW[0-9]+$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Thread"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API driver rides by ID thread"
+      }
+    },
+    "/api/driver/work": {
+      "get": {
+        "operationId": "get-api-driver-work",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Work"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API driver work"
+      }
+    },
     "/api/examples/claim": {
       "post": {
         "operationId": "post-api-examples-claim",
@@ -474,6 +7308,100 @@
           }
         },
         "summary": "Get API examples nearby"
+      }
+    },
+    "/api/schedule/{channel}": {
+      "get": {
+        "operationId": "get-api-schedule-by-channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel",
+            "required": true,
+            "schema": {
+              "enum": [
+                "customer",
+                "concierge"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schedule"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "summary": "Get API schedule by channel"
+      },
+      "post": {
+        "operationId": "post-api-schedule-by-channel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel",
+            "required": true,
+            "schema": {
+              "enum": [
+                "customer",
+                "concierge"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "summary": "Post API schedule by channel"
       }
     }
   },

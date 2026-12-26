@@ -43,6 +43,9 @@ test('native Core observes the same layer rules for type imports, calls and cons
     ['core/repositories/auth.ts', 'new WebSocket(url)'],
     ['core/repositories/auth.ts', 'globalThis.fetch(url)'],
     ['core/repositories/auth.ts', 'new XMLHttpRequest()'],
+    ['features/rides/Rides.tsx', 'new EventSource(url)'],
+    ['features/rides/Rides.tsx', 'fetch(url)'],
+    ['app/session.ts', 'window.fetch(url)'],
     ['core/clients/http.ts', "import '../providers/auth'"],
   ]) assert.equal(lintSource(file, source).length, 1, file + ' ' + source)
 })
