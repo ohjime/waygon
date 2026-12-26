@@ -11,7 +11,7 @@
 
 ## Run locally
 
-Use Docker with Compose v2.20.2 or newer, Python 3, Go 1.27, Node 24 or newer, npm and Make. Browser checks use a locally installed Chrome.
+Use Docker with Compose v2.20.2 or newer, Python 3, Go 1.27, Node 24 or newer, npm and Make. Browser checks use a locally installed Chrome. In a non-interactive SSH shell, Make can find Go in `~/.local/bin` and the default Node from nvm when they are missing from PATH.
 
 ```sh
 make server

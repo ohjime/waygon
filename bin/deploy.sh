@@ -20,7 +20,7 @@ if [ ! -f env/.env.production ]; then
     revision=$(git rev-parse HEAD)
     test "$(git ls-remote --exit-code origin "refs/heads/$branch" | cut -f1)" = "$revision" ||
         fail 'Push the reviewed commit first. The branch on GitHub does not match HEAD.'
-    exec ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o RemoteCommand=none waygon \
+    exec ssh -nT -o BatchMode=yes -o StrictHostKeyChecking=yes -o RemoteCommand=none waygon \
         "cd /opt/waygon-production && test -f env/.env.production && make docker-deploy BRANCH=$branch EXPECTED_REVISION=$revision REBUILD=$rebuild"
 fi
 

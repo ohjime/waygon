@@ -5,6 +5,23 @@ export DOCKER_CONTEXT := colima-evertransit
 endif
 endif
 
+# Non-interactive SSH commands can skip the developer's login profile.
+# Respect any toolchain already selected in the caller's PATH.
+ifeq ($(shell command -v go 2>/dev/null),)
+ifneq ($(wildcard $(HOME)/.local/bin/go),)
+export PATH := $(HOME)/.local/bin:$(PATH)
+endif
+endif
+ifeq ($(shell command -v node 2>/dev/null),)
+NVM_DIR ?= $(HOME)/.nvm
+ifneq ($(wildcard $(NVM_DIR)/nvm.sh),)
+DEFAULT_NODE := $(shell export NVM_DIR="$(NVM_DIR)"; . "$$NVM_DIR/nvm.sh" --no-use && nvm which default 2>/dev/null)
+ifneq ($(wildcard $(DEFAULT_NODE)),)
+export PATH := $(dir $(DEFAULT_NODE)):$(PATH)
+endif
+endif
+endif
+
 DC := sh bin/compose.sh
 .PHONY: keycloak keycloak-build keycloak-stop keycloak-logs test-keycloak
 .PHONY: driver driver-login driver-deps lint-driver test-driver bundle-driver generate check-generated server dispatch lint lint-server lint-dispatch test test-server test-dispatch check docker-build docker-up docker-down \
