@@ -16,7 +16,7 @@ The same checkout supports local development and a direct production release. Ke
 1. On the development host, use the authorized checkout, confirm the branch and pull with `git pull --ff-only`. Preserve unrelated edits. Implement and run the [local checks](../test/README.md). For a visual change use `make preview` to produce screenshots for review.
 2. Review the changes and commit only the approved files. Push the branch. For the normal workflow use `git push origin main`.
 3. Run `make docker-deploy`. The [deployment script](../bin/deploy.sh) requires a clean checkout, the expected repository, a strict SSH host key and the full pushed revision. It connects to `waygon`. The host locks the release, fetches, fast-forwards and verifies that exact commit. If the branch changed, review the new head first.
-4. The [release script](../bin/release.sh) builds the image locally on the Droplet, checks Compose and Caddy, prepares both databases, waits for the services and checks HTTPS. The versioned image tag in the private environment file records the last release that passed.
+4. The [release script](../bin/release.sh) builds the image locally on the Droplet, checks Compose and Caddy, prepares both databases, waits for the services and checks HTTPS. The versioned image tag in the private environment file records the last release that passed. Each build reuses images with identical Git inputs. Changing a Dispatch view leaves PostgreSQL and Keycloak running.
 5. Confirm the expected revision and verify the public response.
 
 ```sh
@@ -26,6 +26,8 @@ curl -fsS https://api.waygon.dev/api/health
 
 An interactive `ssh waygon` can also run `make docker-deploy` in `/opt/waygon-production`. The default branch is the checked-out branch. The gateway and both databases survive application releases. There is one Go instance, so a release may briefly interrupt requests.
 
+For intentional base-image maintenance, review the image versions and use `make docker-deploy REBUILD=1` during a maintenance window. A forced build can restart identity and database services. Ordinary releases use the cached images.
+
 ## One-time host setup
 
 The production host is named `waygon`. It needs Git, Make, curl, Python 3, OpenSSL, flock, Docker BuildKit and Compose. Set up the `waygon` SSH alias on each authorized developer machine and independently verify its host key. Keep GitHub write credentials on developer machines. Production pulls public code without credentials.
@@ -34,8 +36,9 @@ Only on a new host with an empty target directory, as the release operator, run 
 
 ```sh
 set -eu
-umask 077
+umask 022
 test ! -e /opt/waygon-production
+install -d -m 700 /opt/waygon-production
 git clone https://github.com/ohjime/waygon.git /opt/waygon-production
 cd /opt/waygon-production
 install -m 600 env/.env.production.example env/.env.production

@@ -4,6 +4,8 @@ set -eu
 cd "$(dirname "$0")/.."
 fail() { echo "$*" >&2; exit 1; }
 
+rebuild=${REBUILD:-0}
+case "$rebuild" in 0|1) ;; *) fail 'REBUILD must be 0 or 1.' ;; esac
 branch=${BRANCH:-$(git branch --show-current)}
 case "$branch" in ''|-*|*[!a-zA-Z0-9._/-]*) fail 'Invalid branch.';; esac
 git check-ref-format --branch "$branch" >/dev/null || fail 'Invalid branch.'
@@ -19,7 +21,7 @@ if [ ! -f env/.env.production ]; then
     test "$(git ls-remote --exit-code origin "refs/heads/$branch" | cut -f1)" = "$revision" ||
         fail 'Push the reviewed commit first. The branch on GitHub does not match HEAD.'
     exec ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o RemoteCommand=none waygon \
-        "cd /opt/waygon-production && test -f env/.env.production && make docker-deploy BRANCH=$branch EXPECTED_REVISION=$revision"
+        "cd /opt/waygon-production && test -f env/.env.production && make docker-deploy BRANCH=$branch EXPECTED_REVISION=$revision REBUILD=$rebuild"
 fi
 
 test "$(hostname -s)" = waygon || fail 'Expected the dedicated Waygon host.'
