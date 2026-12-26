@@ -15,10 +15,10 @@ import (
 func boundary(dir string) string {
 	top, rest, _ := strings.Cut(dir, "/")
 	switch top {
-	case "app", "core":
+	case "app", "core", "examples":
 		return top
 	case "features":
-		if name, _, _ := strings.Cut(rest, "/"); name != "" {
+		if name, _, _ := strings.Cut(rest, "/"); name != "" && name != "examples" {
 			return "features/" + name
 		}
 	}
@@ -40,7 +40,7 @@ func allowedImport(dir, target string) bool {
 func TestSourceBoundaries(t *testing.T) {
 	const module = "evertransit.local/server/"
 	src := os.DirFS("../src")
-	for _, name := range []string{"app", "core", "features", "main.go"} {
+	for _, name := range []string{"app", "core", "features", "examples", "main.go"} {
 		if info, err := fs.Stat(src, name); err != nil || info.IsDir() != (name != "main.go") {
 			t.Errorf("expected src/%s", name)
 		}
@@ -66,7 +66,7 @@ func TestSourceBoundaries(t *testing.T) {
 			return nil
 		}
 		if file != "main.go" && (dir == "." || dir == "features") {
-			t.Errorf("src/%s: place this file in app, core or its own feature folder", file)
+			t.Errorf("src/%s: place this file in app, core, examples or its own feature folder", file)
 		}
 		if !strings.HasSuffix(file, ".go") {
 			return nil
@@ -109,6 +109,8 @@ func TestImportRules(t *testing.T) {
 		{"app", "core", true}, {"app", "features/auth", true}, {"app", "features", false},
 		{"core", "core/db", true}, {"core", "features/auth", false}, {"core", "app", false},
 		{"features/auth", "core/db", true}, {"features/auth/ui", "features/auth/data", true},
+		{"app", "examples", true}, {"examples", "core", true}, {"examples", "features/auth", false},
+		{"features/auth", "examples", false}, {"core", "examples", false}, {"app", "features/examples", false},
 		{"features/home", "features/auth", false}, {"features/auth", "app", false},
 	} {
 		if allowedImport(tc.from, tc.to) != tc.want {

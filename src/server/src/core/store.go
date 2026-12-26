@@ -1,25 +1,24 @@
 package core
 
 import (
+	"context"
 	"database/sql"
+	"time"
 
-	_ "modernc.org/sqlite"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-func Open(path string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", path)
+// An empty DSN uses the standard PG* variables supplied by Compose.
+func Open(dsn string) (*sql.DB, error) {
+	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return nil, err
 	}
-	// Serialize short writes on the one local file. Never hold a cursor across network I/O.
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`
- PRAGMA journal_mode=WAL;
- PRAGMA synchronous=FULL;
- PRAGMA cache_size=-4096;
- PRAGMA busy_timeout=3000;
- `)
-	if err != nil {
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(2)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if err := db.PingContext(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}

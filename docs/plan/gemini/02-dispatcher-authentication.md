@@ -11,7 +11,7 @@ sequenceDiagram
     actor D as Dispatcher
     participant R as React
     participant G as Go API
-    participant S as SQLite
+    participant S as PostgreSQL
     R->>G: GET /api/auth/session
     G-->>R: 401 when signed out
     D->>R: Submit email and password
@@ -42,8 +42,8 @@ sequenceDiagram
 
 | Responsibility | Flutter example | This application |
 | --- | --- | --- |
-| Edit and submit the form | LoginBloc or LoginCubit | [LoginForm.tsx](../../../src/dispatcher/src/features/auth/LoginForm.tsx) and [login.ts](../../../src/dispatcher/src/features/auth/login.ts) |
-| Ask the backend about credentials and identity | AuthenticationRepository | [repository.ts](../../../src/dispatcher/src/features/auth/repository.ts) |
+| Edit and submit the form | LoginBloc or LoginCubit | [LoginForm.tsx](../../../src/dispatcher/src/features/auth/LoginForm.tsx) and [login.ts](../../../src/shared/features/auth/login.ts) |
+| Ask the backend about credentials and identity | AuthenticationRepository | [Core auth repository](../../../src/shared/core/repositories/auth.ts) |
 | Select the signed-in or signed-out screen | AuthenticationBloc or AppBloc | [App.tsx](../../../src/dispatcher/src/app/App.tsx) |
 | Verify identity and revoke access | Authentication provider | Go [login](../../../src/server/src/features/auth/login.go) and [session](../../../src/server/src/features/auth/session.go) handlers |
 
@@ -53,7 +53,7 @@ References include the [archived Flutter Login tutorial](https://github.com/fela
 
 1. **Syntax, types and dependencies.** Run `make test` for Go formatting, vet, race detection, TypeScript, [server](../../../src/server/README.md) and [dispatcher](../../../src/dispatcher/README.md) boundaries and the [form tests](../../../src/dispatcher/test/state.test.ts). Use `make lint` to check both source layouts and their imports.
 2. **Independent tests.** [Gemini](../../../src/server/test/auth_gemini_test.go) checks expiry. [Claude](../../../src/server/test/auth_claude_test.go) checks throttling. [Codex](../../../src/server/test/auth_http_test.go) checks session persistence, malformed requests, cross-site rejection, repeat provisioning and revoked-cookie replay. Review the expected behavior before accepting generated code.
-3. **Simplicity and efficiency.** Confirm there are three API calls, one form reducer and one session state. The browser handles the cookie. The [image](../../../docker/Dockerfile) runs one Go process with compiled React files. Check the 1 GB limit with `make stats`.
+3. **Simplicity and efficiency.** Confirm authentication uses three API calls, one form reducer and one session state. The browser handles the cookie. The [image](../../../docker/Dockerfile) runs one Go process with compiled React files. Check the combined 1 GB budget for the running Go and PostgreSQL services with `make stats`.
 4. **Cosound comparison.** Keep the [root Makefile convention](https://github.com/ohjime/cosound/blob/main/Makefile). Unlike [Cosound's server-rendered login](https://github.com/ohjime/cosound/blob/main/src/server/src/login/views.py), the dispatcher owns the screens in a separate application.
 5. **BLoC comparison.** Trace the three React responsibilities above. Verify that an unavailable server offers Retry and a rejected password lets the user edit the form.
 6. **Run it.** Use `make check` for the [browser and restart checks](../../../test/README.md). Reproduce any disagreement with a small failing test before changing the implementation.

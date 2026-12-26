@@ -1,6 +1,7 @@
 import { useReducer, useState, type FormEvent } from 'react'
-import { authRepository, type User } from './repository.ts'
-import { canSubmit, emptyLogin, loginReducer } from './login.ts'
+import { useRepositories } from '../../core/context.ts'
+import type { User } from '@open-wagon/shared/core/auth'
+import { canSubmit, emptyLogin, loginReducer } from '@open-wagon/shared/features/auth/login'
 
 const messages = {
   rejected: 'The email or password is incorrect. Try again.',
@@ -9,6 +10,7 @@ const messages = {
 }
 
 export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
+  const { auth } = useRepositories()
   const [form, dispatch] = useReducer(loginReducer, emptyLogin)
   const [visible, setVisible] = useState(false)
   const busy = form.status === 'submitting'
@@ -17,7 +19,7 @@ export function LoginForm({ onSuccess }: { onSuccess: (user: User) => void }) {
     event.preventDefault()
     if (!canSubmit(form)) return
     dispatch({ type: 'submitted' })
-    const result = await authRepository.login(form)
+    const result = await auth.login(form)
     if ('user' in result) onSuccess(result.user)
     else {
       setVisible(false)

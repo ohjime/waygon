@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { restoredSession, authRepository, type User } from '../src/features/auth/repository.ts'
-import { canSubmit, loginReducer, emptyLogin } from '../src/features/auth/login.ts'
+import { restoredSession, createAuthProvider, createAuthRepository, type User } from '@open-wagon/shared/core/auth'
+import { canSubmit, loginReducer, emptyLogin } from '@open-wagon/shared/features/auth/login'
+import { browserClient } from '../src/core/clients/http.ts'
 
+const authRepository = createAuthRepository(createAuthProvider(browserClient))
 const user: User = { email: 'demo@example.test', role: 'Dispatcher Admin' }
 
 test('session recovery distinguishes signed out, signed in, and unavailable', () => {
@@ -36,13 +38,25 @@ test('login sends just the two fields, preserving password whitespace', async t 
   const [path, options] = fetch.mock.calls[0].arguments
   assert.equal(path, '/api/auth/login')
   assert.equal(options?.method, 'POST')
+  assert.equal(options?.credentials, 'same-origin')
+  assert.equal(options?.cache, 'no-store')
   assert.deepEqual(JSON.parse(String(options?.body)), { email: user.email, password: ' test ' })
+})
+
+test('one provider works with an injected transport and one repository owns the dispatcher role', async () => {
+  const provider = createAuthProvider(async (path, options) => {
+    assert.equal(path, '/api/auth/session')
+    assert.equal(options.method, 'GET')
+    return Response.json({ user: { ...user, role: 'Driver' } })
+  })
+  assert.deepEqual(await provider.session(), { ...user, role: 'Driver' })
+  assert.deepEqual(await createAuthRepository(provider).session(), { error: 'rejected' })
 })
 
 test('the repository fails closed on malformed data or the wrong role', async t => {
   const responses = [Response.json({}), Response.json({ user: { ...user, role: 'Driver' } }), new Response('invalid')]
   t.mock.method(globalThis, 'fetch', async () => responses.shift())
-  for (let i = 0; i < 3; i++) assert.deepEqual(await authRepository.session(), { error: 'unavailable' })
+  for (const error of ['unavailable', 'rejected', 'unavailable']) assert.deepEqual(await authRepository.session(), { error })
 })
 
 test('repository distinguishes rejection, throttling and transport errors', async t => {

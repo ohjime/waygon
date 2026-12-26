@@ -14,15 +14,27 @@ import (
 	"github.com/alexedwards/argon2id"
 )
 
-// One local operator. Provisioning is CLI-only, never a public registration route.
+// The local demo provisions accounts from the CLI only.
 func SeedAdmin(db *sql.DB, email, password string) error {
+	return seed(db, AdminRole, email, password)
+}
+
+func SeedDriver(db *sql.DB, email, password string) error {
+	return seed(db, DriverRole, email, password)
+}
+
+func seed(db *sql.DB, role, email, password string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
-	if !strings.Contains(email, "@") || len(password) < 15 || len(password) > 512 {
+	minLength := 15
+	if email == "dispatcher@example.test" || email == "driver@example.test" {
+		minLength = 8 // Synthetic local demo, also typed on the phone.
+	}
+	if !strings.Contains(email, "@") || len(password) < minLength || len(password) > 512 {
 		return errors.New("invalid demo credentials")
 	}
 	// Recreating the container must not replace an existing account.
 	var existing, stored string
-	err := db.QueryRow("SELECT email,password_hash FROM dispatcher WHERE id=1").Scan(&existing, &stored)
+	err := db.QueryRow("SELECT email,password_hash FROM accounts WHERE role=$1", role).Scan(&existing, &stored)
 	if err == nil {
 		match, err := argon2id.ComparePasswordAndHash(password, stored)
 		if err != nil || !match || existing != email {
@@ -39,7 +51,7 @@ func SeedAdmin(db *sql.DB, email, password string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec("INSERT INTO dispatcher(id,email,password_hash) VALUES(1,?,?)", email, hash)
+	_, err = db.Exec("INSERT INTO accounts(role,email,password_hash) VALUES($1,$2,$3)", role, email, hash)
 	return err
 }
 
@@ -94,9 +106,15 @@ func (a *Service) login(w http.ResponseWriter, r *http.Request) {
 		slowDown(w)
 		return
 	}
-	// Verify the same stored hash for every submitted address.
-	var email, hash string
-	if err := a.db.QueryRowContext(r.Context(), "SELECT email,password_hash FROM dispatcher WHERE id=1").Scan(&email, &hash); err != nil {
+	// Choose which demo account to verify. Never assign a role from the request.
+	role := AdminRole
+	if r.Header.Get("X-Open-Wagon-Client") == "driver" {
+		role = DriverRole
+	}
+	var user User
+	var hash string
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	if err := a.db.QueryRowContext(r.Context(), `SELECT email, role, password_hash FROM accounts WHERE role=$1`, role).Scan(&user.Email, &user.Role, &hash); err != nil {
 		unavailable(w)
 		return
 	}
@@ -105,12 +123,12 @@ func (a *Service) login(w http.ResponseWriter, r *http.Request) {
 		unavailable(w)
 		return
 	}
-	if !match || !strings.EqualFold(strings.TrimSpace(input.Email), email) {
+	if !match || user.Email != email {
 		http.Error(w, "invalid credentials", 401)
 		return
 	}
 	token := rand.Text() + rand.Text()
-	if err := a.rotate(r, token); err != nil {
+	if err := a.rotate(r, token, user.Role); err != nil {
 		unavailable(w)
 		return
 	}
@@ -118,5 +136,5 @@ func (a *Service) login(w http.ResponseWriter, r *http.Request) {
 	delete(a.byIP, ip)
 	a.mu.Unlock()
 	setCookie(w, r, token, int(sessionLife.Seconds()))
-	identity(w, email)
+	identity(w, user)
 }

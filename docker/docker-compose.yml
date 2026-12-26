@@ -1,13 +1,56 @@
+# Like CoSound, prepare the database once before the web process starts.
+x-connection: &connection
+  PGHOST: db
+  PGDATABASE: ${POSTGRES_DB:?run make docker-env}
+  PGUSER: wagon
+  PGPASSWORD: ${POSTGRES_APP_PASSWORD:?run make docker-env}
+  PGSSLMODE: disable
+
 services:
+  db:
+    image: open-wagon-postgis:16
+    build: ./docker/db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make docker-env}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD}
+    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=20",
+              "-c", "effective_cache_size=256MB", "-c", "work_mem=4MB",
+              "-c", "maintenance_work_mem=32MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    mem_limit: 600000000
+    memswap_limit: 600000000
+
+  release:
+    image: evertransit-local:v1
+    command: ["migrate"]
+    environment: *connection
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+    mem_limit: 120000000
+    memswap_limit: 120000000
+
   server:
     image: evertransit-local:v1
     container_name: ${DEMO_NAME:-evertransit-demo}
+    environment: *connection
+    depends_on:
+      db: { condition: service_healthy }
+      release: { condition: service_completed_successfully }
     ports:
       - "127.0.0.1:${PORT:-8190}:8090"
-    volumes:
-      - data:/data
-    mem_limit: 1000000000
-    memswap_limit: 1000000000
+    restart: unless-stopped
+    mem_limit: 400000000
+    memswap_limit: 400000000
     cpus: 1
     pids_limit: 96
     read_only: true
@@ -15,6 +58,4 @@ services:
     security_opt: [no-new-privileges]
 
 volumes:
-  data:
-    external: true
-    name: ${DEMO_VOLUME:-evertransit-demo-data}
+  pgdata:

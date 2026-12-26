@@ -21,15 +21,16 @@ func sessionKey(r *http.Request) []byte {
 	return digest(c.Value)
 }
 
-func (a *Service) current(r *http.Request) (string, error) {
+func (a *Service) Current(r *http.Request) (User, error) {
 	key := sessionKey(r)
 	if key == nil {
-		return "", sql.ErrNoRows
+		return User{}, sql.ErrNoRows
 	}
-	var email string
-	err := a.db.QueryRowContext(r.Context(), `SELECT email FROM dispatcher WHERE id=1 AND EXISTS (
- SELECT 1 FROM sessions WHERE digest=? AND expires_at>?)`, key, time.Now().Unix()).Scan(&email)
-	return email, err
+	var user User
+	err := a.db.QueryRowContext(r.Context(), `SELECT a.email, a.role FROM accounts a
+ JOIN sessions s ON s.account_role = a.role
+ WHERE s.digest=$1 AND s.expires_at>$2`, key, time.Now().Unix()).Scan(&user.Email, &user.Role)
+	return user, err
 }
 
 func setCookie(w http.ResponseWriter, r *http.Request, value string, age int) {
@@ -43,7 +44,7 @@ func setCookie(w http.ResponseWriter, r *http.Request, value string, age int) {
 		HttpOnly: true, Secure: !local || r.TLS != nil, SameSite: http.SameSiteStrictMode})
 }
 
-func (a *Service) rotate(r *http.Request, token string) error {
+func (a *Service) rotate(r *http.Request, token, role string) error {
 	ctx := r.Context()
 	tx, err := a.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -51,10 +52,10 @@ func (a *Service) rotate(r *http.Request, token string) error {
 	}
 	defer tx.Rollback()
 	now := time.Now()
-	if _, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE digest=? OR expires_at<=?", sessionKey(r), now.Unix()); err != nil {
+	if _, err = tx.ExecContext(ctx, "DELETE FROM sessions WHERE digest=$1 OR expires_at<=$2", sessionKey(r), now.Unix()); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO sessions(digest,expires_at) VALUES(?,?)", digest(token), now.Add(sessionLife).Unix()); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO sessions(digest,expires_at,account_role) VALUES($1,$2,$3)", digest(token), now.Add(sessionLife).Unix(), role); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -65,10 +66,15 @@ func (a *Service) logout(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "JSON required", 415)
 		return
 	}
-	if _, err := a.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE digest=?", sessionKey(r)); err != nil {
+	if _, err := a.db.ExecContext(r.Context(), "DELETE FROM sessions WHERE digest=$1", sessionKey(r)); err != nil {
 		unavailable(w)
 		return
 	}
 	setCookie(w, r, "", -1)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *Service) Active(r *http.Request) bool {
+	_, err := a.Current(r)
+	return err == nil
 }

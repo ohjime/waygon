@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 
 	"evertransit.local/server/src/app"
@@ -14,11 +13,7 @@ import (
 )
 
 func TestGeminiSessionExpiry(t *testing.T) {
-	db, err := app.OpenDatabase(filepath.Join(t.TempDir(), "db"))
-	if err != nil {
-		t.Fatalf("openStore: %v", err)
-	}
-	defer db.Close()
+	db := testDatabase(t)
 
 	email := "sample@example.test"
 	password := rand.Text()

@@ -52,32 +52,34 @@ In the current Go source, [login.go](../features/auth/login.go) calls the sessio
 
 ## Example 2 · Who creates the Auth tables?
 
-Previously, opening SQLite required Core to import Auth. Adding a feature with its own tables would have meant editing shared database setup.
+Imagine that Core creates the session tables every time someone opens a connection. The next feature with its own table would force Core to learn about that feature too. Even a command that only verifies a password would need schema setup.
 
-Now [App](start.go) calls [Core](../core/store.go) to open SQLite, then asks [Auth](../features/auth/auth.go) to prepare its tables. Both server startup and admin setup follow this order. Only the server registers [HTTP routes](routes.go).
+Here [Compose](../../../../docker/docker-compose.yml) starts a short-lived release process. [App](start.go) gets a PostgreSQL connection from [Core](../core/store.go) and asks [Auth](../features/auth/auth.go) and [Examples](../examples/claim.go) to prepare their own tables. Core imports neither package.
 
 ```mermaid
 sequenceDiagram
-    participant Main
+    participant Compose
     participant App
     participant Core
     participant Auth
-    Main->>App: Start the server
-    App->>Core: Open and configure SQLite
-    Core-->>App: Database connection
-    App->>Auth: Prepare dispatcher and session tables
-    alt Tables ready
-        Auth-->>App: Ready
-        App->>Auth: Register HTTP handlers
-        App->>App: Start listening for requests
-    else Setup fails
-        Auth-->>App: Initialization error
-        App->>App: Close the connection
-        App-->>Main: Stop startup
+    participant Examples
+    Compose->>App: Run migrate after PostgreSQL is healthy
+    App->>Core: Open PostgreSQL
+    Core-->>App: Connection pool
+    App->>Auth: Prepare accounts and sessions
+    App->>Examples: Prepare sample claims
+    alt Setup succeeded
+        App-->>Compose: Exit successfully
+        Compose->>App: Start the Go server
+        App->>Core: Open the server pool
+        App->>App: Register routes and listen
+    else Any setup step fails
+        App-->>Compose: Exit with an error
+        Note over Compose: Keep the new server stopped
     end
 ```
 
-Auth knows which tables it needs. Core knows how to open SQLite. App knows which features must be ready before the server can accept a sign-in. **That last decision belongs in App even when the features are mature.**
+The server and account setup commands use the prepared database. [App also connects authentication to example routes](routes.go). A signed-in driver can run the two database lessons, while only a dispatcher can open the echo socket. Examples never needs to import Auth to make this work.
 
 ## When should code move?
 

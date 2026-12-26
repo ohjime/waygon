@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,11 +15,7 @@ import (
 func TestClaudeLoginThrottle(t *testing.T) {
 	email, password := "demo@example.test", rand.Text()
 
-	db, err := app.OpenDatabase(filepath.Join(t.TempDir(), "local.db"))
-	if err != nil {
-		t.Fatalf("openStore: %v", err)
-	}
-	defer db.Close()
+	db := testDatabase(t)
 	if err := auth.SeedAdmin(db, email, password); err != nil {
 		t.Fatalf("seedAdmin: %v", err)
 	}

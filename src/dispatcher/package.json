@@ -4,11 +4,14 @@
   "type": "module",
   "private": true,
   "scripts": {
+    "dev": "vite",
     "lint": "node lint.mjs",
     "build": "npm run lint && tsc --noEmit && vite build",
     "test": "npm run lint && tsc --noEmit && node --test test/*.test.ts test/*.test.mjs"
   },
   "dependencies": {
+    "@open-wagon/shared": "file:../shared",
+    "openapi-fetch": "0.17.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"
   },

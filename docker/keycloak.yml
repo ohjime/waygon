@@ -1,0 +1,51 @@
+# Optional overlay for the same Compose project and private PostgreSQL service.
+services:
+  keycloak-db:
+    profiles: [keycloak]
+    image: open-wagon-identity-db:local
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:-}
+    mem_limit: 64000000
+    restart: "no"
+
+  keycloak:
+    profiles: [keycloak]
+    image: open-wagon-keycloak:local
+    depends_on:
+      keycloak-db: { condition: service_completed_successfully }
+    command: ["start", "--optimized", "--import-realm"]
+    environment:
+      KC_DB_URL: jdbc:postgresql://db:5432/open_wagon_identity
+      KC_DB_USERNAME: wagon_identity
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:-}
+      KC_DB_POOL_INITIAL_SIZE: 1
+      KC_DB_POOL_MIN_SIZE: 1
+      KC_DB_POOL_MAX_SIZE: 5
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-local-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-}
+      KC_CACHE: local
+      # Local only. Keep the management listener off the host.
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: http://127.0.0.1:${KEYCLOAK_PORT:-8191}
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8191}:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - '{ printf "HEAD /health/ready HTTP/1.0\r\n\r\n" >&0; grep -q "HTTP/1.0 200"; } 0<>/dev/tcp/127.0.0.1/9000'
+      interval: 5s
+      timeout: 3s
+      start_period: 90s
+      retries: 10
+    mem_limit: ${KEYCLOAK_MEMORY_LIMIT:-1000000000}
+    memswap_limit: ${KEYCLOAK_MEMORY_LIMIT:-1000000000}
+    cpus: 1
+    restart: unless-stopped

@@ -1,6 +1,6 @@
 import { LoginForm } from './LoginForm.tsx'
 import { LoginArtwork } from './LoginArtwork.tsx'
-import type { Session, User } from './repository.ts'
+import type { Session, User } from '@open-wagon/shared/core/auth'
 import './sign-in.css'
 
 type Props = {

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -20,11 +19,11 @@ func TestDispatcherHTTP(t *testing.T) {
 	const email = "dispatcher@example.test"
 	const login = "/api/auth/login"
 	const session = "/api/auth/session"
-	password := rand.Text()
-	file := filepath.Join(t.TempDir(), "test.db")
+	password := "demo5678"
+	dsn := testDSN(t)
 	start := func(seed bool) (*httptest.Server, func()) {
 		t.Helper()
-		db, err := app.OpenDatabase(file)
+		db, err := app.OpenDatabase(dsn)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,19 +107,21 @@ func TestDispatcherHTTP(t *testing.T) {
 }
 
 func TestProvisioningIsRepeatable(t *testing.T) {
-	db, err := app.OpenDatabase(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testDatabase(t)
 	const email = "sample@example.test"
+	if auth.SeedAdmin(db, email, "demo5678") == nil {
+		t.Fatal("short passwords are only for synthetic accounts")
+	}
 	password := rand.Text()
 	for range 2 {
 		if err := auth.SeedAdmin(db, email, password); err != nil {
 			t.Fatal(err)
 		}
+		if err := auth.SeedDriver(db, "driver@example.test", password); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if auth.SeedAdmin(db, email, rand.Text()) == nil {
+	if auth.SeedAdmin(db, email, rand.Text()) == nil || auth.SeedDriver(db, "driver@example.test", rand.Text()) == nil {
 		t.Fatal("existing password was replaced")
 	}
 	if auth.SeedAdmin(db, "other@example.test", password) == nil {
@@ -128,12 +129,45 @@ func TestProvisioningIsRepeatable(t *testing.T) {
 	}
 }
 
-func TestCrossSiteLoginIsRejected(t *testing.T) {
-	db, err := app.OpenDatabase(":memory:")
-	if err != nil {
+func TestDriverSessionPermissions(t *testing.T) {
+	db := testDatabase(t)
+	const password = "demo5678"
+	if err := auth.SeedAdmin(db, "dispatcher@example.test", password); err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	if err := auth.SeedDriver(db, "driver@example.test", password); err != nil {
+		t.Fatal(err)
+	}
+	h := app.New(db, "")
+	req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"email":"driver@example.test","password":"demo5678"}`))
+	req.Header.Set("Content-Type", "application/json")
+	wrong := httptest.NewRecorder()
+	h.ServeHTTP(wrong, req)
+	if wrong.Code != 401 || len(wrong.Result().Cookies()) != 0 {
+		t.Fatal("driver cannot log into the web dispatcher")
+	}
+	req = httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"email":"driver@example.test","password":"demo5678"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Open-Wagon-Client", "driver")
+	login := httptest.NewRecorder()
+	h.ServeHTTP(login, req)
+	if login.Code != 200 || !strings.Contains(login.Body.String(), `"role":"Driver"`) {
+		t.Fatalf("expected driver, got %d", login.Code)
+	}
+	cookie := login.Result().Cookies()[0]
+	for path, want := range map[string]int{"nearby": 200, "greeting": 403, "socket": 403, "openapi.json": 403} {
+		req = httptest.NewRequest("GET", "/api/examples/"+path, nil)
+		req.AddCookie(cookie)
+		rr := httptest.NewRecorder()
+		h.ServeHTTP(rr, req)
+		if rr.Code != want {
+			t.Errorf("%s got %d, want %d", path, rr.Code, want)
+		}
+	}
+}
+
+func TestCrossSiteLoginIsRejected(t *testing.T) {
+	db := testDatabase(t)
 	req := httptest.NewRequest("POST", "https://dispatch.example.test/api/auth/login", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Origin", "https://other.example.test")

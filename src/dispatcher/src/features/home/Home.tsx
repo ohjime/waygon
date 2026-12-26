@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import './home.css'
 
-export function Home({ onSignOut }: { onSignOut: () => Promise<boolean> }) {
+export function Home({ onSignOut, children }: { onSignOut: () => Promise<boolean>; children?: ReactNode }) {
   const [status, setStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
 
   async function signOut() {
@@ -18,6 +18,7 @@ export function Home({ onSignOut }: { onSignOut: () => Promise<boolean> }) {
         </button>
       </header>
       {status === 'failed' && <p role="alert">Couldn’t sign out. Please try again.</p>}
+      {children}
     </main>
   )
 }

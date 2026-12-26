@@ -1,5 +1,4 @@
 FROM scratch
-COPY --chown=65532:65532 data /data
 COPY dispatch /dispatch
 COPY web /dispatcher
 ENV STATIC_DIR=/dispatcher

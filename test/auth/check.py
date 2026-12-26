@@ -1,4 +1,4 @@
-"""Exercise only authentication against a disposable container."""
+"""Exercise authentication and API examples against a disposable container."""
 import http.client
 import json
 import secrets
@@ -38,3 +38,5 @@ subprocess.run(["docker", "restart", container], check=True)
 assert session(cookie) == 200
 print("Go restored the session after restart.")
 subprocess.run(["sh", "bin/vite.sh", "browser"], input=password, text=True, check=True)
+
+subprocess.run(["node", "test/auth/mobile.mjs"], input=password, text=True, check=True)

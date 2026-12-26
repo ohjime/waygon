@@ -1,4 +1,4 @@
-import type { Credentials, Failure } from './repository.ts'
+import type { Credentials, Failure } from '../../core/models/auth.ts'
 
 export type Login = Credentials & {
   status: 'idle' | 'submitting' | 'failed'
