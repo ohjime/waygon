@@ -10,7 +10,9 @@ Open [local Dispatch](http://127.0.0.1:8190/) and sign in as **Dispatcher Admin*
 | [New Booking](Booking.tsx) | Press the green plus. Enter a guest or type at least three characters to copy an earlier contact. Choose a driver or leave the ride open. | **Book Ride** waits for the saved ID. A receipt link opens that reservation even if it falls outside the filters. Email is optional. A phone match never links an account. |
 | [Reservation](Reservation.tsx) | Open a row with a click or its keyboard-accessible button. Expand **Customer** or **Notification Logs**. | The right drawer reads that reservation. A scheduled ride can be edited, reassigned or returned to Available. **Update** uses its current version. Driver progress and receipt changes arrive while the drawer stays open. |
 
-The original dense green rows, sticky header, blue rail, two sliding drawers and fixed footers are preserved. On small screens the table scrolls horizontally and the drawer fills the screen. **Customize** changes visible columns for this view. **Drivers** opens the roster with online status and any recent shared location. **Log out** is in the top bar.
+Rows change color with the trip. Unassigned is peach, assigned is green, en route is blue, arrived is yellow, in progress is purple, completed is gray and canceled is pink. The **Status** column shows the label. **Customize** changes visible columns for this view.
+
+On small screens the sidebar starts collapsed. Use **Expand** at the bottom for labels and submenus. The table scrolls horizontally and drawers fill the screen. Select the online count for the driver roster or the signed-in dispatcher's name for **Log out**.
 
 ## Working with changes
 

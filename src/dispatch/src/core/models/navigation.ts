@@ -15,7 +15,7 @@ export const menus = [
     ],
   },
   {
-    icon: 'card',
+    icon: 'inbox',
     name: 'Billing',
     pages: [
       ['billing/unsettled', 'Unsettled'],
@@ -32,7 +32,7 @@ export const menus = [
   { icon: 'car', name: 'Vehicles', pages: [['vehicles', 'Vehicles']] },
   { icon: 'bars', name: 'Reports', pages: [['reports', 'Reports']] },
   {
-    icon: 'tag',
+    icon: 'coins',
     name: 'Pricing',
     pages: [
       ['pricing/serviceLevels', 'Service Levels'],

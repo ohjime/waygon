@@ -35,10 +35,13 @@ export const filters: Record<Filter, string> = {
   in_progress: 'On Trip',
   completed: 'Completed',
 }
-export const progressLabel = (progress: Progress) =>
+export const progressLabel = (progress: Progress | 'assigned' | 'unassigned') =>
   progress === 'in_progress' ? 'In Progress' : filters[progress]
-export const rowStatus = (row: Pick<RideRow, 'progress' | 'driverId'>) =>
-  row.progress === 'scheduled' ? (row.driverId ? 'Assigned' : 'Unassigned') : progressLabel(row.progress)
+
+type StatusRow = Pick<RideRow, 'progress' | 'driverId'>
+export const rowStatusKey = (row: StatusRow) =>
+  row.progress === 'scheduled' ? (row.driverId ? 'assigned' : 'unassigned') : row.progress
+export const rowStatus = (row: StatusRow) => progressLabel(rowStatusKey(row))
 
 // The API supplies the pickup with its fleet offset. Use the wall-clock
 // components verbatim so a phone in another zone sees the dispatch time.

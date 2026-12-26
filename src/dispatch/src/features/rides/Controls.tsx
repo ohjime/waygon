@@ -2,11 +2,14 @@ import { keepOpen } from '../../core/ui/guard.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Driver, Filter, Search } from '../../core/models/rides.ts'
 import { allRides, filters, logTime } from './format.ts'
-import { Icon } from './Icons.tsx'
+import { Icon, SidebarIcon } from './Icons.tsx'
+import logo from './royal-wagon.png'
 import { columns } from './RideTable.tsx'
 
 import { menus, navigate, ridesPages, type Page } from '../../core/models/navigation.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
+
+export const narrowScreen = '(max-width: 720px), (pointer: coarse) and (max-width: 1024px)'
 
 export function Sidebar({
   onBook,
@@ -21,14 +24,18 @@ export function Sidebar({
   const active = menus.find((group) => group.pages.some(([path]) => path === page))?.name
   const [expanded, setExpanded] = useState<string | undefined>(active)
   useEffect(() => setExpanded(active), [active])
-  const go = (target: Page) => {
+  const go = (target: Page, closeGroup = true) => {
+    if (closeGroup && !collapsed && window.matchMedia(narrowScreen).matches) onCollapse()
     const status = ridesPages[target]
     if (status) showRides({ status })
     else navigate(target)
   }
   return (
     <nav className="ow-sidebar" aria-label="Dispatch">
-      <div className="ow-brand">{collapsed ? 'W' : 'Waygon'}</div>
+      <div className="ow-brand">
+        <img src={logo} alt="Royal Wagon" />
+        {!collapsed && 'Waygon'}
+      </div>
       <button
         className="ow-new"
         type="button"
@@ -37,7 +44,7 @@ export function Sidebar({
         aria-label="New Booking"
         title="New Booking"
       >
-        <Icon name="plus" /> {!collapsed && 'New Booking'}
+        <SidebarIcon name="plus" /> {!collapsed && 'New Booking'}
       </button>
       <div className="ow-nav-list">
         {menus.map(({ name, icon, pages }) => {
@@ -49,7 +56,7 @@ export function Sidebar({
                 className={open ? 'ow-group' : ''}
                 aria-label={name}
                 title={name}
-                aria-current={!group && active === name ? 'page' : undefined}
+                aria-current={(!group || collapsed) && active === name ? 'page' : undefined}
                 aria-expanded={group ? open : undefined}
                 onClick={() => {
                   if (!group) {
@@ -58,10 +65,10 @@ export function Sidebar({
                   }
                   if (collapsed) onCollapse()
                   setExpanded(open ? undefined : name)
-                  if (!open && active !== name) go(pages[0][0])
+                  if (!open && active !== name) go(pages[0][0], false)
                 }}
               >
-                <Icon name={icon} />
+                <SidebarIcon name={icon} />
                 {!collapsed && name}
               </button>
               {open &&
@@ -79,7 +86,12 @@ export function Sidebar({
           )
         })}
       </div>
-      <button className="ow-collapse" aria-label={collapsed ? 'Expand' : 'Collapse'} onClick={onCollapse}>
+      <button
+        className="ow-collapse"
+        aria-expanded={!collapsed}
+        aria-label={collapsed ? 'Expand' : 'Collapse'}
+        onClick={onCollapse}
+      >
         {!collapsed && 'Collapse'} <Icon name="collapse" />
       </button>
     </nav>

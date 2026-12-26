@@ -1,3 +1,4 @@
+import { nameOf } from '../models/display.ts'
 import type { createOperationsProvider } from '../providers/operations.ts'
 import type { Booking, Draft, Driver, Revision } from '../models/rides.ts'
 import { RideError } from '../models/rides.ts'
@@ -79,6 +80,10 @@ export function createOperationsRepository(provider: Provider) {
         version: r.version,
         id: r.id || undefined,
       }),
+    async dispatcherName() {
+      const self = (await provider.team()).members.find((member) => member.self && member.role === 'admin')
+      return self ? nameOf(self.profile).trim() || self.username : null
+    },
     members: async () => (await provider.team()).members,
     saveMember: (requestId: string, m: Member) =>
       provider.saveMember({

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { Board, RideRow } from '../../core/models/rides.ts'
-import { rideDay, rideTime, rowStatus, timeZone } from './format.ts'
+import { rideDay, rideTime, rowStatus, rowStatusKey, timeZone } from './format.ts'
 
 export const columns = [
   ['Reservation', 120, (r: RideRow) => r.id],
@@ -84,7 +84,7 @@ export function RideTable({
             <tr
               key={row.id}
               data-selected={selected === row.id}
-              data-assigned={!!row.driverId && row.billing !== 'void'}
+              data-status={rowStatusKey(row)}
               onClick={() => onOpen(row.id)}
             >
               {visible.map(([name, , format]) => {
@@ -97,7 +97,7 @@ export function RideTable({
                 return (
                   <td key={name} title={title}>
                     {name === 'Reservation' ? (
-                      <button type="button" aria-haspopup="dialog">
+                      <button type="button" aria-haspopup="dialog" aria-description={rowStatus(row)}>
                         {value}
                       </button>
                     ) : (

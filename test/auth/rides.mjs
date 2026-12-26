@@ -12,6 +12,7 @@ const stops = [
   'Springvale Hospital, 77 Sunrise Avenue', 'Kingswood Lodge, 92 Cypress Street',
   'Lakeshore Village, 208 Crescent Lane',
 ]
+const previewStatuses = ['assigned', 'unassigned', 'en_route', 'arrived', 'in_progress', 'completed', 'canceled']
 
 function sample(i) {
   const minutes = 10 * 60 + Math.floor(i / 3) * 10
@@ -31,14 +32,21 @@ function sample(i) {
 // these synthetic responses. The disposable integration run uses real endpoints.
 export async function previewFixtures(context) {
   const drivers = Array.from({ length: 11 }, (_, i) => ({ name: 'Driver D' + (i + 1), id: 'D' + (i + 1), online: i < 3 }))
+  const members = [
+    { id: 'A1', role: 'admin', self: false, username: 'sample', profile: { name: 'Other Admin' } },
+    { id: 'A2', role: 'admin', self: true, username: 'dispatch', profile: { name: 'Casey', lastName: 'Morgan' } },
+  ]
   const rates={mode:'custom',base:1000,minimum:1500,distance:200,duration:50,waiting:50,grace:5,extraPassenger:0,tax:500,tip:0}
   const service={id:'van',kind:'service',archived:false,version:1,data:{name:'Accessible Van',capacity:8,rates,roundTrip:true,defaultPayment:'External'}}
   const records = Array.from({ length: 45 }, (_, i) => {
     const booking = {...sample(i),serviceId:'van', pickupPoint:{latitude:53.546,longitude:-113.496},destinationPoint:{latitude:53.537,longitude:-113.487}}
-    const driver = drivers[i * 5 % drivers.length]
+    const status = previewStatuses[i] ?? 'assigned'
+    const driver = status === 'unassigned' ? undefined : drivers[i * 5 % drivers.length]
     return {
-      id: 'RES-OW' + (1001 + i), version: 1, booking, driverId: driver.id, driverName: driver.name,
-      pickupAt: booking.pickupLocal + ':00-06:00', progress: 'scheduled', billing: 'open',
+      id: 'RES-OW' + (1001 + i), version: 1, booking, driverId: driver?.id, driverName: driver?.name,
+      pickupAt: booking.pickupLocal + ':00-06:00',
+      progress: status === 'assigned' || status === 'unassigned' ? 'scheduled' : status,
+      billing: status === 'canceled' ? 'void' : status === 'completed' ? 'closed' : 'open',
       bookedBy: 'Dispatcher', events: [], deliveries: [],
     }
   })
@@ -51,6 +59,7 @@ export async function previewFixtures(context) {
     if (['events','streets','route'].some(p=>path==='/api/dispatch/'+p))return route.continue()
     if(path==='/api/dispatch/activity')return route.fulfill({json:{unconfirmed:0,unassigned:0,incoming:0,needsReply:0,latestMessage:0,threads:[]}})
     if(path==='/api/dispatch/maps')return route.fulfill({json:{browserKey:''}})
+    if(path==='/api/dispatch/members')return route.fulfill({json:{members}})
     if(path==='/api/dispatch/settings')return route.fulfill({json:{version:1,company:'Waygon',permissions:{},alerts:{},billing:{}}})
     if(path==='/api/dispatch/directory')return route.fulfill({json:{records:[]}})
     if(path==='/api/dispatch/pricing')return route.fulfill({json:{rules:[service]}})
@@ -66,13 +75,42 @@ export async function previewFixtures(context) {
 }
 
 const button = (target, name) => target.getByRole('button', { name, exact: true })
+export const accountMenu = page => page.getByRole('button', { name: /^Account menu for / })
 const table = page => page.getByRole('table', { name: 'Rides' })
 const dialog = page => page.getByRole('dialog', { name: 'Reservation', exact: true })
 
 export async function captureRides(page, capture) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await button(page, 'RES-OW1001').waitFor()
+  await button(page, 'Account menu for Casey Morgan').waitFor()
+  const colors = await table(page).locator('tbody tr').evaluateAll(rows =>
+    Object.fromEntries(rows.map(row => [row.dataset.status, getComputedStyle(row).backgroundColor])),
+  )
+  assert.deepEqual(Object.keys(colors).sort(), [...previewStatuses].sort())
+  assert.equal(new Set(Object.values(colors)).size, previewStatuses.length)
   await capture(page, 'dispatch', 1440, 960)
+  await page.setViewportSize({ width: 574, height: 518 })
+  await page.reload()
+  await button(page, 'Expand').waitFor()
+  await button(page, 'Account menu for Casey Morgan').waitFor()
+  await button(page, 'RES-OW1001').waitFor()
+  const sidebar = page.getByRole('navigation', { name: 'Dispatch', exact: true })
+  await sidebar.locator('.ow-brand img').evaluate(img => img.decode())
+  await page.waitForFunction(() => {
+    const icons = [...document.querySelectorAll('.ow-sidebar use')]
+    return icons.length > 1 && icons.every(icon => icon.getBBox().width > 0)
+  })
+  assert.ok(await sidebar.locator('.ow-nav-list').evaluate(el => el.scrollHeight <= el.clientHeight))
+  await capture(page, 'compact', 574, 518)
+  await capture(page, 'phone', 390, 844)
+  await accountMenu(page).tap()
+  await button(page, 'Log out').waitFor()
+  await capture(page, 'account-phone', 390, 844)
+  await page.getByRole('heading', { name: /Waygon/ }).tap()
+  await button(page, 'Log out').waitFor({ state: 'hidden' })
+  await button(sidebar, 'Rides').tap()
+  await button(sidebar, 'All').tap()
+  await button(sidebar, 'Expand').waitFor()
   for (const [width, height, suffix] of [[1316, 915, ''], [390, 844, '-phone']]) {
     await page.setViewportSize({ width, height })
     await button(page, 'New Booking').click()
@@ -86,7 +124,6 @@ export async function captureRides(page, capture) {
     await capture(page, 'reservation' + suffix, width, height)
     await page.keyboard.press('Escape')
   }
-  await capture(page, 'phone', 390, 844)
   const places = await page.context().newPage()
   await places.addInitScript(fakeMaps)
   await places.route('**/api/dispatch/maps', (route) =>
@@ -121,6 +158,49 @@ export async function seedRides(context, base) {
     })
     assert.equal(result.status(), 200)
   }
+}
+
+async function checkMobileNavigation(page) {
+  const sidebar = page.getByRole('navigation', { name: 'Dispatch', exact: true })
+  const expand = button(sidebar, 'Expand')
+  const collapse = button(sidebar, 'Collapse')
+  await collapse.waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expand.waitFor()
+  const rail = await sidebar.boundingBox()
+  const booking = button(sidebar, 'New Booking')
+  assert.ok(Math.abs((await booking.boundingBox()).width - rail.width) <= 1)
+  const icons = await sidebar.locator('.ow-nav-list svg, .ow-new svg').evaluateAll(nodes =>
+    nodes.map(svg => Math.min(svg.getBoundingClientRect().width, svg.getBoundingClientRect().height)),
+  )
+  assert.ok(icons.length > 1 && icons.every(size => size >= 20))
+  await expand.click()
+  await collapse.waitFor()
+  assert.ok((await sidebar.boundingBox()).width > rail.width)
+  await collapse.click()
+  await expand.waitFor()
+  assert.equal((await sidebar.boundingBox()).width, rail.width)
+
+  const account = accountMenu(page)
+  const logout = button(page, 'Log out')
+  assert.equal(await account.getAttribute('aria-expanded'), 'false')
+  assert.equal(await logout.isVisible(), false)
+  await account.click()
+  await logout.waitFor()
+  assert.equal(await account.getAttribute('aria-expanded'), 'true')
+  const role = page.getByText('Dispatcher Admin', { exact: true })
+  for (const control of [account, role, logout]) {
+    assert.ok(await control.evaluate(el => {
+      const rect = el.getBoundingClientRect()
+      return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth &&
+        rect.top >= 0 && rect.bottom <= innerHeight
+    }))
+  }
+  await logout.focus()
+  await page.keyboard.press('Escape')
+  await logout.waitFor({ state: 'hidden' })
+  assert.equal(await account.getAttribute('aria-expanded'), 'false')
+  assert.ok(await account.evaluate(el => document.activeElement === el))
 }
 
 export async function checkRides(context, base) {
@@ -311,7 +391,7 @@ export async function checkRides(context, base) {
   await table(page).getByText('RES-OW1001').waitFor()
   await page.reload()
   await table(page).getByText('RES-OW1001').waitFor()
-  await page.setViewportSize({ width: 390, height: 844 })
+  await checkMobileNavigation(page)
   for (const control of [page.getByLabel('Status', { exact: true }), table(page).getByRole('columnheader', { name: 'Date', exact: true })]) {
     assert.ok(await control.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
   }
@@ -322,7 +402,8 @@ export async function checkRides(context, base) {
   await details.getByLabel('Passenger Name').waitFor()
   assert.equal((await details.boundingBox()).width, 390)
   await button(details, 'Close').click()
-  assert.ok(await button(page, 'Log out').evaluate(el => el.getBoundingClientRect().right <= innerWidth))
+  await page.setViewportSize({ width: 1316, height: 915 })
+  await button(page, 'Collapse').waitFor()
   await page.close()
   console.log('Rides passed paging, filtering, both drawers, guest booking, lost reply, live conflicts, cancellation and narrow layout.')
 }

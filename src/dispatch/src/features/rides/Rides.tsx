@@ -9,7 +9,8 @@ import type { Draft, Revision, Search } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 import { useActivitySound, ActivityLinks, Threads } from './Activity.tsx'
 import { Booking } from './Booking.tsx'
-import { Controls, Roster, Sidebar, Popup } from './Controls.tsx'
+import { AccountMenu } from './AccountMenu.tsx'
+import { Controls, Roster, Sidebar, Popup, narrowScreen } from './Controls.tsx'
 import { allRides, mergeSearch, newDraft, repeatBooking } from './format.ts'
 import { RideTable } from './RideTable.tsx'
 import { Reservation } from './Reservation.tsx'
@@ -162,10 +163,17 @@ export function Rides({
   useDraftGuard(!!guard, saving, guard === 'uncertain')
   const [recheck, mark] = useState(interrupted)
   const [discard, setDiscard] = useState(false)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => window.matchMedia(narrowScreen).matches)
+  useEffect(() => {
+    const screen = window.matchMedia(narrowScreen)
+    const sync = () => setCollapsed(screen.matches)
+    screen.addEventListener('change', sync)
+    return () => screen.removeEventListener('change', sync)
+  }, [])
   const [hidden, setHidden] = useState(['Timezone', 'Farm Status'])
   const drivers = board?.drivers ?? []
   const online = drivers.filter((driver) => driver.online).length
+  const driverLabel = online === 1 ? 'driver' : 'drivers'
   const filtered = Object.keys(allRides).some(
     (k) => filters[k as keyof typeof filters] !== allRides[k as keyof typeof filters],
   )
@@ -326,26 +334,14 @@ export function Rides({
                   {board.unconfirmed} awaiting driver receipt
                 </button>
               )}
-              <button onClick={() => setRoster(true)}>
-                {online} {online === 1 ? 'driver' : 'drivers'} online
+              <button onClick={() => setRoster(true)} aria-label={online + ' ' + driverLabel + ' online'}>
+                <span>
+                  {online} <span className="ow-drivers">{driverLabel} </span>online
+                </span>
               </button>
             </nav>
           )}
-          <span className="ow-role">Dispatcher Admin</span>
-          <button className="ow-logout" type="button" onClick={signOut} disabled={logout === 'busy'}>
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 20 20"
-              aria-hidden="true"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <path d="M8 3H3v14h5M7 10h11m-4-4 4 4-4 4" />
-            </svg>
-            {logout === 'busy' ? 'Logging out…' : 'Log out'}
-          </button>
+          <AccountMenu signOut={signOut} busy={logout === 'busy'} />
         </header>
         {boardPage ? (
           <>

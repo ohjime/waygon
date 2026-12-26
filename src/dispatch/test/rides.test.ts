@@ -13,6 +13,7 @@ import {
   rideDay,
   rideTime,
   rowStatus,
+  rowStatusKey,
   timeZone,
 } from '../src/features/rides/format.ts'
 
@@ -25,9 +26,22 @@ test('pickup times use the supplied fleet offset, including midnight, noon and a
   assert.equal(rideTime('2026-12-31T00:03:00-06:00'), '12:03 AM')
   assert.equal(rideTime('2026-12-31T12:03:00-06:00'), '12:03 PM')
   assert.equal(newDraft(now).booking.pickupLocal, '2027-01-01T00:05')
-  assert.equal(rowStatus({ progress: 'scheduled', driverId: '' }), 'Unassigned')
-  assert.equal(rowStatus({ progress: 'scheduled', driverId: 'd' }), 'Assigned')
-  assert.equal(rowStatus({ progress: 'arrived', driverId: 'd' }), 'Arrived')
+})
+
+test('row colors and labels reflect assignment until the ride leaves the scheduled state', () => {
+  for (const [progress, driverId, status, label] of [
+    ['scheduled', '', 'unassigned', 'Unassigned'],
+    ['scheduled', 'd', 'assigned', 'Assigned'],
+    ['en_route', 'd', 'en_route', 'En Route'],
+    ['arrived', 'd', 'arrived', 'Arrived'],
+    ['in_progress', 'd', 'in_progress', 'In Progress'],
+    ['completed', 'd', 'completed', 'Completed'],
+    ['canceled', 'd', 'canceled', 'Canceled'],
+    ['canceled', '', 'canceled', 'Canceled'],
+  ] as const) {
+    assert.equal(rowStatusKey({ progress, driverId }), status)
+    assert.equal(rowStatus({ progress, driverId }), label)
+  }
 })
 
 test('the last status, driver or billing choice clears only incompatible filters', () => {

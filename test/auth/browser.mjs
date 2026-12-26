@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { checkRides, previewFixtures, captureRides, seedRides, mobileRides } from './rides.mjs'
+import { accountMenu, checkRides, previewFixtures, captureRides, seedRides, mobileRides } from './rides.mjs'
 import {checkPlatform} from './platform.mjs'
 import { checkDriver } from './mobile.mjs'
 
@@ -12,8 +12,13 @@ const base = 'http://127.0.0.1:' + port
 const issuer = 'http://127.0.0.1:' + Number(process.env.KEYCLOAK_PORT)
 const preview = process.env.PREVIEW_DIR
 const home = tab => tab.getByRole('table', { name: 'Rides' }).waitFor()
-const logout = tab => tab.getByRole('button', { name: 'Log out', exact: true })
 const login = tab => tab.getByRole('link', { name: 'Sign in', exact: true })
+
+async function logout(page) {
+  const account = accountMenu(page)
+  if (await account.getAttribute('aria-expanded') !== 'true') await account.click()
+  await page.getByRole('button', { name: 'Log out', exact: true }).click()
+}
 
 async function signIn(page, account) {
   await page.locator('#username').waitFor()
@@ -34,7 +39,7 @@ async function capture(page, name, width, height) {
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
-  const context = await browser.newContext()
+  const context = await browser.newContext({ hasTouch: !!preview })
   context.setDefaultTimeout(12000)
   if (preview) await previewFixtures(context)
   const page = await context.newPage()
@@ -61,9 +66,9 @@ try {
   await home(page)
   if (preview) {
     await captureRides(page, capture)
-    await logout(page).click()
+    await logout(page)
     await login(page).waitFor()
-    console.log('Saved Waygon login, desktop, booking, reservation and narrow screenshots in ' + preview)
+    console.log('Saved Waygon login, desktop, booking, reservation, typeahead and mobile account screenshots in ' + preview)
   } else {
     await seedRides(context, base)
     // Keep the SSO provider cookie. Re-enter Dispatch without typing a second password.
@@ -81,11 +86,11 @@ try {
     await page.getByRole('link', { name: 'Back to rides' }).click()
     await home(page)
     await page.route('**/api/auth/logout', route => route.fulfill({ status: 503 }), { times: 1 })
-    await logout(page).click()
+    await logout(page)
     await page.getByRole('alert').waitFor()
     await home(second)
     const result = page.waitForResponse(base + '/api/auth/logout')
-    await logout(page).click()
+    await logout(page)
     assert.equal((await result).status(), 204)
     for (const tab of [page, second]) {
       await login(tab).waitFor()

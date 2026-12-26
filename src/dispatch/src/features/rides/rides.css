@@ -1,6 +1,7 @@
 /* The same compact board, fields and table tones carry into both drawers. */
 .ow-rides {
   --rail: 159px;
+  --bar: 40px;
   --ink: #28333d;
   --quiet: #52616f;
   --edge: #ccd4da;
@@ -17,7 +18,7 @@
   --mint: #2891d0;
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
-  grid-template-rows: 35px 47px minmax(0, 1fr);
+  grid-template-rows: var(--bar) 47px minmax(0, 1fr);
   height: 100dvh;
   overflow: hidden;
   font:
@@ -97,6 +98,9 @@
   background: #fff4db;
 }
 .ow-sidebar {
+  --blue: #0173af;
+  --deep: #006399;
+  --active: #005282;
   grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
@@ -107,11 +111,18 @@
   z-index: 1;
 }
 .ow-brand {
-  font:
-    700 20px/35px Arial,
-    sans-serif;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 var(--bar);
+  gap: 9px;
+  font-size: 18px;
+  font-weight: 700;
   letter-spacing: -0.6px;
+}
+.ow-brand img {
+  width: 42px;
+  filter: brightness(0) invert(1);
 }
 .ow-sidebar button {
   text-transform: uppercase;
@@ -119,8 +130,8 @@
   font-size: 11px;
   padding: 0 8px 0 14px;
   width: 100%;
-  height: 27px;
-  gap: 11px;
+  height: 31px;
+  gap: 9px;
   background: transparent;
 }
 .ow-sidebar .ow-new {
@@ -155,7 +166,7 @@
 }
 .ow-sidebar .ow-collapse {
   justify-content: flex-end;
-  background: #4688bf;
+  background: #1483bd;
   font-size: 10px;
   gap: 9px;
   flex: none;
@@ -176,29 +187,68 @@
   text-overflow: ellipsis;
   letter-spacing: 0;
 }
-.ow-bar .ow-logout,
-.ow-bar .ow-role {
-  color: var(--link);
-  border-left: 1px solid var(--rule);
+.ow-account {
+  position: relative;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 12px;
-  gap: 6px;
-  font-weight: 600;
-  font-size: 11px;
-  background: transparent;
+  min-width: 0;
+  max-width: min(35%, 280px);
+  border-left: 1px solid var(--rule);
 }
-.ow-bar .ow-logout {
-  flex: none;
+.ow-account button {
+  width: 100%;
+  height: 100%;
   color: var(--link);
+  background: transparent;
+  padding: 0 14px;
+  gap: 8px;
+  font-size: 14px;
 }
-.ow-bar .ow-logout:hover {
+.ow-account button span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ow-account button:hover,
+.ow-account button[aria-expanded='true'] {
   background: var(--tint);
 }
-.ow-bar .ow-logout:focus-visible {
+.ow-account button:focus-visible {
   outline-offset: -3px;
+}
+.ow-account-panel {
+  position: absolute;
+  z-index: 3;
+  right: 5px;
+  top: 100%;
+  width: min(245px, 100vw - 62px);
+  max-height: calc(100dvh - var(--bar) - 6px);
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 3px;
+  box-shadow: 0 4px 12px #172d4226;
+}
+.ow-account-panel > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  color: var(--quiet);
+  overflow-wrap: anywhere;
+}
+.ow-account-panel img {
+  width: 64px;
+}
+.ow-account-panel strong {
+  display: block;
+  color: var(--ink);
+  font-size: 14px;
+}
+.ow-account-panel button {
+  justify-content: flex-start;
+  height: 42px;
+  font-size: 13px;
+  border-top: 1px solid var(--rule);
 }
 .ow-controls {
   padding: 0 13px 0 8px;
@@ -286,8 +336,26 @@
   background: var(--paper);
   color: var(--ink);
 }
-.ow-table-window tbody tr[data-assigned='true'] {
+.ow-table-window tr[data-status='assigned'] {
   background: #e9f8e7;
+}
+.ow-table-window tr[data-status='unassigned'] {
+  background: #ffe6df;
+}
+.ow-table-window tr[data-status='en_route'] {
+  background: #d7ecff;
+}
+.ow-table-window tr[data-status='arrived'] {
+  background: #ffefbd;
+}
+.ow-table-window tr[data-status='in_progress'] {
+  background: #ede1fc;
+}
+.ow-table-window tr[data-status='completed'] {
+  background: #eef0f2;
+}
+.ow-table-window tr[data-status='canceled'] {
+  background: #facfd9;
 }
 .ow-table-window td {
   border-bottom: 1px solid var(--rule);
@@ -355,50 +423,87 @@
     animation: none;
   }
 }
-@media (max-width: 720px) {
+@media (max-width: 720px), (pointer: coarse) and (max-width: 1024px) {
   .ow-rides {
-    --rail: 135px;
+    --rail: 50px;
+    grid-template-rows: var(--bar) auto minmax(0, 1fr);
   }
-  .ow-sidebar .ow-new {
-    padding: 0 6px;
-    gap: 6px;
+  .ow-rides[data-collapsed='false'] .ow-sidebar {
+    width: 159px;
+    z-index: 3;
+    box-shadow: 3px 0 12px #172d4233;
   }
-  .ow-brand {
-    font-size: 17px;
+  .ow-sidebar button {
+    min-height: 35px;
   }
   .ow-notice {
     gap: 4px;
     font-size: 10px;
   }
-  .ow-bar .ow-role {
-    display: none;
-  }
   .ow-presence {
-    max-width: min(48%, 120px);
+    max-width: min(33%, 120px);
   }
   .ow-presence button {
     padding: 0 6px;
   }
   .ow-bar h1 {
     min-width: 0;
-    padding: 0;
+    padding-inline: 8px 0;
+    font-size: 13px;
   }
-  .ow-bar .ow-logout {
-    white-space: nowrap;
+  .ow-account {
+    max-width: 40%;
   }
-
-  .ow-bar .ow-logout {
-    padding-inline: 8px;
-    font-size: 12px;
+  .ow-account > button {
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 13px;
   }
-  .ow-bar h1 {
-    padding-inline: 6px;
-    font-size: 12px;
+  .ow-controls {
+    padding: 7px;
   }
   .ow-search {
-    width: 172px;
+    width: auto;
+    flex: 1;
+    min-width: 0;
   }
   .ow-search input {
-    width: 138px;
+    flex: 1;
+    min-width: 0;
+    padding: 0 6px;
+  }
+  .ow-controls > button {
+    padding-inline: 6px;
+  }
+  .ow-controls .ow-status {
+    margin: 0 6px;
+  }
+}
+@media (max-width: 570px) {
+  .ow-controls {
+    flex-wrap: wrap;
+    padding-bottom: 1px;
+    row-gap: 3px;
+  }
+  .ow-controls .ow-search {
+    flex: 1 0 calc(100% - 120px);
+  }
+  .ow-controls .ow-status {
+    margin-inline: 8px 0;
+    width: 112px;
+  }
+  .ow-controls > button {
+    flex: 1;
+    height: 35px;
+    padding-inline: 2px;
+    font-size: 12px;
+  }
+}
+@media (max-width: 450px) {
+  .ow-drivers {
+    display: none;
+  }
+  .ow-bar h1 {
+    font-size: 12px;
   }
 }
