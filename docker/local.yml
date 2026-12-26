@@ -1,0 +1,10 @@
+services:
+  server:
+    container_name: ${DEMO_NAME:-evertransit-demo}
+    ports:
+      - "127.0.0.1:${PORT}:8090"
+    environment:
+      ENABLE_EXAMPLES: "true"
+  release:
+    environment:
+      ENABLE_EXAMPLES: "true"

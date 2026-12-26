@@ -1,50 +1,58 @@
-# Running Go and PostgreSQL together
+# Waygon operations
 
-Start with `make server` at the [repo root](../README.md). Try a lesson on [port 8190](http://127.0.0.1:8190/). Use `make docker-ps` to check the two long-running services. `make stats` reports the current container memory use and both limits.
+The same checkout supports local development and a direct production release. Keep them in separate directories. The production overlay is selected by the private `env/.env.production` marker on the dedicated host. Leave that marker out of development checkouts.
 
-## What happens at startup?
+| Public address | What the gateway serves |
+| --- | --- |
+| [waygon.dev](https://waygon.dev/) | Redirect to Dispatch |
+| [dispatch.waygon.dev](https://dispatch.waygon.dev/) | Web app, browser login callback and same-origin API |
+| [api.waygon.dev](https://api.waygon.dev/) | JSON health at the root and the API below `/api/` |
+| [auth.waygon.dev](https://auth.waygon.dev/realms/waygon/.well-known/openid-configuration) | Waygon realm and login assets. Admin, master realm and management routes stay private |
 
-| Stage | What runs | What to check |
-| --- | --- | --- |
-| Configuration | [make docker-env](../bin/setup_env.py) creates `env/.env` from [env/.env.dev.example](../env/.env.dev.example) on first run | The local file is ignored by Git. Do not overwrite it when reusing a populated volume. |
-| Build | [Vite](../bin/vite.sh) compiles the dispatcher. [Go](../bin/build.sh) builds the Linux executable. [Docker](Dockerfile) packages both in the server image. | The final image runs only Go. Node remains a development and build dependency. |
-| Database | [db](docker-compose.yml) boots PostgreSQL 16 with a named volume. [First initialization](db/init.sh) enables PostGIS and creates the restricted app login. | The server waits for PostgreSQL's TCP health check. There is no published database port. |
-| Schema | The one-off release container runs `/dispatch migrate`. [App](../src/server/src/app/start.go) asks Auth and Examples to prepare their tables. | Exit code 0 is success. A failure prevents the new server from starting. |
-| Application | Go connects to `db:5432` through the Compose network and serves port 8090 inside Docker. | The Mac exposes only `127.0.0.1:8190`. |
-| Demo identities | [Provisioning](../bin/provision.py) passes the local password to two CLI commands via standard input. | Return visits verify the existing hashes. They never silently replace accounts. |
+[Caddy](caddy/Caddyfile) handles HTTPS, certificate renewal and HTTP redirects. Keep the four DNS records pointed at the same Droplet. Expose TCP 80 and 443. Restrict SSH to trusted sources. Go and PostgreSQL stay on the Compose network. Keycloak has a host-loopback port for provisioning. Never expose Docker, PostgreSQL or identity administration through the public firewall.
 
-The local database follows CoSound's Compose pattern. It uses the same PostgreSQL major version, 96 MB shared buffers, at most 20 connections, 4 MB work memory, 32 MB maintenance memory and a 256 MB effective cache estimate. Go caps its own pool at eight connections. [The database image](db/Dockerfile) installs PostGIS on the official PostgreSQL image so the local ARM Mac and a future amd64 host can each build natively. The CoSound vector extension and Django background services have no role in these lessons.
+## Ship a change
 
-The two standing limits are 600,000,000 bytes for PostgreSQL and 400,000,000 for Go. The release command runs before Go on startup. These limits exclude the Mac, Docker VM, builds, development tools and isolated tests. They do not establish production capacity.
+1. On the development host, use the authorized checkout, confirm the branch and pull with `git pull --ff-only`. Preserve unrelated edits. Implement and run the [local checks](../test/README.md). For a visual change use `make preview` to produce screenshots for review.
+2. Review the changes and commit only the approved files. Push the branch. For the normal workflow use `git push origin main`.
+3. Run `make docker-deploy`. The [deployment script](../bin/deploy.sh) requires a clean checkout, the expected repository, a strict SSH host key and the full pushed revision. It connects to `waygon`. The host locks the release, fetches, fast-forwards and verifies that exact commit. If the branch changed, review the new head first.
+4. The [release script](../bin/release.sh) builds the image locally on the Droplet, checks Compose and Caddy, prepares both databases, waits for the services and checks HTTPS. The versioned image tag in the private environment file records the last release that passed.
+5. Confirm the expected revision and verify the public response.
 
-## Optional identity service
-
-`make keycloak` activates the [Keycloak profile](keycloak.yml) in this Compose project. It starts PostgreSQL if needed, runs the database setup and waits for identity readiness. The [service guide](../src/keycloak/README.md) covers credentials, isolation and upgrades. Keycloak adds a 1 GB local limit. Use `make keycloak-stop` to release that memory independently. `make stop` and `make docker-down` include Keycloak. To bring both applications and identity back, run `make server` and `make keycloak`.
-
-## Inspect it with psql
-
-Run `make docker-shell`. This opens a shell as the app role `wagon` **inside** the local database. The following checks are read-only.
-
-```sql
-SELECT current_database(), postgis_lib_version();
-SELECT role FROM accounts ORDER BY role;
-SELECT count(*) AS pending_examples FROM example_claims;
+```sh
+ssh -T -o RemoteCommand=none waygon 'cd /opt/waygon-production && git rev-parse HEAD && make docker-ps'
+curl -fsS https://api.waygon.dev/api/health
 ```
 
-Expect Open Wagon's database, PostGIS, two roles and zero scratch rows between runs. [Walk through the queries](../src/server/src/examples/README.md). Type `\q` to leave psql.
+An interactive `ssh waygon` can also run `make docker-deploy` in `/opt/waygon-production`. The default branch is the checked-out branch. The gateway and both databases survive application releases. There is one Go instance, so a release may briefly interrupt requests.
 
-Go connects as the separate `wagon` role. It owns the app tables. The PostgreSQL administrator password stays out of Go. The entrypoint only runs its initialization script on a fresh data directory. Changing the password in the environment alone will not change an existing database role.
+## One-time host setup
 
-## Live editing and deployment
+The production host is named `waygon`. It needs Git, Make, curl, Python 3, OpenSSL, flock, Docker BuildKit and Compose. Set up the `waygon` SSH alias on each authorized developer machine and independently verify its host key. Keep GitHub write credentials on developer machines. Production pulls public code without credentials.
 
-During web development, `make dispatcher run=dev` serves Vite at [port 5173](http://127.0.0.1:5173/). The [proxy](../src/dispatcher/vite.config.ts) forwards both HTTP and WebSocket requests to the same Go service. Vite reads changes directly from the source directories. There is no need to rebuild Docker between UI edits.
+Only on a new host with an empty target directory, as the release operator, run the following.
 
-Run `make server` to rebuild the dispatcher and Go together. The [server routes](../src/server/src/app/routes.go) serve the compiled static files from the image. Core is linked or bundled into its parent app. Expo Go loads the Driver bundle independently through Metro. These commands deploy **locally**. A remote release still needs a destination, TLS, credentials, backups and a decision about exposing the teaching endpoints. Keep the demo accounts and the development bridge on a trusted network.
+```sh
+set -eu
+umask 077
+test ! -e /opt/waygon-production
+git clone https://github.com/ohjime/waygon.git /opt/waygon-production
+cd /opt/waygon-production
+install -m 600 env/.env.production.example env/.env.production
+make docker-deploy
+```
 
-## First switch from SQLite
+[Setup](../bin/setup_env.py) generates fresh database, Keycloak admin and session secrets in private environment files. First boot creates two restricted [initial accounts](keycloak/README.md). Store passwords in a password manager. Application updates preserve these accounts. Keep all credentials, the deploy lock, the account marker and backups outside Git.
 
-The new PostgreSQL volume is scoped to this Compose project. The previous external volume `evertransit-demo-data` remains separate. This prototype starts with fresh demo accounts from the existing password file. Old sessions do not transfer. Sign in again on each device. No live rides or customer data were imported.
+The 4 GB host caps PostgreSQL at 600 MB, Go at 400 MB, Keycloak at 2 GB and Caddy at 128 MB. The build limits Go and Node concurrency or memory. Check `df -h /`, `docker system df` and `docker stats --no-stream` before large builds. The host does not need a compiler or npm installation.
 
-Use `make docker-down` to stop the local stack while keeping PostgreSQL data. Reopen it with `make server`. Keep the old volume until you decide to retire it. To roll back, run the earlier SQLite build and its matching Compose configuration against that original volume. PostgreSQL changes do not flow back to SQLite.
+## Recovery and a later clean launch
 
-Schema setup currently creates missing tables. Changing existing columns later will need versioned migrations. The two lessons use direct SQL through pgx so you can see exactly what PostgreSQL executes.
+- If the pull or build fails, leave the running services intact. Inspect `make docker-ps` and service logs privately. Fix the cause and retry the same command. A rejected health check requires investigation, since containers may already have changed.
+- For an application regression, revert the bad change on the developer machine, review and push the revert, then run `make docker-deploy`. Verify schema compatibility before reverting any database changes. Git cannot undo stored data.
+- Before storing real operational records, arrange encrypted off-host backups of both PostgreSQL databases, roles and the matching private configuration. Verify a restore in isolation. Avoid destructive volume cleanup.
+- For a future empty launch, get explicit approval for the cutover, record the deployed revision, preserve a restorable backup and start with a new private environment and empty database volume. Verify both roles and logout before accepting real work. Keep the old volume disconnected until retention is decided. Routine deployment never does a reset.
+
+## Local operations
+
+`make server` generates private credentials and runs [local Compose](local.yml) with examples enabled. `make keycloak` starts just the database and identity dependencies. `make stop` and `make docker-down` retain volumes. `make docker-shell` opens the application database as the restricted application role. Use `make stats` for the running app, identity and database containers. See [the project README](../README.md) for local URLs.

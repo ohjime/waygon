@@ -1,80 +1,74 @@
 import { StatusBar } from 'expo-status-bar'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
-import {
-  SafeAreaProvider,
-  initialWindowMetrics,
-} from 'react-native-safe-area-context'
-import { restoredSession, type Session } from '@open-wagon/shared/core/auth'
-import { RepositoryContext, useRepositories } from '../core/context'
+import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context'
+import type { Mode, Session } from '../core/models/connection'
 import { Examples } from '../examples/Examples'
-import type { ExamplesRepository } from '../core/repositories/examples'
 import { SignIn } from '../features/auth/SignIn'
 import { Home } from '../features/home/Home'
-import type { createRepositories } from './bootstrap'
+import { createRepositories, initialMode } from './bootstrap'
 
-export function App({ repositories }: { repositories: ReturnType<typeof createRepositories> }) {
+type Props = { startMode?: Mode; connect?: typeof createRepositories }
+
+export function App({ startMode = initialMode(), connect = createRepositories }: Props) {
+  const [mode, setMode] = useState(startMode)
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <RepositoryContext.Provider value={{ auth: repositories.auth }}>
-        <SessionGate examples={repositories.examples} />
-      </RepositoryContext.Provider>
+      <SessionGate key={mode} mode={mode} onMode={setMode} connect={connect} />
     </SafeAreaProvider>
   )
 }
 
-function SessionGate({ examples }: { examples: ExamplesRepository }) {
-  const { auth } = useRepositories()
-  const [session, setSession] = useState<Session>({ status: 'checking' })
+// Remount on a mode change so a late response from one environment cannot open another.
+function SessionGate({ mode, onMode, connect }: {
+  mode: Mode
+  onMode: (mode: Mode) => void
+  connect: typeof createRepositories
+}) {
+  const [{ auth, examples }] = useState(() => connect(mode))
+  const [session, setSession] = useState<Session>('checking')
+  const confirming = useRef(false)
 
-  const confirmingLogin = useRef(false)
-
-  // Check the phone's cookie jar before showing Home, and recheck after backgrounding.
   useEffect(() => {
-    if (session.status !== 'signedIn') return
+    if (session !== 'signedIn') return
     const listener = AppState.addEventListener('change', state => {
-      if (state === 'active') setSession(current =>
-        current.status === 'signedIn' ? { status: 'checking' } : current)
+      if (state === 'active') setSession(current => current === 'signedIn' ? 'checking' : current)
     })
     return () => listener.remove()
-  }, [session.status])
+  }, [session])
 
   useEffect(() => {
-    if (session.status !== 'checking') return
+    if (session !== 'checking') return
     let active = true
-    auth
-      .session()
-      .then(result => {
-        if (!active) return
-        const next = restoredSession(result)
-        const cookieMissing = confirmingLogin.current && next.status === 'signedOut'
-        confirmingLogin.current = false
-        setSession(cookieMissing ? { status: 'unavailable' } : next)
-      })
-      .catch(() => {
-        if (active) setSession({ status: 'unavailable' })
-      })
-    return () => {
-      active = false
-    }
-  }, [session.status, auth])
+    auth.session().then(next => {
+      if (!active) return
+      const missing = confirming.current && next === 'signedOut'
+      confirming.current = false
+      setSession(missing ? 'unavailable' : next)
+    })
+    return () => { active = false }
+  }, [session, auth])
 
-  async function signOut(): Promise<boolean> {
+  const confirm = useCallback(() => {
+    confirming.current = true
+    setSession('checking')
+  }, [])
+
+  async function signOut() {
     try {
-      if (!(await auth.logout())) return false
-      setSession({ status: 'signedOut' })
+      setSession(await auth.logout())
       return true
     } catch {
       return false
     }
   }
 
-  if (session.status === 'signedIn') {
+  if (session === 'signedIn') {
     return (
       <>
         <StatusBar style="dark" />
-        <Home onSignOut={signOut}>
-          <Examples repository={examples} onExpired={() => setSession({ status: 'signedOut' })} />
+        <Home mode={mode} onSignOut={signOut}>
+          {examples && <Examples repository={examples} onExpired={() => setSession('signedOut')} />}
         </Home>
       </>
     )
@@ -83,13 +77,9 @@ function SessionGate({ examples }: { examples: ExamplesRepository }) {
   return (
     <>
       <StatusBar style="light" />
-      <SignIn
-        status={session.status}
-        onSuccess={() => {
-          confirmingLogin.current = true
-          setSession({ status: 'checking' })
-        }}
-        onRetry={() => setSession({ status: 'checking' })}
+      <SignIn mode={mode} onMode={onMode} auth={auth} status={session}
+        onSuccess={confirm}
+        onRetry={() => setSession('checking')}
       />
     </>
   )

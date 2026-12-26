@@ -38,7 +38,7 @@ func allowedImport(dir, target string) bool {
 }
 
 func TestSourceBoundaries(t *testing.T) {
-	const module = "evertransit.local/server/"
+	const module = "github.com/ohjime/waygon/src/server/"
 	src := os.DirFS("../src")
 	for _, name := range []string{"app", "core", "features", "examples", "main.go"} {
 		if info, err := fs.Stat(src, name); err != nil || info.IsDir() != (name != "main.go") {

@@ -8,7 +8,7 @@ x-connection: &connection
 
 services:
   db:
-    image: open-wagon-postgis:16
+    image: waygon-postgis:16
     build: ./docker/db
     restart: unless-stopped
     environment:
@@ -30,7 +30,7 @@ services:
     memswap_limit: 600000000
 
   release:
-    image: evertransit-local:v1
+    image: ${WAYGON_IMAGE:-waygon-server:local}
     command: ["migrate"]
     environment: *connection
     depends_on:
@@ -40,15 +40,24 @@ services:
     memswap_limit: 120000000
 
   server:
-    image: evertransit-local:v1
-    container_name: ${DEMO_NAME:-evertransit-demo}
-    environment: *connection
+    image: ${WAYGON_IMAGE:-waygon-server:local}
+    environment:
+      <<: *connection
+      DISPATCH_ORIGIN: ${DISPATCH_ORIGIN:-http://127.0.0.1:${PORT}}
+      AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${KEYCLOAK_PORT}}
+      SESSION_KEY: ${SESSION_KEY:?run make docker-env}
     depends_on:
+      keycloak: { condition: service_healthy }
       db: { condition: service_healthy }
       release: { condition: service_completed_successfully }
-    ports:
-      - "127.0.0.1:${PORT:-8190}:8090"
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "/dispatch", "health"]
+      interval: 15s
+      start_period: 10s
+      start_interval: 2s
+      timeout: 5s
+      retries: 4
     mem_limit: 400000000
     memswap_limit: 400000000
     cpus: 1

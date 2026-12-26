@@ -1,46 +1,49 @@
-// Exercise the real Go session via the same restricted bridge used by Expo Go.
-// The disposable container's synthetic fixture comes from stdin.
-import { authBridge } from '../../src/driver/dev/auth-bridge.cjs'
+// Exercise the real Expo middleware with an independent HTTP cookie jar.
+// The system browser approves the code and never shares its cookies with the app.
+import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import { authBridge } from './auth-bridge.cjs'
 
-const server = createServer(authBridge((_, res) => res.writeHead(404).end(), 18190))
-server.listen(0, '127.0.0.1')
-await once(server, 'listening')
-try {
-  const url = 'http://127.0.0.1:' + server.address().port + '/api/'
-  const headers = { 'X-Open-Wagon': 'expo-go', 'Content-Type': 'application/json' }
-  const email = 'driver@example.test'
-  const password = readFileSync(0, 'utf8').trim()
-  const session = () => fetch(url + 'auth/session', { headers })
-  const nearby = () => fetch(url + 'examples/nearby', { headers })
-  const post = (path, body = {}) => fetch(url + path, { method: 'POST', headers, body: JSON.stringify(body) })
-  assert.equal((await session()).status, 401)
-  assert.equal((await nearby()).status, 401)
-  const login = await post('auth/login', { email, password })
-  assert.equal(login.status, 200)
-  const user = { email, role: 'Driver' }
-  assert.deepEqual((await login.json()).user, user)
-  const cookie = login.headers.get('set-cookie')
-  assert.ok(cookie?.includes('Path=/api;') && cookie.includes('HttpOnly'))
-  headers.Cookie = cookie.split(';')[0]
-  assert.deepEqual((await (await session()).json()).user, user)
-  const response = await nearby()
-  assert.equal(response.status, 200)
-  assert.deepEqual((await response.json()).drivers, [{ id: 'D1', meters: 1113 }, { id: 'D2', meters: 3340 }])
-  for (let round = 0; round < 2; round++) {
-    const claim = await post('examples/claim')
-    assert.equal(claim.status, 200)
-    const { winner, attempts } = await claim.json()
-    assert.deepEqual(attempts.map(a => a.driver).sort(), ['D1', 'D2'])
-    assert.deepEqual(attempts.filter(a => a.claimed).map(a => a.driver), [winner])
+export async function checkDriver(browser, port, issuer, signIn) {
+  const proxy = createServer(authBridge((req, res) => res.writeHead(404).end(), port))
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  const origin = 'http://127.0.0.1:' + proxy.address().port
+  const system = await browser.newContext()
+  const native = await browser.newContext({ extraHTTPHeaders: { 'X-Waygon': 'expo-go' } })
+  const get = path => native.request.get(origin + path)
+  const post = path => native.request.post(origin + path, { data: {} })
+  try {
+    const page = await system.newPage()
+    page.setDefaultTimeout(10000)
+    assert.equal((await get('/api/auth/session')).status(), 401)
+    const start = await post('/api/auth/device')
+    assert.equal(start.status(), 200)
+    const { code, verificationURL, interval } = await start.json()
+    assert.equal(verificationURL, issuer + '/realms/waygon/device')
+    assert.ok(Number.isInteger(interval) && interval >= 5 && interval <= 60)
+    assert.equal((await native.cookies(origin + '/status')).length, 0)
+    await page.goto(verificationURL + '?user_code=' + encodeURIComponent(code))
+    await signIn(page, 'driver')
+    await page.locator('#kc-login').click()
+    await page.waitForURL(issuer + '/realms/waygon/device/status*')
+    await delay(interval * 1000)
+    assert.equal((await post('/api/auth/device/poll')).status(), 200)
+    const session = await get('/api/auth/session')
+    assert.equal(session.status(), 200)
+    assert.equal((await session.json()).user.role, 'Driver')
+    const cookies = await native.cookies()
+    assert.deepEqual(cookies.map(c => [c.name, c.path, c.httpOnly]), [['waygon_session', '/api', true]])
+    assert.equal((await get('/api/examples/nearby')).status(), 200)
+    assert.equal((await post('/api/examples/claim')).status(), 200)
+    assert.equal((await post('/api/auth/logout')).status(), 204)
+    assert.equal((await get('/api/auth/session')).status(), 401)
+    console.log('Driver passed browser approval, Metro cookie isolation, examples and logout.')
+  } finally {
+    await system.close()
+    await native.close()
+    proxy.close()
   }
-  assert.equal((await post('auth/logout')).status, 204)
-  assert.equal((await session()).status, 401)
-  assert.equal((await post('examples/claim')).status, 401)
-  console.log('Driver bridge passed session restore, nearby search, two claim races, logout and revoked-cookie rejection against Go.')
-} finally {
-  server.close()
 }

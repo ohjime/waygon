@@ -2,9 +2,10 @@
 # Fresh, disposable project. Exercise adding Keycloak to an existing app volume.
 set -eu
 cd "$(dirname "$0")/../.."
+test ! -f env/.env.production
 mkdir -p tmp
 scratch=$(mktemp -d "$PWD/tmp/identity.XXXXXXXX")
-export DEMO_NAME="open-wagon-identity-test-$$"
+export DEMO_NAME="waygon-identity-test-$$" PORT=18190
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)
 export KC_DB_PASSWORD=$(openssl rand -hex 24)
@@ -16,10 +17,10 @@ app_sql() {
 }
 cleanup() {
     if [ "$?" -ne 0 ]; then
-        dc --profile keycloak logs --tail 20 keycloak-db keycloak |
+        dc logs --tail 20 keycloak-db keycloak |
             sed -E 's/[a-f0-9]{48}/[redacted]/g' >&2
     fi
-    dc --profile keycloak down --volumes >/dev/null
+    dc down --volumes >/dev/null
     rm -f "$scratch/signers.json"
     rmdir "$scratch"
 }

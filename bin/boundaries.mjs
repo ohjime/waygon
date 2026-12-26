@@ -4,7 +4,7 @@ import { dirname, posix, relative, resolve, sep } from 'node:path'
 // The grouping directory is never a single shared feature.
 const folders = ['app', 'core', 'features', 'examples']
 
-// Apply the same direction to relative imports and shared package exports.
+// Apply the same direction to type and value imports.
 const layers = {
   models: ['models'],
   repositories: ['models', 'repositories', 'providers'],
@@ -41,16 +41,13 @@ function allowed(from, to) {
 // Each application resolves its own parser dependencies and package manifest.
 export function createBoundaryChecks(appDir, { parseSync, Visitor, postcss }) {
   const manifest = JSON.parse(readFileSync(resolve(appDir, 'package.json'), 'utf8'))
-  const sharedDir = resolve(appDir, '../shared')
-  const sharedExports = JSON.parse(readFileSync(resolve(sharedDir, 'package.json'), 'utf8')).exports
-
-  function lintSource(file, text, { shared = false } = {}) {
+  function lintSource(file, text) {
     const errors = []
     const from = boundary(file)
     const sourceLayer = layer(file)
     const restrictNetwork = Object.hasOwn(layers, sourceLayer) && sourceLayer !== 'clients'
-    const base = shared ? sharedDir : resolve(appDir, 'src')
-    const label = shared ? '../shared' : 'src'
+    const base = resolve(appDir, 'src')
+    const label = 'src'
     const report = (line, message) => errors.push(`${label}/${file}:${line}  ${message}`)
     function check(specifier, line) {
       if (typeof specifier !== 'string') return report(line, 'Use a literal import path so its boundary can be checked.')
@@ -59,25 +56,16 @@ export function createBoundaryChecks(appDir, { parseSync, Visitor, postcss }) {
         const resolved = resolve(base, dirname(file), specifier.split(/[?#]/)[0])
         target = relative(base, resolved).split(sep).join('/')
       } else {
-        if (shared) return report(line, 'Shared logic can only import its own relative modules.')
         const name = specifier.split('/').slice(0, specifier.startsWith('@') ? 2 : 1).join('/')
-        if (!Object.hasOwn(manifest.dependencies, name) || posix.normalize(specifier) !== specifier) {
+        if (!Object.hasOwn(manifest.dependencies, name) || manifest.dependencies[name].startsWith('file:') || posix.normalize(specifier) !== specifier) {
           return report(line, `Use a relative path for local imports or a declared dependency. Found "${specifier}".`)
         }
-        if (name !== '@open-wagon/shared') {
-          if (restrictNetwork) report(line, `Core ${sourceLayer} cannot import external package "${name}".`)
-          return
-        }
-        const path = sharedExports['.' + specifier.slice(name.length)]
-        if (!path) return report(line, `Unknown shared export "${specifier}".`)
-        target = posix.normalize(path)
+        if (restrictNetwork) report(line, `Core ${sourceLayer} cannot import external package "${name}".`)
+        return
       }
       const to = boundary(target)
       if (!allowed(from, to)) {
         return report(line, `${from} cannot import ${to ?? 'outside app, core or a feature'} ("${specifier}"). Wire features together in app/.`)
-      }
-      if (from === 'core' && target === 'core/auth.ts') {
-        return report(line, 'Import the specific Core layer. The auth entry point is for App and features.')
       }
       if (Object.hasOwn(layers, sourceLayer) && !layers[sourceLayer].includes(layer(target))) {
         report(line, `Core ${sourceLayer} cannot import "${specifier}". Allowed layers: ${layers[sourceLayer].join(', ')}.`)
@@ -119,37 +107,35 @@ export function createBoundaryChecks(appDir, { parseSync, Visitor, postcss }) {
     return errors
   }
 
-  function lintTree(root = resolve(appDir, 'src'), { shared = false } = {}) {
+  function lintTree(root = resolve(appDir, 'src')) {
     const errors = []
-    const required = shared ? ['core', 'features'] : folders
     const top = readdirSync(root, { withFileTypes: true })
-    for (const folder of required) {
+    for (const folder of folders) {
       if (!top.some(item => item.name === folder && item.isDirectory())) errors.push(`Missing ${root}/${folder}/`)
     }
-    if (!shared && !top.some(item => item.name === 'main.tsx' && item.isFile())) errors.push('Missing src/main.tsx')
+    if (!top.some(item => item.name === 'main.tsx' && item.isFile())) errors.push('Missing src/main.tsx')
     for (const entry of readdirSync(root, { recursive: true, withFileTypes: true })) {
       const path = resolve(entry.parentPath, entry.name)
       const file = relative(root, path).split(sep).join('/')
-      if (entry.isDirectory() && !file.includes('/') && !required.includes(file)) {
+      if (entry.isDirectory() && !file.includes('/') && !folders.includes(file)) {
         errors.push(`${root}/${file}/  Place each feature under ${root}/features/.`)
       }
       if (file === 'features/examples') errors.push(`${root}/${file}/  Examples belong alongside features/.`)
       if (entry.isSymbolicLink()) errors.push(`${root}/${file}  Source links can hide dependencies.`)
       if (!entry.isFile() || entry.name === '.DS_Store') continue
-      if (!file.includes('/') && !shared && file !== 'main.tsx') errors.push(`src/${file}  Only main.tsx belongs directly in src/.`)
-      if (!file.includes('/') && shared && !['package.json', 'README.md'].includes(file)) errors.push(`${root}/${file}  Put shared code in core/ or features/.`)
+      if (!file.includes('/') && file !== 'main.tsx') errors.push(`src/${file}  Only main.tsx belongs directly in src/.`)
       if (dirname(file) === 'features') errors.push(`${root}/${file}  Put this file inside its feature folder.`)
-      if (/\.(?:[cm]?[jt]sx?|css)$/.test(file)) errors.push(...lintSource(file, readFileSync(path, 'utf8'), { shared }))
+      if (/\.(?:[cm]?[jt]sx?|css)$/.test(file)) errors.push(...lintSource(file, readFileSync(path, 'utf8')))
     }
     return errors
   }
 
   function run() {
-    const errors = [...lintTree(), ...lintTree(sharedDir, { shared: true })]
+    const errors = lintTree()
     if (errors.length) {
       console.error(errors.join('\n'))
       process.exitCode = 1
-    } else console.log(manifest.name + ' and shared dependency boundaries passed.')
+    } else console.log(manifest.name + ' dependency boundaries passed.')
   }
 
   return { lintSource, lintTree, run }

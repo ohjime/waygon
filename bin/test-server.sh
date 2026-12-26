@@ -6,7 +6,7 @@ export POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)
 db=$(docker run -d --rm --memory=600000000 --memory-swap=600000000 \
     --tmpfs /var/lib/postgresql/data:rw,size=200m -p 127.0.0.1::5432 \
-    -e POSTGRES_DB=wagon_tests -e POSTGRES_PASSWORD -e POSTGRES_APP_PASSWORD open-wagon-postgis:16)
+    -e POSTGRES_DB=wagon_tests -e POSTGRES_PASSWORD -e POSTGRES_APP_PASSWORD waygon-postgis:16)
 trap 'docker stop -t 2 "$db" >/dev/null' EXIT
 tries=0
 until docker exec "$db" pg_isready -h 127.0.0.1 -U postgres -d wagon_tests >/dev/null; do

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Open Wagon Driver",
+    "name": "Waygon Driver",
     "slug": "open-wagon-driver",
     "version": "0.1.0",
     "platforms": ["ios", "android"],

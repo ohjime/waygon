@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p tmp
 context=$(mktemp -d "$PWD/tmp/image.XXXXXXXX")
 trap 'rm -rf "$context"' EXIT
-cp -R tmp/dispatcher-dist "$context/web"
+cp -R tmp/dispatch-dist "$context/web"
 cd src/server
 GOOS=linux CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$context/dispatch" ./src
-docker build -f ../../docker/Dockerfile -t evertransit-local:v1 "$context"
+docker build -f ../../docker/Dockerfile -t waygon-server:local "$context"

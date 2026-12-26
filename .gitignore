@@ -23,3 +23,9 @@
 !/env/.env.keycloak.example
 *.pem
 *.key
+
+# Private historical handoff and owner observations
+/docs/plan/gemini/04-skydive-deployment.md
+!/env/.env.production.example
+/env/.deploy.lock
+/env/.accounts-ready

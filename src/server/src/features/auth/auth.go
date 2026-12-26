@@ -1,64 +1,129 @@
+// Package auth owns the two Keycloak client registrations and application sessions.
+// The browser and phone only receive opaque, host-only cookies.
 package auth
 
 import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"sync"
+	"net/url"
+	"strings"
 	"time"
+
+	"github.com/coreos/go-oidc/v3/oidc"
+	"golang.org/x/oauth2"
+	"golang.org/x/time/rate"
 )
 
 const (
-	AdminRole   = "Dispatcher Admin"
-	DriverRole  = "Driver"
-	cookieName  = "dispatcher_session"
-	sessionLife = 8 * time.Hour
-	schema      = `
- CREATE TABLE IF NOT EXISTS accounts (
-  role text PRIMARY KEY CHECK (role IN ('Dispatcher Admin', 'Driver')),
-  email text UNIQUE NOT NULL, password_hash text NOT NULL
- );
- CREATE TABLE IF NOT EXISTS sessions (
-  digest bytea PRIMARY KEY, expires_at bigint NOT NULL,
-  account_role text NOT NULL REFERENCES accounts(role)
- );`
+	AdminRole  = "Dispatcher Admin"
+	DriverRole = "Driver"
+	realm      = "/realms/waygon"
+	protocol   = realm + "/protocol/openid-connect"
 )
 
-func Prepare(db *sql.DB) error {
-	_, err := db.Exec(schema)
-	return err
+type Config struct {
+	DispatchOrigin string
+	AuthOrigin     string
+	// Inside the private Compose network use the service address. The signed issuer
+	// must still match the public URL exactly.
+	KeycloakOrigin string
+	SessionKey     string
 }
 
-// This local demo provisions exactly one identity per role.
-type User struct {
-	Email string `json:"email"`
-	Role  string `json:"role"`
+type client struct {
+	oauth2.Config
+	verifier   *oidc.IDTokenVerifier
+	permission string
+	role       string
 }
 
-type attempts struct {
-	n     int
-	until time.Time
-}
 type Service struct {
-	db      *sql.DB
-	hashing chan struct{}
-	mu      sync.Mutex
-	byIP    map[string]attempts
+	db               *sql.DB
+	config           Config
+	dispatch, driver client
+	http             *http.Client
+	deviceStarts     *rate.Limiter
+	seal             cipher.AEAD
+	secure           bool
 }
 
-func New(db *sql.DB) *Service {
-	return &Service{db: db, byIP: make(map[string]attempts), hashing: make(chan struct{}, 2)}
+type User struct {
+	Username string `json:"username"`
+	Role     string `json:"role"`
 }
 
-func (a *Service) Register(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/auth/login", a.login)
-	mux.HandleFunc("POST /api/auth/logout", a.logout)
+func validOrigin(origin string) bool {
+	u, err := url.Parse(origin)
+	return err == nil && u.Hostname() != "" && u.User == nil && origin == u.Scheme+"://"+u.Host &&
+		(u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1")
+}
+
+func New(db *sql.DB, cfg Config) (*Service, error) {
+	if !validOrigin(cfg.DispatchOrigin) || !validOrigin(cfg.AuthOrigin) ||
+		(!validOrigin(cfg.KeycloakOrigin) && cfg.KeycloakOrigin != "http://keycloak:8080") {
+		return nil, errors.New("invalid Waygon or Keycloak origin")
+	}
+	key, err := hex.DecodeString(cfg.SessionKey)
+	if err != nil || len(key) != 32 {
+		return nil, errors.New("SESSION_KEY must be 32 random bytes encoded in hex")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	seal, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		return nil, err
+	}
+	hc := &http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	issuer := cfg.AuthOrigin + realm
+	keys := oidc.NewRemoteKeySet(oidc.ClientContext(context.Background(), hc), cfg.KeycloakOrigin+protocol+"/certs")
+	registration := func(id, permission, role string) client {
+		return client{
+			Config: oauth2.Config{
+				ClientID: id,
+				Endpoint: oauth2.Endpoint{
+					AuthURL:       cfg.AuthOrigin + protocol + "/auth",
+					TokenURL:      cfg.KeycloakOrigin + protocol + "/token",
+					DeviceAuthURL: cfg.KeycloakOrigin + protocol + "/auth/device",
+					AuthStyle:     oauth2.AuthStyleInParams,
+				},
+				Scopes: []string{oidc.ScopeOpenID, "profile"},
+			},
+			verifier:   oidc.NewVerifier(issuer, keys, &oidc.Config{ClientID: id, SupportedSigningAlgs: []string{oidc.RS256}}),
+			permission: permission, role: role,
+		}
+	}
+	s := &Service{db: db, config: cfg, http: hc, seal: seal,
+		// Limit creation of pending device sessions on the single Keycloak instance.
+		deviceStarts: rate.NewLimiter(2, 20),
+		secure:       strings.HasPrefix(cfg.DispatchOrigin, "https://"),
+		dispatch:     registration("dispatch", "dispatch-admin", AdminRole),
+		driver:       registration("driver", "driver", DriverRole)}
+	s.dispatch.RedirectURL = cfg.DispatchOrigin + "/auth/callback"
+	return s, nil
+}
+
+func (s *Service) Register(mux *http.ServeMux) {
+	mux.HandleFunc("GET /auth/login", s.login)
+	mux.HandleFunc("GET /auth/callback", s.callback)
+	mux.HandleFunc("POST /api/auth/device", s.startDevice)
+	mux.HandleFunc("POST /api/auth/device/poll", s.pollDevice)
+	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/auth/session", func(w http.ResponseWriter, r *http.Request) {
-		user, err := a.Current(r)
-		switch err {
-		case nil:
-			identity(w, user)
-		case sql.ErrNoRows:
+		user, err := s.Current(r)
+		switch {
+		case err == nil:
+			reply(w, map[string]User{"user": user})
+		case errors.Is(err, sql.ErrNoRows):
 			http.Error(w, "sign in required", http.StatusUnauthorized)
 		default:
 			unavailable(w)
@@ -66,9 +131,15 @@ func (a *Service) Register(mux *http.ServeMux) {
 	})
 }
 
-func identity(w http.ResponseWriter, user User) {
+func reply(w http.ResponseWriter, data any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]User{"user": user})
+	json.NewEncoder(w).Encode(data)
 }
 
-func unavailable(w http.ResponseWriter) { http.Error(w, "authentication unavailable", 503) }
+func unavailable(w http.ResponseWriter) {
+	http.Error(w, "authentication unavailable", http.StatusServiceUnavailable)
+}
+
+func (s *Service) oauthContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, oauth2.HTTPClient, s.http)
+}

@@ -2,7 +2,6 @@ package server_test
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,18 +13,13 @@ import (
 	"testing"
 	"time"
 
-	"evertransit.local/server/src/app"
-	"evertransit.local/server/src/features/auth"
 	"github.com/coder/websocket"
 )
 
 func TestExamples(t *testing.T) {
 	db := testDatabase(t)
-	password := rand.Text()
-	if err := auth.SeedAdmin(db, "dispatcher@example.test", password); err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(app.New(db, ""))
+	issuer := newIssuer(t)
+	server := httptest.NewServer(testApp(t, db, issuer, true))
 	defer server.Close()
 	client := server.Client()
 	client.Jar, _ = cookiejar.New(nil)
@@ -83,7 +77,7 @@ func TestExamples(t *testing.T) {
 	call("POST", claim, "{}", 401, "")
 	call("GET", "/api/examples/openapi.json", "", 401, "")
 	dial(server.URL, 401)
-	call("POST", "/api/auth/login", `{"email":"dispatcher@example.test","password":"`+password+`"}`, 200, "")
+	issuer.authenticate(t, client, server.URL)
 	t.Run("live schema matches the generated document", func(t *testing.T) {
 		_, live := request(t, "GET", "/api/examples/openapi.json", "", 200)
 		saved, err := os.ReadFile("../openapi.json")

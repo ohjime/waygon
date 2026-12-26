@@ -1,62 +1,50 @@
-# Open Wagon
+# Waygon
 
-Run `make server` here. It builds the Vite dispatcher and Go API, starts PostgreSQL with PostGIS, prepares tables and provisions two synthetic accounts. The first build downloads dependencies. Later runs reuse the database.
+[Dispatch](https://dispatch.waygon.dev/) opens a sample ride list after Keycloak sign-in. Open **New Booking** or select a row for a read-only drawer. **Log out** ends the session. Driver has its own account and a minimal signed-in screen. All displayed trips are fictional. This release has no live ride, notification or payment integrations.
 
-| Try it | Account | Where to open the lessons |
-| --- | --- | --- |
-| [Dispatcher on the Mac](http://127.0.0.1:8190/) | `dispatcher@example.test` | Home → API playground |
-| [Open Wagon Driver on iPhone](src/driver/README.md) | `driver@example.test` | Home → Examples |
-
-Both use the local demo password in `~/.local/share/evertransit/demo-password.txt`. Use it only in this local prototype. On iPhone, sign in to Expo Go and the Mac CLI with the same Expo account first. Run `make driver-login` if needed, then `make driver`. Scan the QR code on the same trusted Wi-Fi. The Driver login comes after Expo opens the app.
-
-## Identity service
-
-Run `make keycloak` from this same checkout. Open the [local admin console](http://127.0.0.1:8191/admin/) or inspect the [Open Wagon sign-in endpoints](http://127.0.0.1:8191/realms/open-wagon/.well-known/openid-configuration). [Keycloak](src/keycloak/README.md) runs independently of Go and React and uses a separate database in the local PostgreSQL instance. Dispatcher and Driver still use the existing Go login. Running `make server` alone keeps the original two-service setup.
-
-## Rides preview
-
-Open [Rides → All](http://127.0.0.1:8190/#/rides/all) or select **Open rides preview** from Home. The green plus opens **New Booking** from the left. Selecting a trip opens **Reservation** from the right. The [field guide](src/dispatcher/src/features/rides/README.md) lists each control type and what stays inert. Use the nine dots in the app bar to return to Home.
-
-## Two small database lessons
-
-Use either app. Both buttons call the same Go handlers and the same local database. Neither lesson requests GPS access, assigns a real ride or contacts the vendor.
-
-1. **Find nearby drivers.** Three drivers surround a fictional pickup. A 5 km search returns D1 and D2. [See why D3 is missing](src/dispatcher/src/examples/nearby.md).
-2. **Run a claim race.** Go starts two competing updates on a fresh sample job. Confirm that one driver wins and the other misses it. [Read the one condition that matters](src/dispatcher/src/examples/claim.md).
-
-Start with the [Go and SQL walkthrough](src/server/src/examples/README.md) for the database side, or follow the [phone code](src/driver/src/examples/README.md) from a tap to a response. The [dispatcher examples](src/dispatcher/src/examples/README.md) also include HTTP methods and WebSocket echo.
-
-## Edit, build and run
-
-| From the monorepo root | Result |
+| Component | Responsibility |
 | --- | --- |
-| `make server` or `make docker-up` | Build and start the local stack, including accounts |
-| `make dispatcher run=dev` | Live Vite development at [127.0.0.1:5173](http://127.0.0.1:5173/), with API and socket requests forwarded to Go |
-| `make dispatcher` | Compile web assets into `tmp/dispatcher-dist/` without changing the running server |
-| `make driver` | Start Metro for the physical iPhone |
-| `make keycloak` / `make keycloak-stop` | Start or stop the local identity service, preserving its data |
-| `make keycloak-logs` / `make test-keycloak` | Follow identity logs or run the isolated identity checks |
-| `make package-staging` / `make test-staging` | Build the [Skydive handoff](docs/plan/gemini/04-skydive-deployment.md) with the private Linux archive, then test the packaged stack locally |
-| `make docker-shell` | Open psql in the private database container |
-| `make docker-migrate` | Reapply the current image's idempotent schema setup |
-| `make docker-ps` / `make stats` | Inspect local services and memory limits |
-| `make docker-down` | Stop the stack and keep its PostgreSQL volume |
-| `make generate` then `make check-generated` | Export the Go example API and verify the schema and TypeScript declarations |
-| `make lint` / `make test` / `make check` | [Boundary, component, database and end-to-end checks](test/README.md) |
-| `make bundle-driver` | Verify the iOS JavaScript build without a simulator |
+| [Dispatch](src/dispatch/README.md) | React and TypeScript web app served by Go |
+| [Driver](src/driver/README.md) | React Native app for Expo Go |
+| [Server](src/server/README.md) | Go API, session handling and PostgreSQL with PostGIS |
+| [Docker](docker/README.md) | Keycloak, database, HTTPS and direct production deployment |
 
-The dispatcher folder **is** the Vite project. Edit [its source](src/dispatcher/src/) while Vite is running. Run `make server` when you want Go to serve the updated build on port 8190. [Deployment and database notes](docker/README.md) explain the two runtime containers and the one-time release step. The mobile development bundle runs separately through Expo Go.
+## Run locally
 
-Use Go 1.26.10+, Node 24+ with npm, Make, Python 3, OpenSSL and Docker with Compose. On this Mac, start the VM with `colima start evertransit --activate=false` if needed. Make selects that profile by default.
+Use Docker with Compose v2.20.2 or newer, Python 3, Go 1.27, Node 24 or newer, npm and Make. Browser checks use a locally installed Chrome.
 
-## Where does code live?
+```sh
+make server
+```
 
-| Source | Entry | Composition | Shared within app | Product code | Lessons |
-| --- | --- | --- | --- | --- | --- |
-| [Go](src/server/README.md) | [main.go](src/server/src/main.go) | [app](src/server/src/app/) | [core](src/server/src/core/) | [features](src/server/src/features/) | [examples](src/server/src/examples/) |
-| [Dispatcher](src/dispatcher/README.md) | [main.tsx](src/dispatcher/src/main.tsx) | [app](src/dispatcher/src/app/) | [core](src/dispatcher/src/core/) | [features](src/dispatcher/src/features/) | [examples](src/dispatcher/src/examples/) |
-| [Driver](src/driver/README.md) | [main.tsx](src/driver/src/main.tsx) | [app](src/driver/src/app/) | [core](src/driver/src/core/) | [features](src/driver/src/features/) | [examples](src/driver/src/examples/) |
+Open [local Dispatch](http://127.0.0.1:8190/). Use the username `dispatch`. First startup writes random **local** passwords to `~/.local/share/waygon/local/dispatch.txt` and `driver.txt`. Keep them outside Git. Enter the password on the Keycloak page. The Go application never receives it.
 
-Main starts App. App connects Core, features and optional examples. Individual features and examples may import Core and their own code. When a workflow crosses features or its owner is unclear, start in [App](src/server/src/app/README.md). Keep Core independent. The [shared TypeScript package](src/shared/) contains the existing auth model, provider, repository and login reducer. Each app owns its examples and test data.
+| Command | What it does |
+| --- | --- |
+| `make dispatch run=dev` | Runs Vite at [127.0.0.1:5173](http://127.0.0.1:5173/) with the local API |
+| `make driver` | Starts Expo Go with Mock selected. Switch on the sign-in screen |
+| `make driver MODE=local` | Starts the local API and Expo Go with Local selected |
+| `make driver MODE=production` | Starts Expo Go using [api.waygon.dev](https://api.waygon.dev/) |
+| `make preview` | Builds locally and saves signed-out, desktop and narrow screenshots in `output/png/` |
+| `make stop` | Stops the local stack and retains the data |
 
-[Architecture decisions](docs/plan/gemini/tech-decisions.md) · [Dispatcher sign-in](docs/plan/gemini/02-dispatcher-authentication.md) · [Agent checks](src/AGENTS.md)
+The [API playground](http://127.0.0.1:8190/#/examples) is local only. Sign in first, then open the link. [Developer instructions](src/AGENTS.md) cover ownership and [checks](test/README.md).
+
+## Give an agent a feature
+
+Example request from a phone, in an existing session on your development machine with this checkout and SSH access available.
+
+> In Waygon, show the number of sample rides beside the list. Work locally. Run the checks, then show me the desktop and narrow screenshots from `make preview`. If they pass, commit, push main, run `make docker-deploy` and report the live revision and health check.
+
+If review is wanted before release, ask for the screenshots and stop there. Keep credentials and session details out of prompts and screenshots.
+
+## Ship an approved change
+
+From a clean checkout on the development machine, push the reviewed branch and deploy. The production server needs anonymous read access to the public repository. Only an authorized developer can publish a branch or connect over SSH.
+
+```sh
+git push origin main
+make docker-deploy
+```
+
+The command verifies the exact pushed commit, connects to `waygon` and builds the release on the server. From an interactive `ssh waygon` session the same Make target pulls the current branch and deploys. See [deployment and recovery](docker/README.md) for setup, verification and rollback. Use [the decision tracker](docs/plan/gemini/tech-decisions.md) for longer-term design questions.

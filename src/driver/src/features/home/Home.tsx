@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
+import { labels, type Mode } from '../../core/models/connection'
 import { colors, hitTarget, radii } from '../../core/theme'
 
-export function Home({ onSignOut, children }: { onSignOut: () => Promise<boolean>; children?: ReactNode }) {
+export function Home({ mode, onSignOut, children }: { mode: Mode; onSignOut: () => Promise<boolean>; children?: ReactNode }) {
   const [status, setStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
   const signingOutRef = useRef(false)
   const pending = status === 'pending'
@@ -29,7 +30,7 @@ export function Home({ onSignOut, children }: { onSignOut: () => Promise<boolean
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <View>
-            <Text style={styles.brand}>Open Wagon Driver</Text>
+            <Text style={styles.brand}>Waygon Driver · {labels[mode]}</Text>
             <Text accessibilityRole="header" style={styles.title}>
               Home
             </Text>
@@ -61,6 +62,7 @@ export function Home({ onSignOut, children }: { onSignOut: () => Promise<boolean
             Couldn’t sign out. Please try again.
           </Text>
         )}
+        {mode === 'production' && <Text style={styles.ready}>Signed in to api.waygon.dev</Text>}
         {children}
       </ScrollView>
     </SafeAreaView>
@@ -68,6 +70,7 @@ export function Home({ onSignOut, children }: { onSignOut: () => Promise<boolean
 }
 
 const styles = StyleSheet.create({
+  ready: { color: colors.muted, marginTop: 20, fontSize: 16 },
   screen: {
     flex: 1,
     backgroundColor: colors.paper,

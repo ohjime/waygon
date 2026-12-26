@@ -2,179 +2,281 @@ package server_test
 
 import (
 	"crypto/rand"
+	"crypto/rsa"
+	"database/sql"
+	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"evertransit.local/server/src/app"
-	"evertransit.local/server/src/features/auth"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/ohjime/waygon/src/server/src/app"
+	"github.com/ohjime/waygon/src/server/src/features/auth"
+	"golang.org/x/oauth2"
 )
 
-func TestDispatcherHTTP(t *testing.T) {
-	const email = "dispatcher@example.test"
-	const login = "/api/auth/login"
-	const session = "/api/auth/session"
-	password := "demo5678"
-	dsn := testDSN(t)
-	start := func(seed bool) (*httptest.Server, func()) {
-		t.Helper()
-		db, err := app.OpenDatabase(dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if seed {
-			if err := auth.SeedAdmin(db, email, password); err != nil {
-				db.Close()
-				t.Fatal(err)
+// A test-only issuer signs known claims. All requests still use the real Go
+// callback, verifier, encrypted session store and logout handler.
+type testIssuer struct {
+	origin, key, role, client, nonce, challenge string
+	badNonce, badAudience, expired, wrongIssuer bool
+	exchanges, refreshes, logouts               atomic.Int64
+	lifetime                                    time.Duration
+}
+
+func newIssuer(t *testing.T) *testIssuer {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 32)
+	rand.Read(buf)
+	i := &testIssuer{role: "dispatch-admin", client: "dispatch", key: hex.EncodeToString(buf), lifetime: time.Minute}
+	mux := http.NewServeMux()
+	const base = "/realms/waygon/protocol/openid-connect/"
+	mux.HandleFunc("GET "+base+"certs", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}})
+	})
+	mux.HandleFunc("POST "+base+"token", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.FormValue("grant_type") {
+		case "authorization_code":
+			if r.FormValue("code") != "accepted" || oauth2.S256ChallengeFromVerifier(r.FormValue("code_verifier")) != i.challenge {
+				http.Error(w, "invalid code", 400)
+				return
 			}
+			i.exchanges.Add(1)
+		case "refresh_token":
+			if r.FormValue("refresh_token") != "opaque" {
+				http.Error(w, "invalid refresh", 400)
+				return
+			}
+			i.refreshes.Add(1)
+		default:
+			http.Error(w, "unsupported", 400)
+			return
 		}
-		s := httptest.NewServer(app.New(db, ""))
-		return s, func() { s.Close(); db.Close() }
-	}
-	s, stop := start(true)
-	defer func() { stop() }()
-	restart := func() {
-		stop()
-		s, stop = start(false)
-	}
-
-	client := &http.Client{Timeout: 5 * time.Second}
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	client.Jar, _ = cookiejar.New(nil)
-	call := func(path, body string, status int) (*http.Response, string) {
-		t.Helper()
-		var res *http.Response
-		var err error
-		if body == "" {
-			res, err = client.Get(s.URL + path)
-		} else {
-			res, err = client.Post(s.URL+path, "application/json", strings.NewReader(body))
+		issuer := i.origin + "/realms/waygon"
+		audience, nonce, expiry := i.client, i.nonce, time.Now().Add(i.lifetime)
+		if i.wrongIssuer {
+			issuer = "https://wrong.example.test"
 		}
+		if i.badAudience {
+			audience = "driver"
+		}
+		if i.badNonce {
+			nonce = "other"
+		}
+		if i.expired {
+			expiry = time.Now().Add(-time.Minute)
+		}
+		if i.refreshes.Load() > 0 {
+			expiry = time.Now().Add(time.Minute)
+		}
+		token, err := jwt.Signed(signer).Claims(map[string]any{
+			"sub": "subject-1", "iss": issuer, "aud": audience, "azp": i.client, "exp": expiry.Unix(), "iat": time.Now().Unix(),
+			"preferred_username": "dispatch", "waygon_roles": []string{i.role}, "nonce": nonce,
+		}).Serialize()
 		if err != nil {
-			t.Fatal(err)
+			t.Error(err)
+			w.WriteHeader(500)
+			return
 		}
-		defer res.Body.Close()
-		if res.StatusCode != status {
-			t.Fatalf("%s: got %d, want %d", path, res.StatusCode, status)
+		json.NewEncoder(w).Encode(map[string]any{"id_token": token, "access_token": "access", "refresh_token": "opaque", "expires_in": 300, "token_type": "Bearer"})
+	})
+	mux.HandleFunc("POST "+base+"logout", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("id_token_hint") == "" || r.URL.RawQuery != "" {
+			t.Error("logout missing token or leaked query")
 		}
-		data, err := io.ReadAll(res.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return res, string(data)
-	}
-	assertUser := func(body string) {
-		t.Helper()
-		var payload struct{ User struct{ Email, Role string } }
-		if json.Unmarshal([]byte(body), &payload) != nil || payload.User.Email != email || payload.User.Role != "Dispatcher Admin" || strings.Contains(body, password) {
-			t.Fatal("unexpected dispatcher identity or secret in response")
-		}
-	}
-
-	call(session, "", 401)
-	call(login, `{"email":`, 400)
-	_, wrong := call(login, `{"email":"dispatcher@example.test","password":"incorrect-password"}`, 401)
-	_, unknown := call(login, `{"email":"other@example.test","password":"incorrect-password"}`, 401)
-	if wrong != unknown {
-		t.Fatal("login error distinguishes unknown account from wrong password")
-	}
-	call(session, "", 401)
-
-	res, body := call(login, `{"email":"`+email+`","password":"`+password+`"}`, 200)
-	assertUser(body)
-	cookies := res.Cookies()
-	if len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].Path != "/" || (cookies[0].SameSite != http.SameSiteLaxMode && cookies[0].SameSite != http.SameSiteStrictMode) {
-		t.Fatal("expected one HttpOnly, same-site session cookie for the entire application")
-	}
-	restart()
-	_, body = call(session, "", 200)
-	assertUser(body)
-
-	call("/api/auth/logout", "{}", 204)
-	if len(client.Jar.Cookies(res.Request.URL)) != 0 {
-		t.Fatal("logout left the cookie in the browser")
-	}
-	// The server must reject a previously issued cookie even after reopening the database.
-	client.Jar.SetCookies(res.Request.URL, cookies)
-	call(session, "", 401)
-	restart()
-	call(session, "", 401)
+		i.logouts.Add(1)
+		http.Redirect(w, r, "http://127.0.0.1:8190/", 303)
+	})
+	server := httptest.NewServer(mux)
+	i.origin = server.URL
+	t.Cleanup(server.Close)
+	return i
 }
 
-func TestProvisioningIsRepeatable(t *testing.T) {
-	db := testDatabase(t)
-	const email = "sample@example.test"
-	if auth.SeedAdmin(db, email, "demo5678") == nil {
-		t.Fatal("short passwords are only for synthetic accounts")
+func testApp(t *testing.T, db *sql.DB, i *testIssuer, examples bool) http.Handler {
+	t.Helper()
+	a, err := auth.New(db, auth.Config{DispatchOrigin: "http://127.0.0.1:8190", AuthOrigin: i.origin, KeycloakOrigin: i.origin, SessionKey: i.key})
+	if err != nil {
+		t.Fatal(err)
 	}
-	password := rand.Text()
+	return app.New(db, "", a, examples)
+}
+
+func noRedirect(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+
+func callHTTP(t *testing.T, c *http.Client, method, target string, want int) *http.Response {
+	t.Helper()
+	req, err := http.NewRequest(method, target, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if method == "POST" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != want {
+		t.Fatalf("%s %s got %d want %d", method, req.URL.Path, res.StatusCode, want)
+	}
+	return res
+}
+
+func (i *testIssuer) begin(t *testing.T, client *http.Client, base string) string {
+	t.Helper()
+	client.CheckRedirect = noRedirect
+	login := callHTTP(t, client, "GET", base+"/auth/login", 303)
+	location, err := login.Location()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := location.Query()
+	i.nonce = q.Get("nonce")
+	i.challenge = q.Get("code_challenge")
+	if q.Get("nonce") == "" || q.Get("state") == "" || q.Get("code_challenge_method") != "S256" || q.Get("client_id") != "dispatch" || q.Get("redirect_uri") != "http://127.0.0.1:8190/auth/callback" {
+		t.Fatal("invalid browser authorization request")
+	}
+	return base + "/auth/callback?code=accepted&state=" + url.QueryEscape(q.Get("state"))
+}
+
+func (i *testIssuer) authenticate(t *testing.T, client *http.Client, base string) *http.Cookie {
+	t.Helper()
+	cb := i.begin(t, client, base)
+	login := callHTTP(t, client, "GET", cb, 303)
+	if login.Header.Get("Location") != "http://127.0.0.1:8190/" {
+		t.Fatal("unexpected callback destination")
+	}
+	for _, c := range login.Cookies() {
+		if c.Name == "waygon_session" && c.HttpOnly && c.MaxAge > 0 && c.SameSite == http.SameSiteLaxMode && c.Path == "/" {
+			return c
+		}
+	}
+	t.Fatal("missing protected session")
+	return nil
+}
+
+func TestDispatchSession(t *testing.T) {
+	db := testDatabase(t)
+	i := newIssuer(t)
+	s := httptest.NewServer(testApp(t, db, i, false))
+	defer func() { s.Close() }()
+	c := s.Client()
+	c.Jar, _ = cookiejar.New(nil)
+	get := func(path string, status int) { callHTTP(t, c, "GET", s.URL+path, status) }
+	get("/api/health", 200)
+	get("/api/auth/session", 401)
+	get("/api/examples/nearby", 404)
+	callHTTP(t, c, "POST", s.URL+"/api/auth/login", 404)
+	cb := i.begin(t, c, s.URL)
+	get("/auth/callback?state=wrong&code=accepted", 400)
+	callHTTP(t, c, "GET", cb, 303)
+	callHTTP(t, c, "GET", cb, 400)
+	if i.exchanges.Load() != 1 {
+		t.Fatal("bad state or replay reached token exchange")
+	}
+	old := i.authenticate(t, c, s.URL)
+	s.Close()
+	s = httptest.NewServer(testApp(t, db, i, false))
+	get("/api/auth/session", 200)
+	get("/api/examples/greeting", 404)
+	callHTTP(t, c, "POST", s.URL+"/api/auth/logout", 204)
+	if i.logouts.Load() != 1 {
+		t.Fatal("SSO was not ended")
+	}
+	u, _ := url.Parse(s.URL)
+	if len(c.Jar.Cookies(u)) != 0 {
+		t.Fatal("logout retained a cookie")
+	}
+	c.Jar.SetCookies(u, []*http.Cookie{old})
+	get("/api/auth/session", 401)
+	i.authenticate(t, c, s.URL)
+	if _, err := db.Exec("UPDATE waygon_sessions SET expires_at=0"); err != nil {
+		t.Fatal(err)
+	}
+	get("/api/auth/session", 401)
+}
+
+func TestRejectInvalidIdentity(t *testing.T) {
+	db := testDatabase(t)
+	for _, failure := range []string{"nonce", "audience", "issuer", "expiry", "driver", "client"} {
+		t.Run(failure, func(t *testing.T) {
+			i := newIssuer(t)
+			switch failure {
+			case "nonce":
+				i.badNonce = true
+			case "audience":
+				i.badAudience = true
+			case "issuer":
+				i.wrongIssuer = true
+			case "expiry":
+				i.expired = true
+			case "driver":
+				i.role = "driver"
+			case "client":
+				i.client = "other"
+			}
+			s := httptest.NewServer(testApp(t, db, i, false))
+			defer s.Close()
+			c := s.Client()
+			c.Jar, _ = cookiejar.New(nil)
+			result := callHTTP(t, c, "GET", i.begin(t, c, s.URL), 303)
+			if !strings.HasSuffix(result.Header.Get("Location"), "login=denied") {
+				t.Fatal("invalid identity accepted")
+			}
+			callHTTP(t, c, "GET", s.URL+"/api/auth/session", 401)
+		})
+	}
+}
+
+func TestRefreshAndCrossSiteProtection(t *testing.T) {
+	i := newIssuer(t)
+	i.lifetime = 10 * time.Second
+	db := testDatabase(t)
+	h := testApp(t, db, i, false)
+	s := httptest.NewServer(h)
+	defer s.Close()
+	c := s.Client()
+	c.Jar, _ = cookiejar.New(nil)
+	i.authenticate(t, c, s.URL)
 	for range 2 {
-		if err := auth.SeedAdmin(db, email, password); err != nil {
-			t.Fatal(err)
-		}
-		if err := auth.SeedDriver(db, "driver@example.test", password); err != nil {
-			t.Fatal(err)
-		}
+		callHTTP(t, c, "GET", s.URL+"/api/auth/session", 200)
 	}
-	if auth.SeedAdmin(db, email, rand.Text()) == nil || auth.SeedDriver(db, "driver@example.test", rand.Text()) == nil {
-		t.Fatal("existing password was replaced")
+	if i.refreshes.Load() != 1 {
+		t.Fatal("expected one refresh")
 	}
-	if auth.SeedAdmin(db, "other@example.test", password) == nil {
-		t.Fatal("existing identity was replaced")
-	}
-}
-
-func TestDriverSessionPermissions(t *testing.T) {
-	db := testDatabase(t)
-	const password = "demo5678"
-	if err := auth.SeedAdmin(db, "dispatcher@example.test", password); err != nil {
+	var ciphertext []byte
+	if err := db.QueryRow("SELECT sealed_grant FROM waygon_sessions").Scan(&ciphertext); err != nil {
 		t.Fatal(err)
 	}
-	if err := auth.SeedDriver(db, "driver@example.test", password); err != nil {
-		t.Fatal(err)
+	if strings.Contains(string(ciphertext), "opaque") || len(ciphertext) < 32 {
+		t.Fatal("session storage invalid")
 	}
-	h := app.New(db, "")
-	req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"email":"driver@example.test","password":"demo5678"}`))
-	req.Header.Set("Content-Type", "application/json")
-	wrong := httptest.NewRecorder()
-	h.ServeHTTP(wrong, req)
-	if wrong.Code != 401 || len(wrong.Result().Cookies()) != 0 {
-		t.Fatal("driver cannot log into the web dispatcher")
-	}
-	req = httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"email":"driver@example.test","password":"demo5678"}`))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Open-Wagon-Client", "driver")
-	login := httptest.NewRecorder()
-	h.ServeHTTP(login, req)
-	if login.Code != 200 || !strings.Contains(login.Body.String(), `"role":"Driver"`) {
-		t.Fatalf("expected driver, got %d", login.Code)
-	}
-	cookie := login.Result().Cookies()[0]
-	for path, want := range map[string]int{"nearby": 200, "greeting": 403, "socket": 403, "openapi.json": 403} {
-		req = httptest.NewRequest("GET", "/api/examples/"+path, nil)
-		req.AddCookie(cookie)
-		rr := httptest.NewRecorder()
-		h.ServeHTTP(rr, req)
-		if rr.Code != want {
-			t.Errorf("%s got %d, want %d", path, rr.Code, want)
+	for _, path := range []string{"/api/auth/logout", "/api/auth/device", "/api/auth/device/poll"} {
+		r := httptest.NewRequest("POST", "https://dispatch.example.test"+path, nil)
+		r.Header.Set("Origin", "https://elsewhere.example.test")
+		r.Header.Set("Sec-Fetch-Site", "cross-site")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Errorf("%s allowed a cross-site request", path)
 		}
-	}
-}
-
-func TestCrossSiteLoginIsRejected(t *testing.T) {
-	db := testDatabase(t)
-	req := httptest.NewRequest("POST", "https://dispatch.example.test/api/auth/login", strings.NewReader("{}"))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", "https://other.example.test")
-	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	rec := httptest.NewRecorder()
-	app.New(db, "").ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("cross-site login status: %d", rec.Code)
 	}
 }

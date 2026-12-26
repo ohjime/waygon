@@ -1,8 +1,8 @@
 # Find nearby drivers and claim one ride
 
-Sign in to the [local dispatcher](http://127.0.0.1:8190/), expand **API playground** and open the browser's Network panel. These two lessons use synthetic drivers and a scratch table. They run independently. The pickup and driver positions are fixed, and no request goes to EverTransit.
+Sign in to the [local playground](http://127.0.0.1:8190/#/examples), expand **API playground** and open the browser's Network panel. These two lessons use synthetic drivers and a scratch table. They run independently. The pickup and driver positions are fixed, and no request goes to EverTransit.
 
-[App](../app/routes.go) checks the session before a request reaches [the example routes](http.go). Without a valid session both endpoints return HTTP 401. [React](../../../dispatcher/src/examples/DatabaseDemo.tsx) displays the results. You can check each response in Network without copying any session headers.
+[App](../app/routes.go) checks the session before a request reaches [the example routes](http.go). Without a valid session both endpoints return HTTP 401. [React](../../../dispatch/src/examples/DatabaseDemo.tsx) displays the results. You can check each response in Network without copying any session headers.
 
 ## Lesson 1 · Which drivers are within 5 km?
 
@@ -85,4 +85,4 @@ The race has a three-second deadline. Cleanup gets another two seconds even if t
 
 From the [repository root](../../../../README.md), use `make test-server` for [the Go integration test](../../test/examples_test.go). It checks the signed-out paths, compares the live schema with [the generated OpenAPI document](../../openapi.json), verifies the two distances and runs six independent claim races. Every race must return one winner and leave no scratch rows after the batch finishes. The test does not require the winners to alternate.
 
-For the other lessons see [the greeting handlers](http.go), [the WebSocket echo](socket.go) and [the dispatcher walkthrough](../../../dispatcher/src/examples/README.md). HTTP request and response types come from Huma. The WebSocket carries plain text frames.
+For the other lessons see [the greeting handlers](http.go), [the WebSocket echo](socket.go) and [the dispatcher walkthrough](../../../dispatch/src/examples/README.md). HTTP request and response types come from Huma. The WebSocket carries plain text frames.

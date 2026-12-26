@@ -1,0 +1,27 @@
+# The Droplet only needs Git, Make, Python and Docker. Keep compiler concurrency
+# low enough for the 4 GB host while the previous release is still running.
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web
+WORKDIR /work/src/dispatch
+COPY src/dispatch/package*.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
+COPY bin/boundaries.mjs /work/bin/boundaries.mjs
+COPY src/dispatch/ ./
+RUN NODE_OPTIONS=--max-old-space-size=384 npm run build
+
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS api
+ENV CGO_ENABLED=0 GOMAXPROCS=2 GOMEMLIMIT=512MiB
+WORKDIR /work
+COPY src/server/go.mod src/server/go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY src/server/src ./src
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -p 2 -buildvcs=false -trimpath -ldflags='-s -w' -o /dispatch ./src
+
+FROM scratch
+COPY --from=api /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=api /dispatch /dispatch
+COPY --from=web /work/src/dispatch/dist /web
+ENV STATIC_DIR=/web GOMEMLIMIT=320MiB
+USER 65532:65532
+EXPOSE 8090
+ENTRYPOINT ["/dispatch"]

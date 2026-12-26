@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"evertransit.local/server/src/app"
-	"evertransit.local/server/src/core"
+	"github.com/ohjime/waygon/src/server/src/app"
+	"github.com/ohjime/waygon/src/server/src/core"
 )
 
 // Each test gets its own schema. Only the PostGIS extension lives in public.
@@ -31,7 +31,7 @@ func testDSN(t *testing.T) string {
 
 func testDatabase(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := app.OpenDatabase(testDSN(t))
+	db, err := app.OpenDatabase(testDSN(t), true)
 	if err != nil {
 		t.Fatal(err)
 	}

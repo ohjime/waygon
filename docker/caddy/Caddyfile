@@ -1,0 +1,60 @@
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+(public) {
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+}
+
+waygon.dev {
+	import public
+	redir https://dispatch.waygon.dev{uri} permanent
+}
+
+dispatch.waygon.dev {
+	import public
+	encode zstd gzip
+	@driver path /api/auth/device /api/auth/device/*
+	respond @driver 404
+	reverse_proxy server:8090
+}
+
+api.waygon.dev {
+	import public
+	@api path /api/*
+	handle @api {
+		reverse_proxy server:8090
+	}
+	handle / {
+		rewrite * /api/health
+		reverse_proxy server:8090
+	}
+	handle {
+		respond 404
+	}
+}
+
+auth.waygon.dev {
+	import public
+	# Keep the admin console, master realm, management and metrics private.
+	@login path /realms/waygon/* /resources/*
+	handle @login {
+		reverse_proxy keycloak:8080 {
+			header_up X-Forwarded-Port 443
+			header_up -X-Forwarded-Prefix
+		}
+	}
+	handle / {
+		redir https://dispatch.waygon.dev/ 302
+	}
+	handle {
+		respond 404
+	}
+}

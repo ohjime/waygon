@@ -1,9 +1,22 @@
 #!/bin/sh
-# Separate Compose project, ports and PG volume. Leave the development demo running.
+# Separate local database and disposable identities for real browser and device flows.
 set -eu
 cd "$(dirname "$0")/../.."
-export DEMO_NAME="evertransit-check-$$" PORT=18190
-cleanup() { sh bin/compose.sh down --volumes >/dev/null; }
+test ! -f env/.env.production
+umask 077
+scratch=$(mktemp -d)
+export DEMO_NAME="waygon-check-$$" PORT=18190 KEYCLOAK_PORT=18192
+export POSTGRES_PASSWORD=$(openssl rand -hex 24)
+export POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)
+export KC_DB_PASSWORD=$(openssl rand -hex 24)
+export KC_BOOTSTRAP_ADMIN_PASSWORD=$(openssl rand -hex 24)
+export SESSION_KEY=$(openssl rand -hex 32)
+export WAYGON_CREDENTIAL_DIR="$scratch"
+cleanup() {
+    sh bin/compose.sh down --volumes >/dev/null
+    rm -rf "$scratch"
+}
 trap cleanup EXIT
-sh bin/compose.sh up --no-build -d
-PYTHONPATH="$PWD/bin" python3 -B test/auth/check.py "$DEMO_NAME"
+sh bin/compose.sh up -d --wait --wait-timeout 240 --no-build
+python3 -B docker/keycloak/provision.py --directory "$scratch"
+sh bin/vite.sh browser

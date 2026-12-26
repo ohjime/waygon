@@ -10,18 +10,22 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Path, Rect } from 'react-native-svg'
-import type { Session, User } from '@open-wagon/shared/core/auth'
+import { labels, modes, type Mode, type Session } from '../../core/models/connection'
+import type { AuthRepository } from '../../core/repositories/auth'
 import { colors, hitTarget, radii } from '../../core/theme'
 import { LoginArtwork } from './LoginArtwork'
-import { LoginForm } from './LoginForm'
+import { DeviceLogin } from './DeviceLogin'
 
 type Props = {
-  status: Exclude<Session['status'], 'signedIn'>
-  onSuccess: (user: User) => void
+  status: Exclude<Session, 'signedIn'>
+  mode: Mode
+  onMode: (mode: Mode) => void
+  auth: AuthRepository
+  onSuccess: () => void
   onRetry: () => void
 }
 
-export function SignIn({ status, onSuccess, onRetry }: Props) {
+export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props) {
   const insets = useSafeAreaInsets()
   const { height: windowHeight } = useWindowDimensions()
   const artworkHeight = Math.min(180, Math.max(90, Math.round(windowHeight * 0.21)))
@@ -70,7 +74,7 @@ export function SignIn({ status, onSuccess, onRetry }: Props) {
                     strokeLinejoin="round"
                   />
                 </Svg>
-                <Text style={styles.brandText}>Open Wagon Driver</Text>
+                <Text style={styles.brandText}>Waygon Driver</Text>
               </View>
 
               <View>
@@ -78,8 +82,19 @@ export function SignIn({ status, onSuccess, onRetry }: Props) {
                   Driver sign in
                 </Text>
                 <Text style={styles.subtitle}>
-                  Use your driver account to continue.
+                  {mode === 'mock' ? 'Explore sample trips offline.' : mode === 'local' ? 'Connect to the development server on your Mac.' : 'Connect to api.waygon.dev with your Driver account.'}
                 </Text>
+
+                {__DEV__ && (
+                  <View style={styles.switcher} accessibilityRole="radiogroup" accessibilityLabel="Connection">
+                    {modes.map(option => (
+                      <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: mode === option }}
+                        onPress={() => onMode(option)} style={[styles.mode, option === mode && styles.selected]}>
+                        <Text style={[styles.modeLabel, option === mode && styles.selectedLabel]}>{labels[option]}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
 
                 {status === 'checking' && (
                   <Text
@@ -90,7 +105,8 @@ export function SignIn({ status, onSuccess, onRetry }: Props) {
                   </Text>
                 )}
 
-                {status === 'signedOut' && <LoginForm onSuccess={onSuccess} />}
+                {status === 'localLogout' && <Text accessibilityRole="alert" style={styles.alert}>Driver signed out. Your browser session may still be active.</Text>}
+                {(status === 'signedOut' || status === 'localLogout') && <DeviceLogin auth={auth} mode={mode} onSuccess={onSuccess} />}
 
                 {status === 'unavailable' && (
                   <View>
@@ -99,7 +115,7 @@ export function SignIn({ status, onSuccess, onRetry }: Props) {
                       accessibilityLiveRegion="assertive"
                       style={styles.alert}
                     >
-                      Couldn’t check your session. Check your connection and try again.
+                      {mode === 'local' ? 'Start the Mac server with make server, then retry on the same Wi-Fi.' : 'Couldn’t check your session. Check your connection and try again.'}
                     </Text>
                     <Pressable
                       accessibilityRole="button"
@@ -116,7 +132,7 @@ export function SignIn({ status, onSuccess, onRetry }: Props) {
                 )}
               </View>
 
-              <Text style={styles.footer}>Demo account · driver@example.test</Text>
+              <Text style={styles.footer}>{mode === 'production' ? 'Production · api.waygon.dev' : mode === 'local' ? 'Local · Mac server' : 'Mock · No server connection'}</Text>
             </View>
           </View>
         </ScrollView>
@@ -126,6 +142,11 @@ export function SignIn({ status, onSuccess, onRetry }: Props) {
 }
 
 const styles = StyleSheet.create({
+  switcher: { flexDirection: 'row', backgroundColor: '#e6eeeb', padding: 4, borderRadius: 13, marginBottom: 24 },
+  mode: { minHeight: 44, flex: 1, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
+  selected: { backgroundColor: colors.navy },
+  modeLabel: { fontWeight: '600', color: colors.navy, fontSize: 14 },
+  selectedLabel: { color: colors.field },
   screen: {
     flex: 1,
     backgroundColor: colors.paper,

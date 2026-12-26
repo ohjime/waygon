@@ -39,11 +39,11 @@ type lessons struct{ db *sql.DB }
 
 // Register only captures db in handlers. Schema generation passes nil.
 func Register(mux *http.ServeMux, db *sql.DB) *huma.OpenAPI {
-	config := huma.DefaultConfig("Open Wagon examples", "1.0.0")
+	config := huma.DefaultConfig("Waygon examples", "1.0.0")
 	config.DocsPath, config.SchemasPath, config.OpenAPIPath = "", "", "/api/examples/openapi"
 	config.CreateHooks = nil
 	config.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
-		"session": {Type: "apiKey", In: "cookie", Name: "dispatcher_session"},
+		"session": {Type: "apiKey", In: "cookie", Name: "waygon_session"},
 	}
 	config.Security = []map[string][]string{{"session": {}}}
 	api := humago.New(mux, config)

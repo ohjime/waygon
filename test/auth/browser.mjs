@@ -1,19 +1,48 @@
-// Disposable local instance only. The fixture arrives on stdin and never in argv.
 import { chromium } from 'playwright-core'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
+import { checkDriver } from './mobile.mjs'
 
-const password = readFileSync(0, 'utf8').trim()
-const base = 'http://127.0.0.1:18190'
+const port = Number(process.env.PORT)
+const base = 'http://127.0.0.1:' + port
+const issuer = 'http://127.0.0.1:' + Number(process.env.KEYCLOAK_PORT)
+const preview = process.env.PREVIEW_DIR
+const home = tab => tab.getByRole('table', { name: 'Sample rides' }).waitFor()
+const logout = tab => tab.getByRole('button', { name: 'Log out', exact: true })
+const login = tab => tab.getByRole('link', { name: 'Sign in', exact: true })
+
+async function signIn(page, account) {
+  await page.locator('#username').waitFor()
+  assert.equal(new URL(page.url()).origin, issuer)
+  await page.locator('#username').fill(account)
+  const path = join(process.env.WAYGON_CREDENTIAL_DIR, account + '.txt')
+  await page.locator('#password').fill(readFileSync(path, 'utf8').trim())
+  await page.locator('#kc-login').click()
+}
+
+async function capture(page, name, width, height) {
+  if (!preview) return
+  mkdirSync(preview, { recursive: true })
+  await page.setViewportSize({ width, height })
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: join(preview, 'waygon-' + name + '.png'), animations: 'disabled' })
+}
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const context = await browser.newContext()
-  context.setDefaultTimeout(8000)
+  context.setDefaultTimeout(12000)
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', e => errors.push(e.message))
+  for (let remaining = 20; remaining > 0; remaining--) {
+    if (await context.request.get(base + '/api/health').then(r => r.ok()).catch(() => false)) break
+    await delay(500)
+  }
   await page.goto(base)
-  await page.getByLabel('Email address').waitFor()
+  await login(page).waitFor()
   assert.equal(page.url(), base + '/')
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 780 })
@@ -21,23 +50,56 @@ try {
     const position = await page.locator('.map').evaluate(el => getComputedStyle(el).position)
     assert.equal(position, width === 360 ? 'static' : 'absolute')
   }
-  const submit = page.getByRole('button', { name: 'Sign in', exact: true })
-  assert.equal(await submit.isDisabled(), true)
-  await page.locator('#email').fill('dispatcher@example.test')
-  await page.locator('#password').fill('incorrect')
-  await submit.click()
-  await page.getByRole('alert').waitFor()
-  assert.equal(await page.locator('#password').inputValue(), '')
-  await page.locator('#password').fill(password)
-  await submit.click()
-  const home = tab => tab.getByRole('heading', { name: 'Home', exact: true }).waitFor()
+  await capture(page, 'login', 1316, 915)
+  await login(page).click()
+  await signIn(page, 'dispatch')
   await home(page)
   await page.reload()
   await home(page)
-  const second = await context.newPage()
-  await second.goto(base)
-  await home(second)
-  await checkRidesPreview(context, base)
+  await capture(page, 'dispatch', 1440, 960)
+  await capture(page, 'phone', 390, 844)
+  if (preview) {
+    await logout(page).click()
+    await login(page).waitFor()
+    console.log('Saved Waygon login, desktop and narrow Dispatch screenshots in ' + preview)
+  } else {
+    // Keep the SSO provider cookie. Re-enter Dispatch without typing a second password.
+    await context.clearCookies({ name: 'waygon_session' })
+    await page.goto(base + '/auth/login')
+    await home(page)
+    const second = await context.newPage()
+    await second.goto(base)
+    await home(second)
+    await checkRidesPreview(context, base)
+    await page.goto(base + '/#/examples')
+    await checkExamples(page)
+    await page.getByRole('link', { name: 'Back to rides' }).click()
+    await home(page)
+    await page.route('**/api/auth/logout', route => route.fulfill({ status: 503 }), { times: 1 })
+    await logout(page).click()
+    await page.getByRole('alert').waitFor()
+    await home(second)
+    const result = page.waitForResponse(base + '/api/auth/logout')
+    await logout(page).click()
+    assert.equal((await result).status(), 204)
+    for (const tab of [page, second]) {
+      await login(tab).waitFor()
+      assert.equal(tab.url(), base + '/')
+    }
+    assert.equal((await context.request.get(base + '/api/auth/session')).status(), 401)
+    await login(page).click()
+    await signIn(page, 'driver')
+    await page.getByRole('alert').filter({ hasText: 'Dispatcher Admin' }).waitFor()
+    assert.equal((await context.request.get(base + '/api/auth/session')).status(), 401)
+    console.log('Dispatch passed SSO, session restore, logout retry, two-tab logout and Driver rejection.')
+    await checkDriver(browser, port, issuer, signIn)
+  }
+  assert.deepEqual(errors, [])
+} finally {
+  await browser.close()
+}
+
+async function checkExamples(page) {
   const button = name => page.getByRole('button', { name, exact: true })
   const toggle = page.getByText('API playground', { exact: true })
   await toggle.click()
@@ -117,22 +179,6 @@ try {
   await toggle.click()
   await closed
   console.log('Chrome passed all seven greeting methods and a WebSocket echo exchange.')
-  const signOut = page.getByRole('button', { name: 'Sign out' })
-  await page.route('**/api/auth/logout', route => route.fulfill({ status: 503 }))
-  await signOut.click()
-  await page.getByRole('alert').waitFor()
-  await home(second)
-  await page.unroute('**/api/auth/logout')
-  await signOut.click()
-  for (const tab of [page, second]) {
-    await tab.getByLabel('Email address').waitFor()
-    assert.equal(tab.url(), base + '/')
-  }
-  assert.equal((await context.request.get(base + '/api/auth/session')).status(), 401)
-  assert.deepEqual(errors, [])
-  console.log('Chrome passed: responsive login, Home reload, session restore, sign-out retry and two-tab logout.')
-} finally {
-  await browser.close()
 }
 
 async function checkRidesPreview(context, base) {
@@ -140,8 +186,7 @@ async function checkRidesPreview(context, base) {
   await preview.setViewportSize({ width: 1316, height: 915 })
   await preview.emulateMedia({ reducedMotion: 'reduce' })
   await preview.goto(base)
-  const open = preview.getByRole('link', { name: 'Open rides preview' })
-  await open.waitFor()
+  await home(preview)
   // Chrome can fetch the document's own favicon again on hash navigation.
   const icon = new URL(await preview.locator('link[rel="icon"]').getAttribute('href'), base)
   assert.equal(icon.origin, base)
@@ -149,10 +194,10 @@ async function checkRidesPreview(context, base) {
   const requests = []
   preview.on('request', request => {
     if (request.method() === 'GET' && request.resourceType() === 'other' && request.url() === icon.href) return
+    if (request.method() === 'GET' && request.url() === base + '/api/auth/session') return
     requests.push([request.method(), request.resourceType(), new URL(request.url()).pathname])
   })
   preview.on('websocket', () => requests.push('websocket'))
-  await open.click()
   const table = preview.getByRole('table', { name: 'Sample rides' })
   const rows = table.locator('tbody tr')
   await rows.first().waitFor()
@@ -191,8 +236,7 @@ async function checkRidesPreview(context, base) {
   await newBooking.click()
   assert.equal((await dialog.boundingBox()).width, 390)
   await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await preview.getByRole('link', { name: 'Back to Home' }).click()
-  await open.waitFor()
+  assert.ok(await logout(preview).evaluate(el => el.getBoundingClientRect().right <= innerWidth))
   assert.deepEqual(requests, [])
   await preview.close()
   console.log('Rides preview passed mock paging, left booking, right reservation, inert controls and zero data requests.')

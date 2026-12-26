@@ -1,9 +1,9 @@
-import type { HttpClient } from '@open-wagon/shared/core/clients/http'
+import type { Send } from '../clients/http'
 
 type NearbyDriver = { id: string; meters: number }
 type Attempt = { driver: string; claimed: boolean }
 
-export function createExamplesProvider(send: HttpClient) {
+export function createExamplesProvider(send: Send) {
   return {
     async nearby(): Promise<NearbyDriver[] | 'expired'> {
       const response = await send('/api/examples/nearby', { method: 'GET' })

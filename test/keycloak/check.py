@@ -1,6 +1,7 @@
 """Probe local Keycloak before and after a restart. Never submit credentials."""
 import http.client
 import json
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -11,9 +12,9 @@ port = urlsplit(base).port
 if not port or base != f"http://127.0.0.1:{port}":
     sys.exit("Expected a loopback Keycloak URL with an explicit port")
 
-realm = "/realms/open-wagon"
+realm = "/realms/waygon"
 oidc = realm + "/protocol/openid-connect"
-callback = "http://127.0.0.1:8190/auth/callback"
+callback = f"http://127.0.0.1:{int(os.getenv('PORT', '8190'))}/auth/callback"
 
 
 def get(path, expected=200):
@@ -31,9 +32,10 @@ def get(path, expected=200):
 
 metadata = json.loads(get(realm + "/.well-known/openid-configuration")[0])
 for field, path in (("issuer", realm), ("authorization_endpoint", oidc + "/auth"),
-                    ("token_endpoint", oidc + "/token"), ("jwks_uri", oidc + "/certs")):
+                    ("token_endpoint", oidc + "/token"), ("jwks_uri", oidc + "/certs"),
+                    ("device_authorization_endpoint", oidc + "/auth/device")):
     if metadata.get(field) != base + path:
-        sys.exit(f"Unexpected Open Wagon discovery field {field}")
+        sys.exit(f"Unexpected Waygon discovery field {field}")
 
 keys = json.loads(get(oidc + "/certs")[0])["keys"]
 signers = sorted(k["kid"] for k in keys if k.get("use") == "sig" and k.get("kid"))
@@ -47,17 +49,17 @@ if len(sys.argv) > 2:
     else:
         snapshot.write_text(json.dumps(signers))
 
-params = dict(client_id="dispatcher", redirect_uri=callback, response_type="code", scope="openid")
+params = dict(client_id="dispatch", redirect_uri=callback, response_type="code", scope="openid")
 auth = oidc + "/auth?" + urlencode(params)
 # Only open the login page. No code is exchanged, so a random 43-character challenge suffices.
 challenge = secrets.token_urlsafe(32)
 body, _ = get(auth + "&code_challenge_method=S256&code_challenge=" + challenge)
 if b'id="kc-form-login"' not in body:
-    sys.exit("Dispatcher login form missing")
+    sys.exit("Dispatch login form missing")
 
 for query in ("", "&code_challenge_method=plain&code_challenge=" + challenge):
     _, location = get(auth + query, expected=302)
     error = parse_qs(urlsplit(location).query).get("error")
     if not location.startswith(callback + "?") or error != ["invalid_request"]:
-        sys.exit("Expected dispatcher to reject missing or plain PKCE")
-print("Keycloak discovery, signing keys, dispatcher login form and S256 enforcement passed.")
+        sys.exit("Expected dispatch to reject missing or plain PKCE")
+print("Keycloak discovery, signing keys, dispatch login form and S256 enforcement passed.")

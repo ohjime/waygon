@@ -1,31 +1,15 @@
-# Go server
+# Waygon server
 
-Run `make server` at the [root](../../README.md), sign in to the [local dispatcher](http://127.0.0.1:8190/) and open **API playground**. Start with [two small SQL examples](src/examples/README.md). You can also run both on [Open Wagon Driver](../driver/src/examples/README.md).
+The [Go entry point](src/main.go) calls [App](src/app/README.md). Compose runs `/dispatch migrate` before starting the web service. It creates the application session table. Local development also initializes example tables. The server uses a restricted PostgreSQL role. Keycloak has a separate database and role on the same instance.
 
-## What starts up?
+| Route | Purpose |
+| --- | --- |
+| `GET /api/health` | Reach Go and check PostgreSQL |
+| `GET /auth/login` and `GET /auth/callback` | Dispatch authorization code flow with PKCE |
+| `POST /api/auth/device` and `POST /api/auth/device/poll` | Start and confirm Driver browser approval |
+| `GET /api/auth/session` | Return the current user and role or 401 |
+| `POST /api/auth/logout` | Revoke the application session and end single sign-on |
 
-1. [Compose](../../docker/docker-compose.yml) waits for PostgreSQL. On a new volume, [the database initializer](../../docker/db/init.sh) enables PostGIS and creates a restricted login for Go.
-2. The release container runs `/dispatch migrate`. [App](src/app/start.go) opens a connection through [Core](src/core/store.go), asks [Auth](src/features/auth/auth.go) and [Examples](src/examples/claim.go) to prepare their own tables, then exits. This handles fresh databases and repeat runs with the same schema.
-3. The server starts [main.go](src/main.go). App opens a pool of at most eight PostgreSQL connections and [registers routes](src/app/routes.go). The packaged build also serves the Vite files from `STATIC_DIR`. [Local provisioning](../../bin/provision.py) sets up one synthetic account per role.
+[Auth](src/features/auth/) verifies issuer, signature, audience, client, expiry and role. Login state binds the browser callback to a verifier and nonce. The API stores a digest of a random session identifier and encrypts the Keycloak grant at rest. A refresh obtains a lock on that session only. The app's maximum session lifetime is eight hours. See [the workflow](../../docs/plan/gemini/02-dispatch-authentication.md).
 
-[How this follows CoSound](../../docker/README.md) · [Why App coordinates these steps](src/app/README.md)
-
-## What can I call?
-
-| Request | Where to look | Result |
-| --- | --- | --- |
-| `POST /api/auth/login` | [login.go](src/features/auth/login.go) | Verify the selected account, store the session digest and return an HttpOnly cookie |
-| `GET /api/auth/session` | [auth.go](src/features/auth/auth.go) | Return the current identity, or 401 if signed out |
-| `POST /api/auth/logout` | [session.go](src/features/auth/session.go) | Revoke the session, clear the cookie and return 204 |
-| `GET /api/examples/nearby` | [nearby.go](src/examples/nearby.go) | Find the two synthetic drivers within 5 km |
-| `POST /api/examples/claim` | [claim.go](src/examples/claim.go) | Run two conditional updates on one scratch row and return the winner |
-| Seven methods at `/api/examples/greeting` | [http.go](src/examples/http.go) | Read or change a sample greeting held in memory |
-| `GET /api/examples/socket` | [socket.go](src/examples/socket.go) | Upgrade to a WebSocket and check the session again before each echo |
-
-The driver bridge selects the Driver login. The web login defaults to Dispatcher Admin. Go uses the role stored with the session to authorize example requests. Both roles can run the two SQL lessons. The greeting and echo require Dispatcher Admin.
-
-## Verify a change
-
-- Run `make generate` and `make check-generated` from the root after server changes. The [OpenAPI document](openapi.json) covers the seven greeting operations and the two database lessons. Exporting it needs no database or running server. See [how the dispatcher uses the generated types](../dispatcher/src/examples/README.md).
-- Run `make lint-server` for the [import rules](test/boundaries_test.go). Main imports App. Only App can combine features and examples. Core is independent. Each feature and the separate examples package can import their own code and Core.
-- Run `make test-server` for formatting, vet, boundaries and race tests with disposable PostGIS. Run `make check` for the [browser and phone bridge tests](../../test/README.md).
+[Examples](src/examples/README.md) run only with `ENABLE_EXAMPLES=true` in the local environment. Their HTTP schema comes from Huma. Run `make generate` and `make check-generated` after Go changes. Check [the contract](openapi.json) and generated Dispatch types together. Run `make test-server` and `make check` from the root. The latter uses a separate local database and real Keycloak.

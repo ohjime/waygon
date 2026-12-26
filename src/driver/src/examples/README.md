@@ -1,6 +1,6 @@
 # Two lessons on the Driver phone
 
-Sign in as `driver@example.test` in [Open Wagon Driver](../../README.md). On Home, expand **Examples**. Both buttons use synthetic records in the local Go demo. No location permission is required.
+In [Waygon Driver](../../README.md) choose **Mock** for offline fixtures or **Local** for the Go examples. On Home, expand **Examples**. No location permission is required. The steps below follow Local. Production hides these controls.
 
 ## 1. Find nearby drivers
 
@@ -11,7 +11,7 @@ Tap **Find nearby drivers**. D1 should read **1.11 km**, followed by D2 at **3.3
 3. The [PostGIS query](../../../server/src/examples/nearby.go) checks the 5,000 metre radius. D3 is farther away, so it never reaches the phone.
 4. The provider checks that each ID is a string and each distance is a valid number. [The repository](../core/repositories/examples.ts) divides metres by 1,000. The view rounds the result to two decimal places.
 
-Compare D1 on the [web dispatcher](../../../dispatcher/src/examples/nearby.md). The web app displays 1,113 m. That difference is presentation. Both clients read the same response.
+Compare D1 on the [web dispatcher](../../../dispatch/src/examples/nearby.md). The web app displays 1,113 m. That difference is presentation. Both clients read the same response.
 
 ## 2. Run a claim race
 
@@ -23,4 +23,4 @@ The repository checks that the returned winner agrees with the two attempts. The
 
 If the session expires, Go returns 401. The provider reports that the session expired and [App](../app/App.tsx) returns to sign-in. A network or database failure should let you retry. A temporarily unavailable database says nothing about who won a race. The [component tests](../../test/auth.test.tsx) and [bridge test](../../../../test/auth/mobile.mjs) exercise these boundaries with synthetic data.
 
-[Database walkthrough](../../../server/src/examples/README.md) · [Web examples](../../../dispatcher/src/examples/README.md)
+[Database walkthrough](../../../server/src/examples/README.md) · [Web examples](../../../dispatch/src/examples/README.md)
