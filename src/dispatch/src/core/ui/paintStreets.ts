@@ -1,4 +1,4 @@
-import { project, type View, type Size, type Ring, clamp } from '../models/map.ts'
+import { type Area, type Drawing, project, type View, type Size, type Ring, clamp } from '../models/map.ts'
 import type { Point } from '../models/rides.ts'
 import type { StreetMap } from '../repositories/operations.ts'
 
@@ -37,6 +37,8 @@ export function paintStreets(
   data: StreetMap | null,
   route: Point[],
   ring?: Ring,
+  areas?: Area[],
+  drawing?: Drawing,
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
@@ -85,7 +87,54 @@ export function paintStreets(
     ctx.lineWidth = 2
     ctx.stroke()
   }
+  for (const { paths, tint } of areas ?? []) {
+    ctx.beginPath()
+    for (const path of paths) {
+      path.forEach((point, i) => {
+        const { x, y } = xy(point)
+        if (!i) ctx.moveTo(x, y)
+        else ctx.lineTo(x, y)
+      })
+      ctx.closePath()
+    }
+    ctx.fillStyle = tint + '39'
+    ctx.strokeStyle = tint
+    ctx.lineWidth = 2
+    ctx.fill('evenodd')
+    ctx.stroke()
+  }
   drawNames(ctx, labels)
+  if (drawing?.points.length) {
+    ctx.beginPath()
+    const points = drawing.points.map(xy)
+    for (const [i, { x, y }] of points.entries()) {
+      if (!i) ctx.moveTo(x, y)
+      else ctx.lineTo(x, y)
+    }
+    ctx.strokeStyle = '#1663bb'
+    ctx.lineWidth = 3
+    ctx.stroke()
+    if (points.length >= 3) {
+      ctx.fillStyle = '#2489ee35'
+      ctx.fill()
+      ctx.save()
+      ctx.setLineDash([4, 4])
+      ctx.beginPath()
+      ctx.moveTo(points.at(-1)!.x, points.at(-1)!.y)
+      ctx.lineTo(points[0].x, points[0].y)
+      ctx.stroke()
+      ctx.restore()
+    }
+    for (const [i, { x, y }] of points.entries()) {
+      ctx.beginPath()
+      ctx.arc(x, y, i ? 5 : 7, 0, Math.PI * 2)
+      ctx.strokeStyle = i ? '#1663bb' : '#236b42'
+      ctx.fillStyle = i ? '#fff' : '#80e49d'
+      ctx.lineWidth = 2
+      ctx.fill()
+      ctx.stroke()
+    }
+  }
   if (route.length >= 2) {
     ctx.beginPath()
     route.forEach((p, i) => {

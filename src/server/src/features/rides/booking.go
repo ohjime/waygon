@@ -41,8 +41,11 @@ func (b *Booking) validate() (time.Time, error) {
 		}
 	}
 	count := len(digits.FindAllString(g.Phone, -1))
-	if !phone.MatchString(g.Phone) || count < 7 || count > 15 {
+	if g.Phone != "" && (!phone.MatchString(g.Phone) || count < 7 || count > 15) {
 		return time.Time{}, invalid("Enter a phone number with 7 to 15 digits.")
+	}
+	if b.EmailConsent && g.Email == "" {
+		return time.Time{}, invalid("Add an email address before confirming passenger email consent.")
 	}
 	if g.Email != "" {
 		address, err := mail.ParseAddress(g.Email)
@@ -61,6 +64,20 @@ func (b *Booking) validate() (time.Time, error) {
 	return at, nil
 }
 
+func (b Booking) checkPhone(ctx context.Context, tx *sql.Tx) error {
+	if b.Guest.Phone != "" {
+		return nil
+	}
+	cfg, err := core.Settings(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if !cfg.PhoneOptional {
+		return invalid("Enter the passenger phone number.")
+	}
+	return nil
+}
+
 func (b Booking) fareRequest(at time.Time) core.FareRequest {
 	if len(b.Stops) == 0 {
 		b.Stops = nil
@@ -68,10 +85,17 @@ func (b Booking) fareRequest(at time.Time) core.FareRequest {
 	if len(b.Surcharges) == 0 {
 		b.Surcharges = nil
 	}
-	return core.FareRequest{TripOptions: b.TripOptions, At: at, Passengers: b.Passengers, Payment: b.Payment, Service: b.Service, Coupon: b.Coupon, Destination: b.Destination != "", Rates: b.Rates}
+	var guestPhone string
+	if b.Coupon != "" {
+		guestPhone = b.Guest.Phone
+	}
+	return core.FareRequest{GuestPhone: guestPhone, TripOptions: b.TripOptions, At: at, Passengers: b.Passengers, Payment: b.Payment, Service: b.Service, Coupon: b.Coupon, Destination: b.Destination != "", Rates: b.Rates}
 }
 
-func (s *service) quote(ctx context.Context, in *struct{ Body Booking }) (*response[core.Fare], error) {
+func (s *service) quote(ctx context.Context, in *struct {
+	Body   Booking
+	RideID string `query:"rideId" maxLength:"32"`
+}) (*response[core.Fare], error) {
 	at, err := in.Body.validate()
 	if err != nil {
 		return nil, err
@@ -81,7 +105,12 @@ func (s *service) quote(ctx context.Context, in *struct{ Body Booking }) (*respo
 		return nil, unavailable()
 	}
 	defer tx.Rollback()
-	fare, err := s.Estimate(ctx, tx, in.Body.fareRequest(at))
+	if err := in.Body.checkPhone(ctx, tx); err != nil {
+		return nil, err
+	}
+	request := in.Body.fareRequest(at)
+	request.RideID = in.RideID
+	fare, err := s.Estimate(ctx, tx, request)
 	if err != nil {
 		return nil, err
 	}
@@ -92,6 +121,9 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	var a change
 	at, err := c.Booking.validate()
 	if err != nil {
+		return a, err
+	}
+	if err := c.Booking.checkPhone(ctx, tx); err != nil {
 		return a, err
 	}
 	if c.Driver != "" {
@@ -123,12 +155,34 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		fresh = old.PickupLocal != c.Booking.PickupLocal || !reflect.DeepEqual(old.fareRequest(at), c.Booking.fareRequest(at)) || len(prior) == 0
 	}
 	if fresh {
-		fare, err = deps.Estimate(ctx, tx, c.Booking.fareRequest(at))
+		request := c.Booking.fareRequest(at)
+		request.RideID = c.ID
+		fare, err = deps.Estimate(ctx, tx, request)
 		if err != nil {
 			return a, err
 		}
 		prior, _ = json.Marshal(fare)
 		c.Booking.ServiceID, c.Booking.Service = fare.ServiceID, fare.Service
+	}
+	if c.Driver != "" && (fresh || a.previous != c.Driver) {
+		var assigned core.Fare
+		if json.Unmarshal(prior, &assigned) != nil {
+			return a, unavailable()
+		}
+		if len(assigned.VehicleTypes)+len(assigned.Requirements) > 0 {
+			var ok bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ride_drivers d JOIN fleet_members m ON m.id=d.id
+    JOIN directory v ON v.id::text=coalesce(d.vehicle_id::text,m.preferences->>'vehicleId')
+    WHERE d.id=$1 AND v.kind='vehicle' AND NOT v.archived AND v.data->>'status'='active'
+    AND (v.data->>'capacity')::int>=$2
+    AND (coalesce(cardinality($3::text[]),0)=0 OR v.data->>'vehicleType'=ANY($3::text[]))
+    AND coalesce(v.data->'features','[]'::jsonb) ?& coalesce($4::text[],'{}'::text[]))`, c.Driver, c.Booking.Passengers, assigned.VehicleTypes, assigned.Requirements).Scan(&ok); err != nil {
+				return a, unavailable()
+			}
+			if !ok {
+				return a, invalid("Choose a driver with a vehicle that meets this service’s capacity, type and equipment requirements.")
+			}
+		}
 	}
 	raw, err := json.Marshal(c.Booking)
 	if err != nil {
@@ -145,6 +199,13 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	}
 	if err != nil {
 		return a, unavailable()
+	}
+	if fresh && fare.CouponID != "" {
+		request := c.Booking.fareRequest(at)
+		request.RideID = a.ID
+		if err := deps.Redeem(ctx, tx, fare, request); err != nil {
+			return a, err
+		}
 	}
 	return a, nil
 }

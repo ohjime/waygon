@@ -26,6 +26,26 @@ jest.mock('expo-constants', () => ({
   expoConfig: { extra: { waygonPush: { ios: true, android: true } } },
 }))
 
+it('validates service-specific close fields and only sends editable surcharge changes', () => {
+  const service = {
+    passengers: 2,
+    driverMeter: true,
+    confirmPassengers: true,
+    editableFees: [{ index: 1, label: 'Entry', amount: 500 }],
+  }
+  const terms = { ...initialTerms, fare: '28' }
+  expect(() => adjustments(initialTerms, mockPolicy, service)).toThrow('metered')
+  expect(() => adjustments(terms, mockPolicy, service, '3')).toThrow('passenger count')
+  expect(adjustments(terms, mockPolicy, service, '2', { 0: '99', 1: '4.25' })).toMatchObject({
+    count: 2,
+    fareCents: 2800,
+    feeChanges: [{ index: 1, amount: 425 }],
+  })
+  expect(
+    adjustments(terms, { ...mockPolicy, addSurcharges: false }, service, '2', { 1: '3' }).feeChanges,
+  ).toBeUndefined()
+})
+
 const press = async (label: string) => fireEvent.press(await screen.findByText(label))
 async function app(send: Send) {
   await render(<App startMode="local" connect={(mode) => createRepositories(mode, send)} />)
@@ -164,6 +184,9 @@ test('mock profile selects a vehicle offline, never opens other apps and records
   await render(<App startMode="mock" />)
   await press('Open mock driver')
   await press('My profile')
+  const emailLabel = 'Email me assignments and pickup reminders'
+  expect(screen.getByLabelText(emailLabel).props.value).toBe(false)
+  await fireEvent(screen.getByLabelText(emailLabel), 'valueChange', true)
   await press('Van 01 · 5 seats')
   await press('Waze')
   await fireEvent.changeText(screen.getByLabelText('First name'), 'D2')
@@ -172,6 +195,7 @@ test('mock profile selects a vehicle offline, never opens other apps and records
   await press('Go online')
   await press('My profile')
   expect(await screen.findByDisplayValue('D2')).toBeTruthy()
+  expect(screen.getByLabelText(emailLabel).props.value).toBe(true)
   expect(screen.getByText('Go offline before switching vehicles.')).toBeTruthy()
   await press('Close')
   await press('Navigate')

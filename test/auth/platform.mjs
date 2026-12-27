@@ -18,7 +18,6 @@ const routes = {
   map: 'Map',
   customers: 'Customers',
   corporate: 'Accounts',
-  affiliate: 'Affiliates',
   drivers: 'Drivers',
   vehicles: 'Vehicles',
   reports: 'Reports',
@@ -44,6 +43,164 @@ const act = async (p, url, method, trigger, status = 200) => {
   ])
   assert.equal(response.status(), status, method + ' ' + new URL(url).pathname)
   return response.json()
+}
+
+async function checkProcessor(p, api, goto) {
+  const view = api + 'billing/processor?*'
+  const cards = api + 'billing/cards'
+  await button(p, /Sample P3/).click()
+  const customer = dialog(p, 'Edit Customer')
+  await customer.getByText(/Stripe is off/).waitFor()
+  assert.equal(await button(customer, 'Add card').count(), 0)
+  await button(customer, 'Close').click()
+  const fake = (route) => {
+    const q = new URL(route.request().url()).searchParams
+    const mode = q.get('view')
+    const shared = { enabled: true, live: false }
+    if (mode === 'cards') {
+      assert.ok(q.get('customer'))
+      return route.fulfill({
+        json: {
+          ...shared,
+          linked: true,
+          cards: [{ brand: 'Sample card', last4: '1234', month: 5, year: 2030, funding: 'credit' }],
+        },
+      })
+    }
+    const item = { id: 'sample', status: 'paid', currency: 'CAD', amount: 1000, date: '2026-12-20T17:00:00Z' }
+    if (mode === 'banking')
+      return route.fulfill({
+        json: {
+          ...shared,
+          bank: { submitted: true, charges: true, payouts: false, pending: 1, due: 0 },
+          items: [item],
+        },
+      })
+    assert.equal(mode, 'disputes')
+    return route.fulfill({
+      json: { ...shared, items: [{ ...item, reason: 'duplicate', status: 'needs_response' }] },
+    })
+  }
+  await p.route(view, fake)
+  let attempts = 0
+  const setup = (route) => {
+    attempts++
+    const command = route.request().postDataJSON()
+    assert.equal(command.consent, true)
+    assert.equal(command.action, 'add')
+    assert.equal(command.live, false)
+    return route.fulfill({ json: { url: 'https://checkout.stripe.com/example-test' } })
+  }
+  await p.route(cards, setup)
+  await button(p, /Sample P3/).click()
+  await customer.getByText(/Sample card •••• 1234/).waitFor()
+  assert.equal(await button(customer, 'Add card').isDisabled(), true)
+  await customer.getByLabel(/The customer authorizes/).check()
+  await button(customer, 'Add card').click()
+  const link = customer.getByRole('link', { name: /Continue in Stripe/ })
+  assert.equal(await link.getAttribute('href'), 'https://checkout.stripe.com/example-test')
+  assert.equal(attempts, 1)
+  await button(customer, 'Close').click()
+  await goto('settings/banking')
+  await p.getByText('In review', { exact: true }).waitFor()
+  const bank = p.getByRole('region', { name: 'Recent payouts' })
+  await bank.getByText('sample', { exact: true }).waitFor()
+  await button(bank, 'Edit banking details').click()
+  const modal = dialog(p, 'Edit banking details')
+  await modal.getByLabel('Bank name').fill('Fictional Bank')
+  await modal.getByLabel('Last four digits').fill('1278')
+  await act(p, api + 'settings', 'PUT', () => button(modal, 'Save').click())
+  await bank.getByText(/Fictional Bank/).waitFor()
+  await goto('billing/disputes')
+  await p.getByRole('region', { name: 'Stripe disputes' }).getByText('duplicate').waitFor()
+  await p.unroute(view, fake)
+  await p.unroute(cards, setup)
+  console.log(
+    'Chrome verified disabled payments, masked cards, explicit setup consent, banking details and read-only disputes with local responses.',
+  )
+}
+
+async function checkPricing(p, api, goto) {
+  const path = api + 'pricing'
+  await goto('pricing/zones')
+  await button(p, 'Add Zone').click()
+  await p.getByLabel('Name', { exact: true }).fill('Test District')
+  await button(p, 'Draw New Shape').click()
+  const canvas = p.locator('.zone-map canvas')
+  await canvas.waitFor()
+  const bounds = await canvas.boundingBox()
+  for (const [x, y] of [
+    [0.3, 0.3],
+    [0.6, 0.3],
+    [0.55, 0.65],
+    [0.3, 0.3],
+  ]) {
+    await canvas.click({ position: { x: bounds.width * x, y: bounds.height * y } })
+  }
+  await button(p, 'Edit Shape 1').click()
+  await button(p, 'Undo point').click()
+  assert.equal(await button(p, 'Done Drawing').isDisabled(), true)
+  await canvas.click({ position: { x: bounds.width * 0.5, y: bounds.height * 0.6 } })
+  await button(p, 'Done Drawing').click()
+  if (process.env.WAYGON_POSTAL_CHECK === '1') {
+    await button(p, 'Enter Postal Code').click()
+    const postal = dialog(p, 'Enter Postal Code')
+    await postal.getByLabel('Postal Code', { exact: true }).fill('T5J 1A1')
+    await button(postal, 'Add to Map').click()
+    await p.getByText('CA T5J', { exact: true }).waitFor()
+    await button(p, 'Enter Postal Code').click()
+    await postal.getByLabel('Country').selectOption('US')
+    await postal.getByLabel('Postal Code', { exact: true }).fill('10001')
+    await button(postal, 'Add to Map').click()
+    await p.getByText('US 10001', { exact: true }).waitFor()
+    await button(p, 'Remove US 10001').click()
+  }
+  const zone = await act(p, path, 'PUT', () => button(p, 'Save').click())
+  await button(p, 'Hide Test District on map').click()
+  await button(p, 'Show Test District on map').click()
+  await p.setViewportSize({ width: 390, height: 844 })
+  await button(p, 'Test District').click()
+  await button(p, 'Edit Shape 1').waitFor()
+  assert.ok((await canvas.boundingBox()).height > 250)
+  await button(p, 'Back').click()
+  await p.setViewportSize({ width: 1280, height: 820 })
+  await goto('pricing/rateGroups')
+  await button(p, 'New').click()
+  const group = dialog(p, 'New Rate Group')
+  await group.getByLabel('Name *', { exact: true }).fill('Test tariff')
+  await act(p, path, 'PUT', () => button(group, 'Create').click())
+  await button(p, '+ New Rate').click()
+  const rate = dialog(p, 'New Custom Rate')
+  await rate.getByRole('combobox', { name: 'Start Zone', exact: true }).selectOption(zone.id)
+  await rate.getByLabel('Rate Name').fill('One way')
+  await rate.getByLabel('Flat fare', { exact: true }).fill('12.34')
+  await act(p, path, 'PUT', () => button(rate, 'Save').click())
+  await button(p, 'One way').waitFor()
+  const download = p.waitForEvent('download')
+  await button(p, 'Download CSV').click()
+  assert.equal((await download).suggestedFilename(), 'rate-group.csv')
+  await button(p, 'Upload CSV').click()
+  const upload = dialog(p, 'Upload CSV')
+  await upload
+    .getByLabel('Choose rates CSV')
+    .setInputFiles({
+      name: 'rates.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('Name,Start Zone,End Zone,Base Fare\nFrom district,Test District,,12.40\n'),
+    })
+  await act(p, path, 'PUT', () => button(upload, 'Replace rates').click())
+  await button(p, 'From district').waitFor()
+  await goto('pricing/coupons')
+  await button(p, 'New Coupon').click()
+  await p.getByLabel('Code *', { exact: true }).fill('TESTCODE')
+  await p.getByLabel('Discount *', { exact: true }).fill('10')
+  await p.getByLabel('Unlimited').first().uncheck()
+  await act(p, path, 'PUT', () => button(p, 'Save').click())
+  await button(p, /TESTCODE/).waitFor()
+  console.log(
+    'Chrome verified shape drawing, reopening, rate-group CSV round trip and coupon limits.',
+    process.env.WAYGON_POSTAL_CHECK === '1' ? 'Canadian and US boundaries verified.' : 'Postal index absent.',
+  )
 }
 
 // Only test/auth/run.sh creates this disposable fleet. Refuse to seed a
@@ -99,7 +256,7 @@ export async function checkPlatform(context, base) {
   assert.deepEqual(errors, [])
   assert.deepEqual([...network], [])
   console.log(
-    'Chrome rendered 30 Dispatch routes. Ledger filters follow the active section. No Google traffic while disabled.',
+    'Chrome rendered all Dispatch routes. Ledger filters follow the active section. No Google traffic while disabled.',
   )
 
   await checkMaps(context, base)
@@ -115,21 +272,26 @@ export async function checkPlatform(context, base) {
   }
   await editor.getByLabel('Last name').fill('P3')
   await editor.getByLabel('Phone').fill('7805550100')
-  await editor.getByLabel('Email').fill('sample@example.test')
+  await editor.getByLabel('Email', { exact: true }).fill('sample@example.test')
   await act(p, api + 'directory', 'PUT', () => button(editor, 'Save').click())
   await button(p, /Sample P3/).waitFor()
   await p.reload()
   await button(p, /Sample P3/).waitFor()
+  await checkProcessor(p, api, goto)
   await goto('pricing/serviceLevels')
-  await button(p, '+ Add Service Level').click()
-  const service = dialog(p, 'Add Service Level')
-  await service.getByLabel('Name', { exact: true }).fill('Standard shuttle')
-  await service.getByRole('spinbutton', { name: 'Flat fare' }).fill('18.95')
-  const level = await act(p, api + 'pricing', 'PUT', () => button(service, 'Save').click())
-  await button(p, /Standard shuttle/).waitFor()
+  await button(p, 'New').click()
+  const service = dialog(p, 'New Service Level')
+  await service.getByLabel('Name *', { exact: true }).fill('Standard shuttle')
+  const level = await act(p, api + 'pricing', 'PUT', () => button(service, 'Create').click())
+  const pricing = p.getByRole('form', { name: 'Service level settings' })
+  await pricing.getByRole('spinbutton', { name: 'Base fare' }).fill('18.95')
+  await act(p, api + 'pricing', 'PUT', () => button(pricing, 'Save').click())
+  await button(p, 'Back').or(button(p, '‹ Back')).first().click()
+  await button(p, 'Standard shuttle').waitFor()
   await checkEditors(p, level.id)
+  await checkPricing(p, api, goto)
   await goto('settings/company')
-  const company = p.getByLabel('Company name')
+  const company = p.getByLabel('Company name', { exact: true })
   const name = await company.inputValue()
   await company.fill('Unsaved')
   p.once('dialog', (d) => d.dismiss())
@@ -158,6 +320,11 @@ export async function checkPlatform(context, base) {
     })
     await form.goto(base + '/schedule/' + channel)
     await form.getByRole('combobox', { name: /Service/ }).selectOption(level.id)
+    if (channel === 'concierge') {
+      await form.getByLabel('Organization').fill('Sample group')
+      await form.getByLabel('Your name').fill('Sample booker')
+      await form.getByLabel('Work email').fill('contact@example.test')
+    }
     await form.getByLabel('First name').fill('Widget')
     await form.getByLabel('Last name').fill('P4')
     await form.getByLabel('Phone').fill('7805550101')
@@ -176,6 +343,7 @@ export async function checkPlatform(context, base) {
   }
   const incoming = await (await context.request.get(api + 'requests')).json()
   assert.equal(incoming.requests.filter((r) => r.decision === 'pending').length, 2)
+  assert.equal(incoming.requests.find((r) => r.channel === 'concierge').booker.name, 'Sample booker')
   await goto('rides/uploads')
   await p
     .getByText(/Widget P4/)
@@ -260,9 +428,13 @@ export async function checkPlatform(context, base) {
   await button(p.locator('.desk-page'), id).waitFor()
   await goto('reports')
   await p.route(api + 'reports/*', (route) => route.fulfill({ status: 503, json: {} }), { times: 1 })
-  await act(p, api + 'reports', 'POST', () => button(p, 'Generate report').click())
+  const reportDownload = p.waitForEvent('download')
+  await act(p, api + 'reports', 'POST', () => button(p, 'Custom Report (CSV)').click())
   await button(p.locator('.report-lines'), 'Retry').click()
   await p.getByRole('table', { name: 'Report results' }).waitFor()
+  assert.match((await reportDownload).suggestedFilename(), /^report-trips-.*\.csv$/)
+  await button(p, 'View Report History').click()
+  await p.getByRole('complementary', { name: 'Saved reports' }).waitFor()
   assert.deepEqual(errors, [])
   assert.deepEqual([...network], [])
   await p.close()

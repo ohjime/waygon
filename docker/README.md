@@ -28,6 +28,12 @@ An interactive `ssh waygon` can also run `make docker-deploy` in `/opt/waygon-pr
 
 For intentional base-image maintenance, review the image versions and use `make docker-deploy REBUILD=1` during a maintenance window. A forced build can restart identity and database services. Ordinary releases use the cached images.
 
+## Postal boundaries
+
+Use `make postal-index` on the developer host to build the public Statistics Canada 2021 and US Census 2020 data under `env/map/postal-v1.zip`. The [builder](../bin/postal.py) checks the source editions and counts. `make postal-stage` transfers only the reviewed index, under the production deployment lock, and checks its SHA-256. It leaves an existing index intact and fails on a different digest. Review a new edition before changing the pinned digest. Run the normal deployment after staging.
+
+Production reads the archive from the existing map mount beside the street index. The server opens the archive on first lookup. Restart the server after adding an index to an already running installation. Local Docker images include the archive when present during build. PostGIS keeps saved coverage even if the source archive is absent. The file, upstream downloads and build outputs stay outside Git.
+
 ## Releasing the first ride workflow
 
 The [release step](../src/server/src/app/start.go) adds [ride tables](../src/server/src/features/rides/schema.sql) to the existing application database. It leaves identities and stored sessions intact. It does not seed trips. A driver appears in the dispatch roster after initially going online. A new board can therefore be empty even when sign-in works.

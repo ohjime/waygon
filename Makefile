@@ -111,6 +111,14 @@ docker-env:
 	@python3 -B bin/setup_env.py
 	@mkdir -p env/map
 
+.PHONY: postal-stage
+postal-stage:
+	sh bin/postal-stage.sh
+
+.PHONY: postal-index
+postal-index:
+	uv run --no-project --with pyshp==2.3.1 --with shapely==2.1.2 python bin/postal.py
+
 .PHONY: map-index
 map-index:
 	python3 -B bin/edmonton.py

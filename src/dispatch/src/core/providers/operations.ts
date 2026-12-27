@@ -25,8 +25,12 @@ export function createOperationsProvider(
     deliveries: (id: string) => decode(api.GET('/api/dispatch/rides/{id}/deliveries', { params: path(id) })),
     notifyGuest: (id: string, body: Schema['NotifyGuest']) =>
       decode(api.POST('/api/dispatch/rides/{id}/notify', { body, params: path(id) })),
-    checkout: (body: Schema['CheckoutRequest']) => decode(api.POST('/api/dispatch/billing/checkout', { body })),
+    checkout: (body: Schema['CheckoutRequest']) =>
+      decode(api.POST('/api/dispatch/billing/checkout', { body })),
+    postal: (country: 'CA' | 'US', code: string) =>
+      decode(api.GET('/api/dispatch/pricing/postal', { params: { query: { country, code } } })),
     settings: () => decode(api.GET('/api/dispatch/settings')),
+    branding: () => decode(api.GET('/api/dispatch/branding')),
     saveSettings: (body: Schema['UpdateSettings']) => decode(api.PUT('/api/dispatch/settings', { body })),
     directory: () => decode(api.GET('/api/dispatch/directory')),
     saveEntry: (body: Schema['DirectoryChange']) => decode(api.PUT('/api/dispatch/directory', { body })),
@@ -34,15 +38,22 @@ export function createOperationsProvider(
     saveMember: (body: Schema['MemberChange']) => decode(api.PUT('/api/dispatch/members', { body })),
     offline: (body: Schema['StopShift']) => decode(api.POST('/api/dispatch/members/offline', { body })),
     catalog: () => decode(api.GET('/api/dispatch/pricing')),
+    order: (body: Schema['ServiceOrder']) => decode(api.PUT('/api/dispatch/pricing/order', { body })),
     saveRule: (body: Schema['PriceChange']) => decode(api.PUT('/api/dispatch/pricing', { body })),
     places: (query: string) => decode(api.POST('/api/dispatch/places', { body: { query } })),
     streets: (body: Schema['Viewport']) => decode(api.POST('/api/dispatch/streets', { body })),
     route: (points: Point[]) => decode(api.POST('/api/dispatch/route', { body: { points } })),
-    quote: (body: Booking) => decode(api.POST('/api/dispatch/quote', { body })),
-    billing: (body: Schema['LedgerFilter'] = {}) => decode(api.POST('/api/dispatch/billing/search', { body })),
+    quote: (body: Booking, rideId?: string) =>
+      decode(api.POST('/api/dispatch/quote', { body, params: { query: { rideId } } })),
+    processor: (view: 'cards' | 'banking' | 'disputes', customer?: string, cursor?: string) =>
+      decode(api.GET('/api/dispatch/billing/processor', { params: { query: { view, customer, cursor } } })),
+    cardSession: (body: Schema['CardRequest']) => decode(api.POST('/api/dispatch/billing/cards', { body })),
+    billing: (body: Schema['LedgerFilter'] = {}) =>
+      decode(api.POST('/api/dispatch/billing/search', { body })),
     reconcile: (body: Schema['AccountingAction']) => decode(api.POST('/api/dispatch/billing', { body })),
     invoice: (body: Schema['InvoiceRequest']) => decode(api.POST('/api/dispatch/invoices', { body })),
-    payInvoice: (body: Schema['InvoicePayment']) => decode(api.POST('/api/dispatch/invoices/settle', { body })),
+    payInvoice: (body: Schema['InvoicePayment']) =>
+      decode(api.POST('/api/dispatch/invoices/settle', { body })),
     reports: () => decode(api.GET('/api/dispatch/reports')),
     report: (id: string) => decode(api.GET('/api/dispatch/reports/{id}', { params: path(id) })),
     generate: (body: Schema['ReportRequest']) => decode(api.POST('/api/dispatch/reports', { body })),
@@ -66,6 +77,8 @@ export function createOperationsProvider(
     schedule: (channel: 'customer' | 'concierge') =>
       decode(api.GET('/api/schedule/{channel}', { params: { path: { channel } }, credentials: 'omit' })),
     request: (channel: 'customer' | 'concierge', body: Schema['BookingRequest']) =>
-      decode(api.POST('/api/schedule/{channel}', { params: { path: { channel } }, body, credentials: 'omit' })),
+      decode(
+        api.POST('/api/schedule/{channel}', { params: { path: { channel } }, body, credentials: 'omit' }),
+      ),
   }
 }

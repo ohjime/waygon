@@ -101,7 +101,9 @@ function MapPreview({
     if (pin === 0) change({ pickupPoint: point, pickupPlaceId: undefined })
     else if (pin === stops.length - 1) change({ destinationPoint: point, destinationPlaceId: undefined })
     else if (pin > 0)
-      change({ stops: booking.stops?.map((s, i) => (i === pin - 1 ? { ...s, point, placeId: undefined } : s)) })
+      change({
+        stops: booking.stops?.map((s, i) => (i === pin - 1 ? { ...s, point, placeId: undefined } : s)),
+      })
     select(-1)
   }
   const same = route && route.meters === booking.distanceMeters && route.minutes === booking.durationMinutes
@@ -231,7 +233,23 @@ export function TripRoute({
   const maps = google && routing && !readOnly ? routing : undefined
   const service = serviceFor(booking, references?.services)
   const rates = booking.rates ?? service?.data.rates
-  const metered = rates?.mode === 'custom' && !!(rates.distance || rates.duration)
+  const groupId = references?.accounts.find((a) => a.id === booking.accountId)?.data.rateGroupId
+  const groups =
+    references?.rules.filter(
+      (r) =>
+        r.kind === 'group' &&
+        !r.archived &&
+        (r.id === service?.data.rateGroupId || r.id === groupId || r.data.serviceId === service?.id),
+    ) ?? []
+  const zonePins =
+    !!service?.data.coverageZone ||
+    groups.some((g) => g.data.zoneRates?.length || g.data.pickupZone || g.data.destinationZone)
+  const metered =
+    !!booking.hourly ||
+    groups.some(
+      (g) => g.data.rates?.mode === 'custom' || g.data.zoneRates?.some((z) => z.rates.mode === 'custom'),
+    ) ||
+    (rates?.mode === 'custom' && !!(rates.distance || rates.duration))
   return (
     <>
       {!readOnly && retryMaps && (
@@ -336,6 +354,18 @@ export function TripRoute({
               </button>
             )}
           </div>
+          {zonePins && (!booking.pickupPoint || (booking.destination && !booking.destinationPoint)) && (
+            <p className="ow-assignment-status">
+              Zone prices use local map pins.{' '}
+              {google && routing ? (
+                <button className="desk-link" type="button" onClick={() => show(false)}>
+                  Set local pins
+                </button>
+              ) : (
+                'Choose a local suggestion or use Set a pin.'
+              )}
+            </p>
+          )}
           {google && routing ? (
             <>
               <GoogleRoute maps={routing} stops={waypoints(booking)} />

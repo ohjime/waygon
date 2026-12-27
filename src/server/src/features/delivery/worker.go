@@ -21,7 +21,7 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-reminders.C:
-			s.reminders(ctx)
+			s.QueueReminders(ctx)
 		case <-ticker.C:
 			for range 10 {
 				if !s.ProcessOne(ctx) {
@@ -38,6 +38,7 @@ type job struct {
 	Attempts                     int
 	Fingerprint                  []byte
 	ReminderAt                   *time.Time
+	RecipientSlot                int
 }
 
 // ProcessOne claims and attempts one due outbox entry.
@@ -58,8 +59,8 @@ func (s *Service) ProcessOne(ctx context.Context) bool {
 	err = s.DB.QueryRowContext(ctx, `UPDATE deliveries SET state='sending',changed_at=now(),attempts=attempts+1
  WHERE id=(SELECT id FROM deliveries WHERE state IN ('queued','retry') AND due_at<=now()
  ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)
- RETURNING id,ride_id,version,coalesce(device_id::text,''),source,channel,purpose,coalesce(settings_version,0),attempts,reminder_at`).
-		Scan(&j.ID, &j.RideID, &j.Version, &j.DeviceID, &j.Source, &j.Channel, &j.Purpose, &j.SettingsVersion, &j.Attempts, &j.ReminderAt)
+ RETURNING id,ride_id,version,coalesce(device_id::text,''),source,channel,purpose,coalesce(settings_version,0),attempts,reminder_at,coalesce(recipient_slot,0)`).
+		Scan(&j.ID, &j.RideID, &j.Version, &j.DeviceID, &j.Source, &j.Channel, &j.Purpose, &j.SettingsVersion, &j.Attempts, &j.ReminderAt, &j.RecipientSlot)
 	if err != nil {
 		return false
 	}
@@ -131,7 +132,12 @@ func (s *Service) dispatch(ctx context.Context, j *job) core.Acceptance {
 	if err != nil {
 		return retry
 	}
-	m, err := guest(ctx, tx, j.RideID, j.NotifyGuest)
+	var m GuestPreview
+	if j.Purpose == "receipt" || j.Purpose == "confirmation" {
+		m, err = guest(ctx, tx, j.RideID, j.NotifyGuest)
+	} else {
+		m, err = scheduleMessage(ctx, tx, j)
+	}
 	tx.Rollback()
 	if err != nil {
 		if e, ok := err.(interface{ GetStatus() int }); ok && e.GetStatus() >= 500 {
@@ -148,7 +154,10 @@ func (s *Service) dispatch(ctx context.Context, j *job) core.Acceptance {
 	return skip
 }
 
-func (s *Service) reminders(ctx context.Context) {
+func (s *Service) QueueReminders(ctx context.Context) {
+	if s.providers.Email != nil {
+		s.emailReminders(ctx)
+	}
 	if s.providers.Push == nil {
 		return
 	}

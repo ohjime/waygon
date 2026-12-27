@@ -12,6 +12,9 @@ export type Job = {
   destination?: string
 }
 export type Ride = Job & {
+  driverMeter?: boolean
+  confirmPassengers?: boolean
+  editableFees?: { index: number; label: string; amount: number }[]
   destination: string
   passenger: string
   phone: string

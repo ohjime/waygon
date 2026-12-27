@@ -10,11 +10,13 @@ export type Delivery = Data<'deliveries'>['items'][number]
 export type Activity = Data<'activity'>
 export type MessagePreview = Parameters<Provider['previewMessage']>[1]
 export type Connections = Data<'connections'>
+export type ProcessorPage = Data<'processor'>
 export type PaymentLink = Data<'checkout'>
 export type MessageOptions = Omit<Parameters<Provider['notifyGuest']>[1], 'requestId'>
-export type Settings = Data<'settings'>
+export type Settings = Data<'settings'> & { branding?: Data<'branding'> }
 export type Entry = Data<'directory'>['records'][number]
 export type Member = Data<'team'>['members'][number]
+export type PostalArea = Data<'postal'>
 export type Rule = Data<'catalog'>['rules'][number]
 export type LedgerFilter = NonNullable<Parameters<Provider['billing']>[0]>
 export type Ledger = Data<'billing'>
@@ -33,10 +35,27 @@ export type RequestForm = Omit<Parameters<Provider['request']>[1], 'requestId'>
 export type Incoming = Data<'inbox'>['requests'][number]
 
 export function createOperationsRepository(provider: Provider) {
+  const outlines = new Map<string, PostalArea>()
+  let brand: Settings['branding']
+  let brandVersion = 0
+  async function readSettings(): Promise<Settings> {
+    const config = await provider.settings()
+    if (!config.brandVersion) return config
+    if (brandVersion !== config.brandVersion) {
+      // A missing logo must never block dispatch or address search.
+      try {
+        brand = await provider.branding()
+        brandVersion = config.brandVersion
+      } catch {
+        return config
+      }
+    }
+    return { ...config, branding: brand }
+  }
   return {
     async references() {
       const [settings, { records }, { rules }] = await Promise.all([
-        provider.settings(),
+        readSettings(),
         provider.directory(),
         provider.catalog(),
       ])
@@ -56,6 +75,14 @@ export function createOperationsRepository(provider: Provider) {
     verifyCheckout: (r: Charge, live: boolean) =>
       provider.verifyCheckout({ id: r.id, version: r.version, live }),
     connections: provider.connections,
+    processor: provider.processor,
+    cardSession: (
+      requestId: string,
+      entry: Entry,
+      action: 'add' | 'manage',
+      live: boolean,
+      consent: boolean,
+    ) => provider.cardSession({ requestId, id: entry.id, version: entry.version, action, live, consent }),
     maps: provider.maps,
     deliveries: async (id: string) => (await provider.deliveries(id)).items,
     notifyGuest: (requestId: string, id: string, options: MessageOptions) =>
@@ -69,8 +96,9 @@ export function createOperationsRepository(provider: Provider) {
         live,
         confirm: true,
       }),
-    settings: provider.settings,
-    saveSettings: (requestId: string, settings: Settings) => provider.saveSettings({ settings, requestId }),
+    settings: readSettings,
+    saveSettings: (requestId: string, { branding, ...settings }: Settings) =>
+      provider.saveSettings({ settings, requestId, branding: branding === brand ? undefined : branding }),
     saveEntry: (requestId: string, r: Entry) =>
       provider.saveEntry({
         requestId,
@@ -82,13 +110,15 @@ export function createOperationsRepository(provider: Provider) {
       }),
     async dispatcherName() {
       const self = (await provider.team()).members.find((member) => member.self && member.role === 'admin')
-      return self ? nameOf(self.profile).trim() || self.username : null
+      if (!self || (self.profile.name === self.username && !self.profile.lastName)) return null
+      return nameOf(self.profile).trim() || null
     },
     members: async () => (await provider.team()).members,
     saveMember: (requestId: string, m: Member) =>
       provider.saveMember({
         requestId,
         role: m.role,
+        dispatchOnly: m.role === 'admin' ? !!m.dispatchOnly : undefined,
         profile: m.profile,
         username: m.username,
         version: m.version,
@@ -97,6 +127,23 @@ export function createOperationsRepository(provider: Provider) {
       }),
     offline: (requestId: string, d: Driver) =>
       provider.offline({ requestId, id: d.id, presenceVersion: d.presenceVersion, confirm: true }),
+    async postal(country: 'CA' | 'US', code: string) {
+      const key =
+        country +
+        '/' +
+        code
+          .toUpperCase()
+          .replaceAll(' ', '')
+          .slice(0, country === 'CA' ? 3 : 5)
+      const cached = outlines.get(key)
+      if (cached && key === country + '/' + code) return cached
+      const data = await provider.postal(country, code)
+      if (outlines.size >= 64) outlines.delete(outlines.keys().next().value!)
+      outlines.set(data.country + '/' + data.code, data)
+      return data
+    },
+    order: (requestId: string, services: Rule[]) =>
+      provider.order({ requestId, levels: services.map(({ id, version }) => ({ id, version })) }),
     saveRule: (requestId: string, r: Rule) =>
       provider.saveRule({
         requestId,

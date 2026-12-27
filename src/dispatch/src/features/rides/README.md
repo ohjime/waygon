@@ -26,7 +26,7 @@ On small screens the sidebar starts collapsed. Use **Expand** at the bottom for 
 - Close a drawer with its close button, Escape or the shaded background. A changed form asks before discarding. A new version disables a stale update until **Reload reservation**. After a lost response, retry the original operation. [Save handling](useSave.ts) preserves the request ID and separates retries for updates and cancellations. Browser reload, sign-out and session expiry clear in-memory drafts.
 - [Live reads](../../core/ui/useLiveRead.ts) reconcile the current view after changes, reconnect and foreground return. [The board](useBoard.ts) also checks every 20 seconds for changes caused by time alone. A temporary outage shows a retry action.
 
-The [operations pages](../../../README.md#operations) cover the directory, driver messages, service catalogue, CSV imports, billing and reports. Sending work to an affiliate remains deferred. The [local playground](http://127.0.0.1:8190/#/examples) is separate.
+The [operations pages](../../../README.md#operations) cover the directory, driver messages, service catalogue, CSV imports, billing and reports. The [local playground](http://127.0.0.1:8190/#/examples) is separate.
 
 ## Reference and checks
 

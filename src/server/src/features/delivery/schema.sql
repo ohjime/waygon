@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS deliveries (
  attempts integer NOT NULL DEFAULT 0,
  changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE deliveries DROP CONSTRAINT IF EXISTS deliveries_purpose_check;
+ALTER TABLE deliveries ADD CONSTRAINT deliveries_purpose_check CHECK
+ (purpose IN ('assignment','message','confirmation','receipt','reminder','dispatch_booking','driver_assignment','driver_reminder','passenger_reminder'));
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS recipient_slot integer;
 ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS reminder_at timestamptz;
 ALTER TABLE deliveries DROP CONSTRAINT IF EXISTS deliveries_state_check;
 ALTER TABLE deliveries ADD CONSTRAINT deliveries_state_check CHECK

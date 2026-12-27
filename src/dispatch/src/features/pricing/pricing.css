@@ -1,3 +1,345 @@
+.price-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  font:
+    14px/1.43 Arial,
+    sans-serif;
+  color: #333;
+}
+.price-layout.group {
+  grid-template-columns: clamp(260px, 27%, 420px) minmax(0, 1fr);
+}
+.price-layout.coupon {
+  grid-template-columns: 320px minmax(0, 1fr);
+}
+.price-tabs {
+  display: flex;
+  margin: 10px -10px 0;
+  border-bottom: 1px solid #ddd;
+  min-height: 42px;
+}
+.ow-rides .price-tabs button {
+  flex: 1 0 auto;
+  background: transparent;
+  font-size: 12px;
+  color: #337ab7;
+  border-bottom: 3px solid transparent;
+  padding: 5px;
+}
+.ow-rides .price-tabs button[aria-pressed='true'] {
+  color: #333;
+  border-color: #337ab7;
+}
+.price-rows > div {
+  display: flex;
+  min-height: 61px;
+  border-bottom: 1px solid #eee;
+}
+.price-rows > div:hover {
+  background: #f6f7fb;
+}
+.price-rows > div[data-selected='true'] {
+  background: #005380;
+  color: white;
+}
+.ow-rides .price-rows button {
+  background: none;
+  color: inherit;
+  font-size: 14px;
+}
+.ow-rides .price-rows .price-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 15px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.price-rows .price-row small {
+  font-size: 13px;
+  opacity: 0.85;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.ow-rides .price-rows .price-grip {
+  width: 39px;
+  font-size: 21px;
+  cursor: grab;
+  opacity: 0.62;
+}
+.ow-rides .price-rows .price-grip:disabled {
+  cursor: default;
+  opacity: 0.4;
+}
+.ow-rides .price-rows > .desk-link {
+  padding: 12px;
+  color: var(--link);
+}
+.price-content,
+.service-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.price-empty {
+  margin: auto;
+  text-align: center;
+  padding: 20px;
+}
+.price-empty p {
+  font-size: 17px;
+  margin: 0 0 14px;
+}
+.price-title,
+.price-tools,
+.price-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 15px;
+}
+.price-title h2,
+.coupon-form h2 {
+  font: 400 22px/1.3 Arial;
+  color: #333;
+  overflow-wrap: anywhere;
+}
+.price-title .price-button {
+  margin-left: auto;
+}
+.price-content > .desk-tabs {
+  border-bottom: 1px solid #ddd;
+  padding-inline: 15px;
+}
+.price-content > .desk-tabs button {
+  font-size: 14px;
+  background: transparent;
+  color: #337ab7;
+  padding: 10px 16px;
+}
+.price-content > .desk-tabs button[aria-pressed='true'] {
+  color: #333;
+  border-bottom-color: #337ab7;
+}
+.price-tools {
+  padding-top: 0;
+}
+.price-tools .price-search {
+  width: auto;
+  flex: 1;
+  min-width: 155px;
+  margin: 0;
+}
+.price-tools .desk-link {
+  font-size: 13px;
+}
+.price-layout .desk-table {
+  min-width: 420px;
+}
+.price-layout .desk-table :is(td, th, button) {
+  font-size: 14px;
+}
+.price-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 15px;
+  scrollbar-width: thin;
+  scrollbar-color: #adc3d3 white;
+}
+.price-body > fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  max-width: 720px;
+}
+.price-body > fieldset[hidden] {
+  display: none;
+}
+.price-body h3,
+.price-rate-drawer h3 {
+  color: #333;
+  font: 400 16px Arial;
+  margin: 22px 0 12px;
+  padding: 0;
+  border: none;
+}
+.price-body details {
+  padding: 10px 0;
+}
+.price-body summary {
+  color: #337ab7;
+  cursor: pointer;
+}
+.price-section {
+  margin: 15px 0 22px;
+}
+.price-zone .pricing-map {
+  margin-top: 7px;
+}
+.price-zone small,
+.price-body small,
+.price-body p {
+  display: block;
+  color: #687785;
+  font-size: 12px;
+  margin: 6px 0;
+}
+.price-body .desk-field,
+.price-dialog .desk-field,
+.price-rate-drawer .desk-field {
+  font-size: 12px;
+  color: #555;
+}
+.ow-rides .price-layout .desk-field :is(input:not([type='checkbox']), select, textarea),
+.ow-rides .price-dialog .desk-field :is(input:not([type='checkbox']), select, textarea),
+.ow-rides .price-rate-drawer .desk-field :is(input:not([type='checkbox']), select) {
+  font-size: 14px;
+  min-height: 34px;
+  border-color: #ccc;
+}
+.ow-rides .price-footer {
+  background: white;
+  border-top: 1px solid #ddd;
+  flex-shrink: 0;
+  padding: 10px 65px 10px 15px;
+  gap: 8px;
+}
+.ow-rides .price-footer .price-remove,
+.ow-rides .price-rate-drawer .price-remove {
+  margin: 0 0 0 auto;
+}
+.ow-rides .price-footer .price-button {
+  min-width: 84px;
+}
+.desk-dialog:has(.price-rate-drawer) {
+  margin: 0 0 0 auto;
+  max-height: 100dvh;
+  height: 100dvh;
+  border-radius: 0;
+  width: min(540px, 100vw);
+}
+.desk-dialog:has(.price-rate-drawer) > header {
+  background: white;
+  padding-block: 14px;
+}
+.price-rate-drawer {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - 55px);
+}
+.price-rate-drawer .desk-body {
+  flex: 1;
+}
+.price-rate-drawer .desk-actions {
+  background: white;
+  justify-content: flex-end;
+}
+.ow-rides .price-rate-drawer .price-remove {
+  margin-right: auto;
+  margin-left: 0;
+}
+.ow-rides .price-button.danger {
+  background: #d9534f;
+}
+.coupon-form .price-body {
+  padding: 25px 30px;
+}
+.coupon-form h2 {
+  font-size: 24px;
+  margin-bottom: 20px;
+}
+.coupon-form .desk-stack {
+  max-width: 545px;
+}
+.price-limit,
+.price-discount {
+  display: flex;
+  align-items: end;
+}
+.price-limit .desk-field,
+.price-discount .desk-field {
+  flex: 1;
+}
+.price-limit .desk-toggle {
+  margin-left: 12px;
+  height: 34px;
+  align-items: center;
+}
+.ow-rides .price-discount button {
+  width: 40px;
+  height: 34px;
+  font-size: 14px;
+  background: white;
+  color: #337ab7;
+  border: 1px solid #ccc;
+  border-left: 0;
+}
+.ow-rides .price-discount button[aria-pressed='true'] {
+  background: #337ab7;
+  color: white;
+}
+.ow-rides .coupon-form .desk-field textarea {
+  background: #fffce2;
+}
+@media (max-width: 760px) {
+  .price-layout,
+  .price-layout.group,
+  .price-layout.coupon {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .price-layout[data-open='true'] > .price-side,
+  .price-layout[data-open='false'] > .price-content {
+    display: none;
+  }
+  .price-title,
+  .price-body,
+  .coupon-form .price-body {
+    padding: 10px;
+  }
+  .price-title h2 {
+    font-size: 18px;
+  }
+  .price-title .price-button {
+    min-height: 28px;
+    padding: 3px 6px;
+  }
+  .price-tools {
+    gap: 6px;
+  }
+  .price-layout .desk-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .price-layout .price-footer {
+    gap: 4px;
+  }
+  .price-layout .price-footer .price-button {
+    min-width: 59px;
+  }
+  .price-layout .price-footer .price-remove {
+    font-size: 12px;
+  }
+  .price-layout .desk-table-scroll {
+    min-height: 100px;
+  }
+  .price-content > .desk-tabs {
+    padding-inline: 6px;
+  }
+}
 .pricing-map {
   height: 280px;
   border: 1px solid var(--edge);

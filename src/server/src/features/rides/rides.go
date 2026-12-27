@@ -23,10 +23,12 @@ func Prepare(db *sql.DB) error {
 func current(ctx context.Context) core.Actor { return core.Current(ctx) }
 
 type Dependencies struct {
-	Wake      func(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error
-	Record    func(context.Context, *sql.Tx, core.ChargeRecord, core.BillingRules) error
-	Estimate  func(context.Context, *sql.Tx, core.FareRequest) (core.Fare, error)
-	Calculate func(core.Fare, core.Adjustments) (core.Charges, error)
+	NotifyBooking func(context.Context, *sql.Tx, string, bool, bool) error
+	Redeem        func(context.Context, *sql.Tx, core.Fare, core.FareRequest) error
+	Wake          func(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error
+	Record        func(context.Context, *sql.Tx, core.ChargeRecord, core.BillingRules) error
+	Estimate      func(context.Context, *sql.Tx, core.FareRequest) (core.Fare, error)
+	Calculate     func(core.Fare, core.Adjustments) (core.Charges, error)
 }
 
 type service struct {
@@ -91,7 +93,7 @@ func notFound() error              { return huma.Error404NotFound("Ride not foun
 func invalid(message string) error { return huma.Error422UnprocessableEntity(message) }
 
 type Guest struct {
-	Phone      string `json:"phone" minLength:"7" maxLength:"32"`
+	Phone      string `json:"phone" maxLength:"32"`
 	Extension  string `json:"extension,omitempty" maxLength:"10" pattern:"^[0-9]*$"`
 	FirstName  string `json:"firstName" minLength:"1" maxLength:"80"`
 	LastName   string `json:"lastName" minLength:"1" maxLength:"80"`
@@ -102,6 +104,7 @@ type Guest struct {
 type Rates = core.Rates
 
 type Booking struct {
+	EmailConsent bool `json:"emailConsent,omitempty" doc:"Passenger authorized email notices for this booking."`
 	core.TripOptions
 	Guest          Guest  `json:"guest"`
 	PickupLocal    string `json:"pickupLocal" minLength:"16" maxLength:"16" doc:"Edmonton local date and time, YYYY-MM-DDTHH:mm."`
@@ -149,6 +152,7 @@ type Location struct {
 }
 
 type Driver struct {
+	LastLocation    *Location `json:"lastLocation,omitempty" doc:"Last shared map position. Never used for claim eligibility."`
 	PresenceVersion int64     `json:"presenceVersion"`
 	Vehicle         string    `json:"vehicle"`
 	Busy            bool      `json:"busy"`
@@ -207,7 +211,15 @@ type Job struct {
 	Service     string    `json:"service"`
 	Passengers  int       `json:"passengers"`
 }
+type EditableFee struct {
+	Index  int    `json:"index"`
+	Label  string `json:"label"`
+	Amount int    `json:"amount"`
+}
 type MyRide struct {
+	DriverMeter        bool          `json:"driverMeter,omitempty"`
+	ConfirmPassengers  bool          `json:"confirmPassengers,omitempty"`
+	EditableFees       []EditableFee `json:"editableFees,omitempty" nullable:"false"`
 	ReviewFare         bool          `json:"reviewFare"`
 	PickupPlaceID      string        `json:"pickupPlaceId,omitempty"`
 	DestinationPlaceID string        `json:"destinationPlaceId,omitempty"`

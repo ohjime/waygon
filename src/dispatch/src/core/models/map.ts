@@ -4,6 +4,35 @@ export type Size = { width: number; height: number }
 export type View = { center: Point; scale: number }
 export type MapPin = { point: Point; key: string; text: string; title: string; color?: string }
 export type Ring = { center: Point; meters: number }
+export type Area = { paths: Point[][]; tint: string }
+export type Drawing = {
+  points: Point[]
+  add: (p: Point) => void
+  finish: () => void
+  move: (index: number, p: Point) => void
+}
+
+export function areaExtents(areas: Area[]) {
+  let top = -Infinity,
+    bottom = Infinity,
+    left = Infinity,
+    right = -Infinity
+  for (const area of areas)
+    for (const path of area.paths)
+      for (const p of path) {
+        top = Math.max(top, p.latitude)
+        bottom = Math.min(bottom, p.latitude)
+        left = Math.min(left, p.longitude)
+        right = Math.max(right, p.longitude)
+      }
+  return Number.isFinite(top)
+    ? [
+        { latitude: top, longitude: left },
+        { latitude: bottom, longitude: right },
+      ]
+    : []
+}
+
 type XY = { x: number; y: number }
 
 export const edmonton = { latitude: 53.5447, longitude: -113.4902 }
@@ -23,11 +52,11 @@ export function offset(view: View, dx: number, dy: number): Point {
     longitude: clamp(view.center.longitude + (dx * view.scale) / east, -180, 180),
   }
 }
-export function zoom(view: View, ratio: number, dx = 0, dy = 0): View {
-  const scale = clamp(view.scale * ratio, 0.25, 120)
+export function zoom(view: View, ratio: number, dx = 0, dy = 0, maximum = 120): View {
+  const scale = clamp(view.scale * ratio, 0.25, maximum)
   return { center: offset(view, dx * (1 - scale / view.scale), dy * (1 - scale / view.scale)), scale }
 }
-export function frame(points: Point[], size: Size, ring?: Ring): View {
+export function frame(points: Point[], size: Size, ring?: Ring, maximum = 120): View {
   if (ring) points = [...points, ring.center]
   if (!points.length) return { center: edmonton, scale: Math.min(40, 9000 / Math.max(size.width, 200)) }
   const latitudes = points.map((p) => p.latitude),
@@ -44,7 +73,7 @@ export function frame(points: Point[], size: Size, ring?: Ring): View {
       points.length === 1 ? 3 : 1.1,
     ),
     0.25,
-    120,
+    maximum,
   )
   return { center: { latitude: (top + bottom) / 2, longitude: (left + right) / 2 }, scale }
 }

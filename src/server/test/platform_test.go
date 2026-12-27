@@ -86,6 +86,87 @@ func TestFleetPolicyAndForceOffline(t *testing.T) {
 	}
 }
 
+func TestRememberedLocationIsForMapsOnly(t *testing.T) {
+	db := testDatabase(t)
+	web, driver := account(t, db, "dispatch"), account(t, db, "D1")
+	policy := web.settings(t)
+	policy.Permissions.RadiusKm = 1
+	web.configure(t, policy)
+	here := core.Point{Latitude: 53.54, Longitude: -113.49}
+	b := guestBooking("")
+	b.Booking.PickupPoint = &here
+	web.book(t, b)
+	fix := &rides.Location{Latitude: here.Latitude, Longitude: here.Longitude, SampledAt: time.Now().UTC()}
+	ping := rides.Presence{Online: true, PresenceVersion: 1, Location: fix, RememberLocation: true}
+	driver.call(t, "POST", presencePath, ping, 200)
+	if len(driver.work(t).Available) != 1 {
+		t.Fatal("no nearby job with live fix")
+	}
+	driver.call(t, "POST", presencePath, rides.Presence{PresenceVersion: 2}, 200)
+	for _, online := range []bool{false, true} {
+		if online {
+			driver.call(t, "POST", presencePath, rides.Presence{Online: true, PresenceVersion: 3}, 200)
+		}
+		d := web.board(t, map[string]string{}).Drivers[0]
+		if d.Online != online || d.Location != nil || d.LastLocation == nil || !d.LastLocation.SampledAt.Equal(fix.SampledAt) || len(driver.work(t).Available) != 0 {
+			t.Fatal("last map fix treated as live or lost")
+		}
+	}
+	for _, m := range read[fleet.Team](t, web.call(t, "GET", webAPI+"members", nil, 200)).Members {
+		if m.ID == driver.id {
+			body := fleet.MemberChange{Change: save(m.Saved), Profile: m.Profile, Disabled: true, Role: m.Role, Username: m.Username}
+			receipt := read[core.Saved](t, web.call(t, "PUT", webAPI+"members", body, 200))
+			if len(web.board(t, map[string]string{}).Drivers) != 0 {
+				t.Fatal("suspended pin visible")
+			}
+			body.Disabled = false
+			body.Change = save(receipt)
+			web.call(t, "PUT", webAPI+"members", body, 200)
+			if web.board(t, map[string]string{}).Drivers[0].LastLocation != nil {
+				t.Fatal("pin survived suspension")
+			}
+			return
+		}
+	}
+	t.Fatal("driver missing")
+}
+
+func TestStaffAccess(t *testing.T) {
+	db := testDatabase(t)
+	admin := account(t, db, "dispatch")
+	desk := account(t, db, "desk")
+	if !desk.settings(t).DispatchOnly || admin.settings(t).DispatchOnly {
+		t.Fatal("unlisted web user elevated or first admin restricted")
+	}
+	team := read[fleet.Team](t, desk.call(t, "GET", webAPI+"members", nil, 200))
+	if len(team.Members) != 1 || !team.Members[0].Self || !team.Members[0].DispatchOnly {
+		t.Fatal("staff roster exposed")
+	}
+	desk.book(t, guestBooking(""))
+	c := admin.settings(t)
+	cfg := fleet.UpdateSettings{Request: create().Request, Settings: c}
+	desk.call(t, "PUT", webAPI+"settings", cfg, 403)
+	only := false
+	m := team.Members[0]
+	body := fleet.MemberChange{Change: save(m.Saved), Profile: m.Profile, Role: m.Role, Username: m.Username, DispatchOnly: &only}
+	desk.call(t, "PUT", webAPI+"members", body, 403)
+	response := read[core.Saved](t, admin.call(t, "PUT", webAPI+"members", body, 200))
+	if desk.settings(t).DispatchOnly {
+		t.Fatal("promotion unavailable")
+	}
+	desk.call(t, "PUT", webAPI+"settings", cfg, 200)
+	only = true
+	body.Change = save(response)
+	desk.call(t, "PUT", webAPI+"members", body, 409)
+	admin.call(t, "PUT", webAPI+"members", body, 200)
+	desk.call(t, "PUT", webAPI+"settings", cfg, 403)
+	body.Change = create()
+	body.Profile.Email = "staff@example.test"
+	body.Username = "new-operator"
+	desk.call(t, "PUT", webAPI+"members", body, 403)
+	admin.call(t, "PUT", webAPI+"members", body, 200)
+}
+
 func TestDirectoryAndVehicles(t *testing.T) {
 	db := testDatabase(t)
 	web, d, other := account(t, db, "dispatch"), account(t, db, "D1"), account(t, db, "D2")

@@ -22,7 +22,11 @@ func (s service) action(ctx context.Context, in *struct{ Body AccountingAction }
 	if ref == "" {
 		return nil, core.Invalid("Enter a reconciliation reference or reason.")
 	}
-	return core.Write(ctx, s.Store, "billing."+b.Action, b.RequestID, b, func(tx *sql.Tx) (core.Saved, error) {
+	var check func(*sql.Tx) error
+	if b.Action == "payout" {
+		check = core.AdminWrite(ctx)
+	}
+	return core.WriteIf(ctx, s.Store, "billing."+b.Action, b.RequestID, b, check, func(tx *sql.Tx) (core.Saved, error) {
 		var out core.Saved
 		// Acquire the version lock before inspecting the dispute, even if a second
 		// dispatcher is resolving it at this moment. Every action advances version.
@@ -129,7 +133,7 @@ func (s service) invoice(ctx context.Context, in *struct{ Body InvoiceRequest })
 				account = owner
 				err = tx.QueryRowContext(ctx, `INSERT INTO invoices(id,company,account_id,customer,address,return_address,due_on)
      VALUES ('INV-'||nextval('invoice_numbers'),$1,$2,$3,$4,$5,(now() AT TIME ZONE 'America/Edmonton')::date+$6::int) RETURNING id,version`,
-					config.Company, account, name, address, config.Billing.InvoiceAddress, config.Billing.InvoiceDays).Scan(&saved.ID, &saved.Version)
+					config.InvoiceName(), account, name, address, config.Billing.InvoiceAddress, config.Billing.InvoiceDays).Scan(&saved.ID, &saved.Version)
 				if err != nil {
 					return saved, core.WriteError(err)
 				}

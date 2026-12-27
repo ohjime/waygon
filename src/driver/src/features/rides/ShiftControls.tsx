@@ -74,7 +74,12 @@ export function ShiftControls({
         {leaving ? (
           <Action label="Stay online" tone="secondary" disabled={ending} onPress={() => setLeaving(false)} />
         ) : (
-          <Action label={label} tone="secondary" disabled={ending || location === 'asking'} onPress={toggle} />
+          <Action
+            label={label}
+            tone="secondary"
+            disabled={ending || location === 'asking'}
+            onPress={toggle}
+          />
         )}
         <Action
           label={ending ? 'Going offline…' : leaving ? 'Confirm offline' : 'Go offline'}
@@ -88,13 +93,14 @@ export function ShiftControls({
       </View>
       {leaving ? (
         <Text style={styles.small}>
-          Stop sharing availability? {pending && 'Unsent steps will wait for this account to go online again.'}
+          Stop sharing availability?{' '}
+          {pending && 'Unsent steps will wait for this account to go online again.'}
         </Text>
       ) : (
         <Text style={styles.small}>
           {mock
             ? 'Mock uses a sample location.'
-            : 'Location is optional. Dispatch sees your latest fix while online. Sharing pauses in the background.'}
+            : 'Location is optional. Sharing pauses in the background. Dispatch keeps your last shared point on the map after you stop sharing or go offline.'}
         </Text>
       )}
       {location === 'denied' && (

@@ -30,6 +30,7 @@ export function createRideRepository(provider: RideProvider) {
         online,
         receipts,
         location: online ? fix : undefined,
+        rememberLocation: online && fix ? true : undefined,
         clearLocation: !online || !fix,
       })
       .catch(async (error) => {

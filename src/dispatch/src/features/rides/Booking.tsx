@@ -62,15 +62,11 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
               <h3>
                 <span aria-hidden="true">⚙︎</span>Service Details
               </h3>
-              <button type="button" disabled>
-                In-House
-              </button>
-              <button type="button" disabled title="Affiliate booking is unavailable">
-                Farm-Out
-              </button>
             </div>
             <ServiceFields {...fields} />
-            <Override base={level?.data.rates} rates={booking.rates} set={(rates) => change({ rates })} />
+            {!booking.hourly && (
+              <Override base={level?.data.rates} rates={booking.rates} set={(rates) => change({ rates })} />
+            )}
             <Assignment
               {...fields}
               driverId={driverId}
@@ -144,7 +140,14 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
             }
           }}
         >
-          <svg aria-hidden="true" width="16" height="15" viewBox="0 0 16 15" fill="none" stroke="currentColor">
+          <svg
+            aria-hidden="true"
+            width="16"
+            height="15"
+            viewBox="0 0 16 15"
+            fill="none"
+            stroke="currentColor"
+          >
             <ellipse cx="6" cy="3" rx="5" ry="2" />
             <path d="M1 3v8c0 3 10 3 10 0V3M1 6c0 3 10 3 10 0M1 8c0 3 9 3 10 0M11 7q8 4 0 5M15 10v2" />
           </svg>

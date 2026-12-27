@@ -31,7 +31,16 @@ func Authorize(ctx context.Context, db MemberDB, a core.Actor) (bool, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return allowed, err
 	}
-	err = db.QueryRowContext(ctx, `INSERT INTO fleet_members(subject,username,role) VALUES($1,$2,$3)
+	// Preserve existing access and explicit pending profiles. The initial web
+	// account bootstraps a fleet. Later unlisted sign-ins get dispatch access only.
+	if !a.Driver {
+		var unused any
+		if err := db.QueryRowContext(ctx, "SELECT pg_advisory_xact_lock(7170010)").Scan(&unused); err != nil {
+			return false, err
+		}
+	}
+	err = db.QueryRowContext(ctx, `INSERT INTO fleet_members(subject,username,role,dispatch_only)
+ SELECT $1,$2,$3, $3='admin' AND EXISTS (SELECT 1 FROM fleet_members WHERE role='admin' AND subject IS NOT NULL AND NOT disabled AND NOT dispatch_only)
  ON CONFLICT (role,lower(username)) DO UPDATE SET subject=EXCLUDED.subject,
  version=fleet_members.version+CASE WHEN fleet_members.subject IS NULL THEN 1 ELSE 0 END
  WHERE fleet_members.subject IS NULL OR fleet_members.subject=EXCLUDED.subject
@@ -48,12 +57,13 @@ func Authorize(ctx context.Context, db MemberDB, a core.Actor) (bool, error) {
 
 type Member struct {
 	core.Saved
-	Role     string  `json:"role" enum:"admin,driver"`
-	Username string  `json:"username"`
-	Disabled bool    `json:"disabled"`
-	Pending  bool    `json:"pending"`
-	Self     bool    `json:"self"`
-	Profile  Contact `json:"profile"`
+	DispatchOnly bool    `json:"dispatchOnly,omitempty"`
+	Role         string  `json:"role" enum:"admin,driver"`
+	Username     string  `json:"username"`
+	Disabled     bool    `json:"disabled"`
+	Pending      bool    `json:"pending"`
+	Self         bool    `json:"self"`
+	Profile      Contact `json:"profile"`
 }
 
 type Team struct {
@@ -61,7 +71,9 @@ type Team struct {
 }
 
 func (s service) members(ctx context.Context, _ *struct{}) (*core.Response[Team], error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,version,role,username,disabled,subject IS NULL,COALESCE(subject=$1,false),profile FROM fleet_members ORDER BY lower(username)`, core.Current(ctx).Subject)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,version,role,username,disabled,subject IS NULL,COALESCE(subject=$1,false),profile,dispatch_only FROM fleet_members
+ WHERE role='driver' OR subject=$1 OR EXISTS (SELECT 1 FROM fleet_members WHERE role='admin' AND subject=$1 AND NOT disabled AND NOT dispatch_only)
+ ORDER BY lower(username)`, core.Current(ctx).Subject)
 	if err != nil {
 		return nil, core.Unavailable()
 	}
@@ -70,7 +82,7 @@ func (s service) members(ctx context.Context, _ *struct{}) (*core.Response[Team]
 	for rows.Next() {
 		var m Member
 		var data []byte
-		if rows.Scan(&m.ID, &m.Version, &m.Role, &m.Username, &m.Disabled, &m.Pending, &m.Self, &data) != nil || json.Unmarshal(data, &m.Profile) != nil {
+		if rows.Scan(&m.ID, &m.Version, &m.Role, &m.Username, &m.Disabled, &m.Pending, &m.Self, &data, &m.DispatchOnly) != nil || json.Unmarshal(data, &m.Profile) != nil {
 			return nil, core.Unavailable()
 		}
 		if m.Profile.Name == "" {
@@ -86,10 +98,11 @@ func (s service) members(ctx context.Context, _ *struct{}) (*core.Response[Team]
 
 type MemberChange struct {
 	core.Change
-	Role     string  `json:"role" enum:"admin,driver"`
-	Username string  `json:"username" minLength:"1" maxLength:"254" pattern:"^[A-Za-z0-9@._+-]+$"`
-	Disabled bool    `json:"disabled"`
-	Profile  Contact `json:"profile"`
+	DispatchOnly *bool   `json:"dispatchOnly,omitempty"`
+	Role         string  `json:"role" enum:"admin,driver"`
+	Username     string  `json:"username" minLength:"1" maxLength:"254" pattern:"^[A-Za-z0-9@._+-]+$"`
+	Disabled     bool    `json:"disabled"`
+	Profile      Contact `json:"profile"`
 }
 
 func (s service) saveMember(ctx context.Context, in *struct{ Body MemberChange }) (*core.Response[core.Saved], error) {
@@ -101,24 +114,29 @@ func (s service) saveMember(ctx context.Context, in *struct{ Body MemberChange }
 	if b.Profile.Name == "" || (b.ID == "") != (b.Version == 0) || (b.ID == "" && (b.Disabled || b.Profile.Email == "")) {
 		return nil, core.Invalid("New invitations need a name, email and Keycloak username.")
 	}
-	return core.Write(ctx, s.Store, "member."+b.Role, b.RequestID, b, func(tx *sql.Tx) (core.Saved, error) {
+	if b.Role == "driver" && b.DispatchOnly != nil && *b.DispatchOnly {
+		return nil, core.Invalid("Choose a web role for dispatcher access.")
+	}
+	check := func(tx *sql.Tx) error {
+		// Take the team lock before locking the actor to prevent cross-demotion.
+		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(7170010)"); err != nil {
+			return core.Unavailable()
+		}
+		return core.AdminWrite(ctx)(tx)
+	}
+	return core.WriteIf(ctx, s.Store, "member."+b.Role, b.RequestID, b, check, func(tx *sql.Tx) (core.Saved, error) {
 		var saved core.Saved
 		data, _ := json.Marshal(b.Profile)
 		if b.ID == "" {
-			err := tx.QueryRowContext(ctx, `INSERT INTO fleet_members(role,username,profile) VALUES ($1,$2,$3) RETURNING id,version`, b.Role, b.Username, data).Scan(&saved.ID, &saved.Version)
+			err := tx.QueryRowContext(ctx, `INSERT INTO fleet_members(role,username,profile,dispatch_only) VALUES ($1,$2,$3,COALESCE($4::boolean,$1='admin')) RETURNING id,version`, b.Role, b.Username, data, b.DispatchOnly).Scan(&saved.ID, &saved.Version)
 			if err != nil {
 				return saved, core.WriteError(err)
 			}
 			return saved, nil
 		}
-		// Serialize staff edits to prevent two simultaneous self-lockouts.
-		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(7170010)`); err != nil {
-			return saved, core.Unavailable()
-		}
-		err := tx.QueryRowContext(ctx, `UPDATE fleet_members SET profile=$1,disabled=$2,version=version+1
-   WHERE username=$3 AND role=$4 AND id::text=$5 AND version=$6 AND (NOT $2 OR subject IS DISTINCT FROM $7)
-   AND EXISTS (SELECT 1 FROM fleet_members WHERE role='admin' AND subject=$7 AND NOT disabled)
-   RETURNING id,version`, data, b.Disabled, b.Username, b.Role, b.ID, b.Version, core.Current(ctx).Subject).Scan(&saved.ID, &saved.Version)
+		err := tx.QueryRowContext(ctx, `UPDATE fleet_members SET preferences=CASE WHEN (profile->>'email') IS DISTINCT FROM ($1::jsonb->>'email') OR $2 THEN preferences-'emailAlerts' ELSE preferences END, profile=$1,disabled=$2,dispatch_only=COALESCE($8,dispatch_only),version=version+1
+   WHERE username=$3 AND role=$4 AND id::text=$5 AND version=$6 AND ((NOT $2 AND NOT COALESCE($8,false)) OR subject IS DISTINCT FROM $7)
+   RETURNING id,version`, data, b.Disabled, b.Username, b.Role, b.ID, b.Version, core.Current(ctx).Subject, b.DispatchOnly).Scan(&saved.ID, &saved.Version)
 		if err != nil {
 			return saved, core.WriteError(err)
 		}
@@ -137,7 +155,7 @@ func (s service) saveMember(ctx context.Context, in *struct{ Body MemberChange }
 			if assigned {
 				return saved, huma.Error409Conflict("Reassign or finish this driver's open rides before suspending access.")
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE ride_drivers SET last_seen=NULL,position=NULL,forced_offline=true,presence_version=presence_version+1 WHERE id=$1`, saved.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE ride_drivers SET last_seen=NULL,position=NULL,last_position=NULL,forced_offline=true,presence_version=presence_version+1 WHERE id=$1`, saved.ID); err != nil {
 				return saved, core.Unavailable()
 			}
 		}

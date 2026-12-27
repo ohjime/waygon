@@ -1,4 +1,5 @@
 /// <reference types="google.maps" />
+import { zoneMap } from './googleZones.ts'
 import { fleetMap } from './googleFleet.ts'
 import { edmonton, type RouteLocation } from '../models/map.ts'
 
@@ -28,6 +29,11 @@ function load(key: string): Promise<SDK> {
 
 export function googleClient(key: string) {
   return {
+    async zones() {
+      const sdk = await load(key)
+      const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
+      return (target: HTMLElement) => zoneMap(target, maps, core)
+    },
     async fleet() {
       const sdk = await load(key)
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])

@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS ride_requests(
  decision text NOT NULL DEFAULT 'pending' CHECK(decision IN ('pending','booked','declined')),
  CHECK ((decision='booked') = (ride_id IS NOT NULL))
 );
+ALTER TABLE ride_requests ADD COLUMN IF NOT EXISTS booker jsonb;
 CREATE INDEX IF NOT EXISTS request_queue ON ride_requests(decision,requested_at);
 
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS review_fare boolean NOT NULL DEFAULT false;

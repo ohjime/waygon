@@ -1,5 +1,7 @@
 # Waygon checks
 
+For the full map and delivery run, use `make postal-index` followed by `WAYGON_CHECK_DELIVERY=1 make check`. Chrome draws, edits and reopens a polygon, adds a Canadian postal area and a US ZIP area when the index is present, creates a service, imports directional rates, and exercises coupon limits. The delivery check waits for a heartbeat to expire. All identities and trip data are disposable. Card setup, billing status, dispute and reminder checks use simulated providers. Keep outbound providers off.
+
 Run from the repository root. Test projects use disposable synthetic records and loopback ports. Production has no test routes.
 
 | Command | Coverage |

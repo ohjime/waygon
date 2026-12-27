@@ -20,6 +20,8 @@ const eligible = `r.driver_id IS NULL AND r.progress='scheduled'
  AND ($2::int=0 OR r.pickup_at<=now()+$2*interval '1 hour')
  AND EXISTS(SELECT 1 FROM ride_drivers d LEFT JOIN directory v ON d.vehicle_id=v.id
  WHERE d.id=$1 AND (v.id IS NULL OR (r.booking->>'passengers')::int<=(v.data->>'capacity')::int)
+ AND (NOT coalesce(r.fare ? 'vehicleTypes',false) OR (r.fare->'vehicleTypes') ? (v.data->>'vehicleType'))
+ AND (NOT coalesce(r.fare ? 'requirements',false) OR (v.data->'features') @> (r.fare->'requirements'))
  AND ($3::int=0 OR ((d.position->>'sampledAt')::timestamptz>=now()-interval '2 minutes'
  AND ST_DWithin(
  ST_SetSRID(ST_MakePoint((d.position->>'longitude')::float8,(d.position->>'latitude')::float8),4326)::geography,
@@ -27,6 +29,7 @@ const eligible = `r.driver_id IS NULL AND r.progress='scheduled'
  $3*1000))))`
 
 type Presence struct {
+	RememberLocation bool      `json:"rememberLocation,omitempty" doc:"Keep this shared sample for the dispatch map when live location ends."`
 	Start            bool      `json:"start,omitempty"`
 	ExpectedDriverID string    `json:"expectedDriverId,omitempty" maxLength:"36"`
 	PresenceVersion  int64     `json:"presenceVersion" minimum:"0"`
@@ -101,7 +104,7 @@ func (s *service) presence(ctx context.Context, in *struct{ Body Presence }) (*r
 	if forced && p.Online && !p.Start {
 		return nil, huma.Error409Conflict("Dispatch ended your shift. Go online to start a new one.")
 	}
-	var fix []byte
+	var fix, remember []byte
 	if p.Online && !p.ClearLocation {
 		var last Location
 		if online && json.Unmarshal(previous, &last) == nil && time.Since(last.SampledAt) <= 2*time.Minute {
@@ -111,11 +114,14 @@ func (s *service) presence(ctx context.Context, in *struct{ Body Presence }) (*r
 		if point := p.Location; point != nil && point.SampledAt.After(last.SampledAt) {
 			if age := time.Since(point.SampledAt); age <= 2*time.Minute && age >= -30*time.Second {
 				fix, _ = json.Marshal(point)
+				if p.RememberLocation {
+					remember = fix
+				}
 			}
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE ride_drivers SET name=$2,last_seen=CASE WHEN $3 THEN clock_timestamp() END, presence_version=presence_version+1,
- position=$4,vehicle_id=NULLIF($5,'')::uuid,forced_offline=forced_offline AND NOT $3 WHERE id=$1`, id, actor.Name, p.Online, fix, vehicle); err != nil {
+ position=$4,last_position=CASE WHEN $6::jsonb IS NOT NULL AND (last_position IS NULL OR (last_position->>'sampledAt')::timestamptz < ($6::jsonb->>'sampledAt')::timestamptz) THEN $6::jsonb ELSE last_position END,vehicle_id=NULLIF($5,'')::uuid,forced_offline=forced_offline AND NOT $3 WHERE id=$1`, id, actor.Name, p.Online, fix, vehicle, remember); err != nil {
 		return nil, unavailable()
 	}
 	updated := created == 1 || online != p.Online || name != actor.Name || !sameLocation(previous, fix)
@@ -178,7 +184,7 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
    COALESCE(booking->>'driverNotes',''),booking->>'payment',coalesce(booking->>'pickupPlaceId',''),coalesce(booking->>'destinationPlaceId',''),booking->'pickupPoint',booking->'destinationPoint',booking->'stops',stops_done,(review_fare OR fare IS NULL),
    (SELECT max(occurred_at) FROM ride_events WHERE ride_id=r.id AND action='arrived'),
    (SELECT max(occurred_at) FROM ride_events WHERE ride_id=r.id AND action='in_progress'),
-   coalesce(fare->>'distanceMeters','0'),coalesce(fare->>'durationMinutes','0'),CASE WHEN $2 THEN fare->'charges' END,
+   coalesce(fare->>'distanceMeters','0'),coalesce(fare->>'durationMinutes','0'),CASE WHEN $2 THEN fare->'charges' END,coalesce(fare->>'driverMeter','false'),coalesce(fare->>'confirmPassengers','false'),CASE WHEN $2 AND fare ? 'editableFees' THEN fare END,
    (SELECT count(*) FROM ride_messages WHERE ride_id=r.id AND driver_id=$1 AND NOT from_driver)
    FROM rides r WHERE driver_id=$1 AND billing='open'
    ORDER BY pickup_at,id`, out.DriverID, settings.Permissions.ViewPricing)
@@ -188,10 +194,22 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
 		defer mine.Close()
 		for mine.Next() {
 			var m MyRide
-			var pickup, drop, stops, charges []byte
+			var pickup, drop, stops, charges, terms []byte
 			if mine.Scan(&m.ID, &m.Version, &m.PickupAt, &m.Progress, &m.Billing, &m.Pickup, &m.Service, &m.Passengers,
-				&m.Passenger, &m.Phone, &m.Extension, &m.Destination, &m.CustomerNotes, &m.DriverNotes, &m.Payment, &m.PickupPlaceID, &m.DestinationPlaceID, &pickup, &drop, &stops, &m.StopsDone, &m.ReviewFare, &m.ArrivedAt, &m.StartedAt, &m.DistanceMeters, &m.DurationMinutes, &charges, &m.Messages) != nil {
+				&m.Passenger, &m.Phone, &m.Extension, &m.Destination, &m.CustomerNotes, &m.DriverNotes, &m.Payment, &m.PickupPlaceID, &m.DestinationPlaceID, &pickup, &drop, &stops, &m.StopsDone, &m.ReviewFare, &m.ArrivedAt, &m.StartedAt, &m.DistanceMeters, &m.DurationMinutes, &charges, &m.DriverMeter, &m.ConfirmPassengers, &terms, &m.Messages) != nil {
 				return nil, unavailable()
+			}
+			if len(terms) > 0 && settings.Permissions.AddSurcharges {
+				var f core.Fare
+				if json.Unmarshal(terms, &f) != nil {
+					return nil, unavailable()
+				}
+				for _, i := range f.EditableFees {
+					if i >= 0 && i < len(f.Surcharges) {
+						fee := f.Surcharges[i]
+						m.EditableFees = append(m.EditableFees, EditableFee{Index: i, Label: fee.Label, Amount: fee.Amount})
+					}
+				}
 			}
 			if len(pickup) > 0 && json.Unmarshal(pickup, &m.PickupPoint) != nil || len(drop) > 0 && json.Unmarshal(drop, &m.DestinationPoint) != nil || len(stops) > 0 && json.Unmarshal(stops, &m.Stops) != nil || len(charges) > 0 && json.Unmarshal(charges, &m.Charges) != nil {
 				return nil, unavailable()

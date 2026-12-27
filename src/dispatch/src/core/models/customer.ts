@@ -13,7 +13,10 @@ type Customer = {
   }
 }
 type Account = { id: string; data: { settlementMethods?: string[] } }
-type Service = { id: string; data: { name: string; corporate?: boolean; defaultPayment?: Booking['payment'] } }
+type Service = {
+  id: string
+  data: { name: string; corporate?: boolean; defaultPayment?: Booking['payment'] }
+}
 // Historical reservations can predate service IDs. Never silently replace
 // a missing or archived ID with another service that reused its name.
 export function serviceFor<T extends Service>(booking: Booking, services?: readonly T[]) {
@@ -35,6 +38,8 @@ export function withService(b: Booking, service: Service, account?: Account): Bo
   const next = {
     ...b,
     serviceId: service.id,
+    answers: undefined,
+    hourly: undefined,
     service: service.data.name,
     rates: undefined,
     payment: service.data.defaultPayment ?? 'External',

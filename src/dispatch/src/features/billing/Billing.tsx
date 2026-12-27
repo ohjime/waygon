@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { money, when } from '../../core/models/display.ts'
+import { money, when, monthRange, today } from '../../core/models/display.ts'
 import type { Charge, Invoice, LedgerFilter } from '../../core/repositories/operations.ts'
 import { useData, useDesk } from '../../core/ui/desk.tsx'
 import { PageHead, Modal, Toggle } from '../../core/ui/Forms.tsx'
 import { LoadError, State } from '../../core/ui/Status.tsx'
 import { Export, SearchBox, Table, type Column } from '../../core/ui/Table.tsx'
+import { Processor } from './Processor.tsx'
 import { ChargeDialog } from './ChargeDialog.tsx'
 import { Issue, InvoiceDialog } from './InvoiceDialog.tsx'
 import { eligible, commissionState, invoiceState, state } from './entries.ts'
@@ -62,7 +63,11 @@ function entryColumns(section: Section) {
     columns.push(
       { label: 'Payout', value: commissionState, show: (r) => <State value={commissionState(r)} /> },
       amount('Earnings', (r) => r.commission),
-      { label: 'Paid on', value: (r) => when(r.payoutAt), sortValue: (r) => Date.parse(r.payoutAt ?? '') || 0 },
+      {
+        label: 'Paid on',
+        value: (r) => when(r.payoutAt),
+        sortValue: (r) => Date.parse(r.payoutAt ?? '') || 0,
+      },
       { label: 'Payout reference', value: (r) => r.payoutRef },
     )
   columns.push(
@@ -84,7 +89,11 @@ function entryColumns(section: Section) {
       value: (r) => when(r.approvedAt),
       sortValue: (r) => Date.parse(r.approvedAt ?? '') || 0,
     },
-    { label: 'Settled', value: (r) => when(r.settledAt), sortValue: (r) => Date.parse(r.settledAt ?? '') || 0 },
+    {
+      label: 'Settled',
+      value: (r) => when(r.settledAt),
+      sortValue: (r) => Date.parse(r.settledAt ?? '') || 0,
+    },
     { label: 'Reference', value: (r) => r.reference },
     amount('Fare', (r) => r.charges.subtotal),
     amount('Discount', (r) => r.charges.discount),
@@ -98,7 +107,7 @@ function entryColumns(section: Section) {
 }
 
 export function Billing({ section }: { section: Section }) {
-  const { operations, refresh } = useDesk()
+  const { operations, refresh, references } = useDesk()
   const [query, type] = useState('')
   const [filters, filter] = useState<LedgerFilter>({ section })
   const [selected, select] = useState<Charge[]>([])
@@ -156,6 +165,8 @@ export function Billing({ section }: { section: Section }) {
           />
         ) : null,
     })
+  const sameAccount = filters.accountId || picked[0]?.accountId
+  const batch = entries.filter((r) => eligible(r) && r.accountId === sameAccount)
   const fields = invoiceColumns.filter((c) => !hidden.includes(c.label))
   const empty = pending
     ? 'Loading…'
@@ -183,6 +194,11 @@ export function Billing({ section }: { section: Section }) {
           <Export file={section} columns={visible} rows={entries} />
         )}
       </PageHead>
+      {(section === 'banking' || section === 'disputes') &&
+        references &&
+        !references.settings.dispatchOnly && (
+          <Processor key={section} view={section} settings={references.settings} />
+        )}
       {balance && (
         <div className="desk-stats">
           <div>
@@ -238,9 +254,47 @@ export function Billing({ section }: { section: Section }) {
           <input
             type="date"
             value={filters.date ?? ''}
-            onChange={(e) => change({ date: e.target.value || undefined })}
+            onChange={(e) => change({ date: e.target.value || undefined, from: undefined, to: undefined })}
           />
         </label>
+        <select
+          aria-label="Filter by account"
+          value={filters.accountId ?? ''}
+          onChange={(e) => change({ accountId: e.target.value || undefined })}
+        >
+          <option value="">All accounts</option>
+          {references?.records
+            .filter((a) => a.kind === 'account')
+            .map((a) => (
+              <option value={a.id} key={a.id}>
+                {a.data.name}
+                {a.archived ? ' (archived)' : ''}
+              </option>
+            ))}
+        </select>
+        <label>
+          {isInvoices ? 'Issued from' : 'Pickup from'}{' '}
+          <input
+            type="date"
+            value={filters.from ?? ''}
+            onChange={(e) => change({ from: e.target.value || undefined, date: undefined })}
+          />
+        </label>
+        <label>
+          To{' '}
+          <input
+            type="date"
+            min={filters.from}
+            value={filters.to ?? ''}
+            onChange={(e) => change({ to: e.target.value || undefined, date: undefined })}
+          />
+        </label>
+        <button className="desk-link" onClick={() => change({ ...monthRange(today(), -1), date: undefined })}>
+          Last month
+        </button>
+        <button className="desk-link" onClick={() => change({ ...monthRange(today()), date: undefined })}>
+          This month
+        </button>
         <button
           className="desk-link"
           onClick={() => {
@@ -252,6 +306,17 @@ export function Billing({ section }: { section: Section }) {
           Clear
         </button>
         <div className="desk-spacer" />
+        {section === 'unsettled' && !!sameAccount && !!batch.length && (
+          <button
+            type="button"
+            className="desk-button"
+            onClick={() => select(picked.length === batch.length ? [] : batch)}
+          >
+            {picked.length === batch.length
+              ? 'Clear selection'
+              : 'Select eligible on page (' + batch.length + ')'}
+          </button>
+        )}
         {section === 'unsettled' && (
           <button
             className="desk-primary"
@@ -336,7 +401,8 @@ export function Billing({ section }: { section: Section }) {
           blocked={
             error ||
             !entries.some(
-              (r) => r.id === entry.id && r.version === entry.version && r.checkoutOpen === entry.checkoutOpen,
+              (r) =>
+                r.id === entry.id && r.version === entry.version && r.checkoutOpen === entry.checkoutOpen,
             )
               ? 'The billing entry changed or is unavailable. Reopen it to check the latest balance.'
               : undefined

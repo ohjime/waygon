@@ -28,6 +28,14 @@ A new Driver account has an empty roster ID and presence version zero until it f
 
 [Command handling](src/features/rides/commands.go) records a reservation version and an event together. Keep the original request ID and body after a timeout. A repeated accepted command returns the original revision. An altered payload under the same key, a stale decision or an invalid transition conflicts. Consult the [workflow](../../docs/plan/gemini/05-ride-workflow.md) for ordering and recovery.
 
+### Changes for manual dispatch and Driver 0.2
+
+Keycloak supplies the web role. `fleet_members.dispatch_only` limits operations inside the application. Existing staff retain access. An explicit pending record controls its own privilege level. After bootstrap, additional unlisted staff default to restricted dispatcher access. An existing administrator can grant a different user administrator access. Use `core.AdminWrite` on privileged writes and check access on replay.
+
+The new Dispatch operations are `GET /api/dispatch/branding`, `GET /api/dispatch/pricing/postal`, `PUT /api/dispatch/pricing/order`, `GET /api/dispatch/billing/processor` and `POST /api/dispatch/billing/cards`. Catalog, directory, settings, reports, invoice searches, quote requests, public schedules and reservations also gained fields. Compare [OpenAPI](openapi.json) with both generated clients.
+
+Driver presence can retain the latest opt-in sample. Driver work includes service restrictions and allowed changes at billing. The profile includes optional email consent. Driver and Dispatch use the same validation for final charges. The shift position alone qualifies for proximity checks. The stored map position is display-only.
+
 ## Contracts and checks
 
 Huma registers the same ride operations for runtime and [OpenAPI export](openapi.json). [Examples](src/examples/README.md) and the HTTP schema endpoint are enabled only for local development. Authentication and health have their own handlers. Run `make generate` followed by `make check-generated` after changing Go. Review the schema with both [Dispatch](../dispatch/src/core/generated/examples.d.ts) and [Driver](../driver/src/core/generated/api.d.ts) declarations. Run `make test-server` and `make check` from the root. The latter uses a separate local database and real Keycloak.

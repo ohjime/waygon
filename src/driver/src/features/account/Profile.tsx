@@ -104,7 +104,9 @@ export function Profile({ repository, profile, mock, online, expire, close, relo
             onChange={(id) => select({ ...prefs, vehicleId: id || undefined })}
           />
           {online && <Text style={styles.small}>Go offline before switching vehicles.</Text>}
-          {vehicleMissing && <Problem message="This vehicle is unavailable. Select another or ask Dispatch." />}
+          {vehicleMissing && (
+            <Problem message="This vehicle is unavailable. Select another or ask Dispatch." />
+          )}
           <Choices
             label="Navigation"
             value={prefs.navigation}
@@ -122,6 +124,20 @@ export function Profile({ repository, profile, mock, online, expire, close, relo
             disabled={disabled}
             onChange={(reminders) => select({ ...prefs, reminders })}
           />
+          {!!contact.email && (
+            <Toggle
+              label="Email me assignments and pickup reminders"
+              checked={!!prefs.emailAlerts}
+              disabled={disabled}
+              onChange={(emailAlerts) => select({ ...prefs, emailAlerts })}
+            />
+          )}
+          {!!contact.email && (
+            <Text style={styles.small}>
+              Uses the address above when fleet email is enabled. Pickup reminders also require the reminder
+              setting.
+            </Text>
+          )}
           <Problem message={write.error} />
           {write.error && !write.retry && <Link label="Reload saved profile" onPress={reload} />}
           <Action

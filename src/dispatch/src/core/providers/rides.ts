@@ -15,6 +15,8 @@ export async function decode<T>(request: Reply<T>): Promise<T> {
   const { response, data, error } = reply
   if (!response.ok) {
     const { status } = response
+    if (status === 403 && (error as Schema['ErrorModel'] | undefined)?.type === 'urn:waygon:admin-required')
+      throw new RideError(422, 'Only an administrator can do that. Refresh to check your access.')
     if (status === 401 || status === 403) throw new RideError(status, 'Sign in again to continue.')
     if (status === 409) {
       const detail = (error as Schema['ErrorModel'] | undefined)?.detail
@@ -30,7 +32,10 @@ export async function decode<T>(request: Reply<T>): Promise<T> {
       )
     }
     if (status === 404)
-      throw new RideError(status, (error as Schema['ErrorModel'] | undefined)?.detail || 'Record unavailable.')
+      throw new RideError(
+        status,
+        (error as Schema['ErrorModel'] | undefined)?.detail || 'Record unavailable.',
+      )
     if (status === 429) throw new RideError(status, 'Please wait a few seconds before trying again.')
     if (status === 413) throw new RideError(status, 'The file is too large. Try a smaller batch.')
     throw new RideError(status, 'Could not confirm the request. Please retry.')
@@ -94,7 +99,10 @@ export function createRideProvider(client: ReturnType<typeof createRideClient>) 
       const body = { requestId, ...draft }
       return current
         ? changed(
-            api.PUT(one, { params: { path: { id: current.id } }, body: { ...body, version: current.version } }),
+            api.PUT(one, {
+              params: { path: { id: current.id } },
+              body: { ...body, version: current.version },
+            }),
             current,
           )
         : changed(api.POST('/api/dispatch/rides', { body }))

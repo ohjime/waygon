@@ -1,17 +1,17 @@
-import { useCallback, useState } from 'react'
-import { dayAfter, money, today, when } from '../../core/models/display.ts'
+import { useCallback, useState, useEffect, useRef } from 'react'
+import { dayAfter, monthRange, money, when } from '../../core/models/display.ts'
 import type { Report, ReportType } from '../../core/repositories/operations.ts'
 import { useDesk, useData, useWrite, Problem } from '../../core/ui/desk.tsx'
-import { PageHead } from '../../core/ui/Forms.tsx'
-import { Export, Table, type Column } from '../../core/ui/Table.tsx'
+import { download, Export, Table, type Column } from '../../core/ui/Table.tsx'
 import { LoadError } from '../../core/ui/Status.tsx'
 import './reports.css'
 
 const titles: Record<ReportType, string> = {
-  trips: 'Trips',
+  trips: 'Ride Summary',
+  drivers: 'Driver Summary',
   daily: 'Daily',
   weekly: 'Weekly',
-  drivers: 'Drivers',
+  monthly: 'Monthly',
   accounts: 'Accounts',
   methods: 'Payment methods',
   services: 'Service levels',
@@ -26,7 +26,27 @@ const amounts = {
   commission: 'Earnings',
   paidOut: 'Paid out',
 }
-function Results({ id }: { id: string }) {
+function Download({
+  file,
+  columns,
+  data,
+  finish,
+}: {
+  file: string
+  columns: Column<Line>[]
+  data: Line[]
+  finish: () => void
+}) {
+  const sent = useRef(false)
+  useEffect(() => {
+    if (sent.current) return
+    sent.current = true
+    download(file, [columns.map((c) => c.label), ...data.map((r) => columns.map((c) => c.value(r)))])
+    finish()
+  }, [file, columns, data, finish])
+  return null
+}
+function Results({ id, exported }: { id: string; exported?: () => void }) {
   const { operations, open } = useDesk()
   const read = useCallback(() => operations.report(id), [operations, id])
   // Saved reports are immutable. Only a new selection or an explicit retry reads one.
@@ -55,12 +75,20 @@ function Results({ id }: { id: string }) {
   const total = (key: Exclude<keyof Line, 'id' | 'label'>) => data.reduce((sum, r) => sum + r[key], 0)
   return (
     <>
+      {exported && (
+        <Download
+          file={'report-' + run.kind + '-' + run.from + '-' + run.to}
+          columns={columns}
+          data={data}
+          finish={exported}
+        />
+      )}
       <div className="desk-toolbar">
         <strong>
           {titles[run.kind as ReportType]} · {run.from} – {run.to}
         </strong>
         <small>
-          {run.author} · {when(run.at)}
+          {run.author} · {when(run.at)} · {run.zone || 'America/Edmonton'}
         </small>
         <div className="desk-spacer" />
         <Export file={'report-' + run.kind + '-' + run.from + '-' + run.to} rows={data} columns={columns} />
@@ -97,99 +125,139 @@ function Results({ id }: { id: string }) {
 }
 
 export function Reports() {
-  const { operations, reload } = useDesk()
-  const [kind, set] = useState<ReportType>('weekly')
-  const [from, start] = useState(dayAfter(today(), -6))
-  const [to, end] = useState(today())
+  const { operations, reload, references } = useDesk()
+  const zone = references?.settings.reportZone || 'America/Edmonton'
+  const now = new Date().toLocaleDateString('en-CA', {
+    timeZone: zone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  })
+  const [kind, set] = useState<ReportType>('trips')
+  const [dates, range] = useState({ from: dayAfter(now, -6), to: now })
+  const { from, to } = dates
+  const [history, toggle] = useState(false)
   const [id, show] = useState('')
+  const [pending, request] = useState('')
   const cmd = useWrite()
   const { value, error } = useData(operations.reports)
-  const active = id || value?.[0]?.id
+  const weekly = value?.filter((row) => row.kind === 'weekly')
+  function open(id: string) {
+    show(id)
+    request('')
+  }
   return (
     <>
-      <PageHead title="Reports">
-        <small className="desk-muted">Edmonton pickup dates · CAD</small>
-      </PageHead>
+      <div className="desk-heading ow-reader">
+        <h2>Reports</h2>
+      </div>
       <form
-        className="desk-toolbar"
+        className="report-form"
         onSubmit={(e) => {
           e.preventDefault()
           if (!cmd.locked)
             void cmd.save(
               (key) => operations.generate(key, kind, from, to),
               'Report saved.',
-              (row) => show(row.id),
+              (row) => {
+                show(row.id)
+                request(row.id)
+              },
             )
         }}
       >
-        <select
-          aria-label="Group by"
-          value={kind}
-          onChange={(e) => set(e.target.value as ReportType)}
-          disabled={cmd.locked}
+        <fieldset disabled={cmd.locked}>
+          <label>
+            Start{' '}
+            <input
+              required
+              type="date"
+              min="2000-01-01"
+              max="2100-12-31"
+              value={from}
+              onChange={(e) => range({ ...dates, from: e.target.value })}
+            />
+          </label>
+          <label>
+            End{' '}
+            <input
+              required
+              type="date"
+              min={from}
+              max={from.length === 10 ? dayAfter(from, 365) : '2100-12-31'}
+              value={to}
+              onChange={(e) => range({ ...dates, to: e.target.value })}
+            />
+          </label>
+          <select aria-label="Group by" value={kind} onChange={(e) => set(e.target.value as ReportType)}>
+            {Object.entries(titles).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          <button className="report-generate">{cmd.busy ? 'Generating…' : 'Custom Report (CSV)'}</button>
+        </fieldset>
+        <div className="report-presets">
+          <button type="button" className="desk-link" onClick={() => range(monthRange(now, -1))}>
+            Last month
+          </button>
+          <button type="button" className="desk-link" onClick={() => range(monthRange(now))}>
+            This month
+          </button>
+          <button
+            type="button"
+            className="desk-link"
+            onClick={() => range({ from: dayAfter(now, -6), to: now })}
+          >
+            Last 7 days
+          </button>
+          <small>{zone} · CAD</small>
+        </div>
+        <button
+          type="button"
+          className="desk-link report-history"
+          aria-expanded={history}
+          onClick={() => toggle(!history)}
         >
-          {Object.entries(titles).map(([key, title]) => (
-            <option value={key} key={key}>
-              {title}
-            </option>
-          ))}
-        </select>
-        <label>
-          From{' '}
-          <input
-            required
-            type="date"
-            min="2000-01-01"
-            max="2100-12-31"
-            value={from}
-            disabled={cmd.locked}
-            onChange={(e) => start(e.target.value)}
-          />
-        </label>
-        <label>
-          To{' '}
-          <input
-            required
-            type="date"
-            min={from}
-            max={from.length === 10 ? dayAfter(from, 365) : '2100-12-31'}
-            value={to}
-            disabled={cmd.locked}
-            onChange={(e) => end(e.target.value)}
-          />
-        </label>
-        <button className="desk-primary" disabled={cmd.locked}>
-          {cmd.busy ? 'Generating…' : 'Generate report'}
+          {history ? 'Hide Report History' : 'View Report History'}
         </button>
       </form>
       <Problem
         task={cmd}
         review={() => {
-          show('')
+          open('')
           reload()
         }}
       />
       <LoadError error={error} />
-      <div className="desk-rail report-rail">
-        <aside aria-label="Saved reports">
-          {value?.map((run) => (
-            <button key={run.id} aria-current={active === run.id} onClick={() => show(run.id)}>
-              {titles[run.kind as ReportType]}
-              <small>
-                {run.from} – {run.to}
-              </small>
-              <small>{when(run.at)}</small>
-            </button>
-          ))}
-          {value && !value.length && <p className="desk-empty">No saved reports.</p>}
-        </aside>
+      <div className={'report-rail ' + (history ? 'desk-rail' : 'report-wide')}>
+        {history && (
+          <aside aria-label="Saved reports">
+            {value?.map((run) => (
+              <button key={run.id} aria-current={id === run.id} onClick={() => open(run.id)}>
+                {titles[run.kind as ReportType]}
+                <small>
+                  {run.from} – {run.to}
+                </small>
+                <small>{when(run.at)}</small>
+              </button>
+            ))}
+            {value && !value.length && <p className="desk-empty">No saved reports.</p>}
+          </aside>
+        )}
         <section className="report-lines">
-          {active ? (
-            <Results key={active} id={active} />
+          {id ? (
+            <Results key={id} id={id} exported={pending === id ? () => request('') : undefined} />
           ) : (
-            <div className="desk-empty">
-              Choose a date range and generate a report. Saved reports retain the figures from the time you ran
-              them.
+            <div className="report-weekly">
+              <h2>Weekly Reports</h2>
+              {weekly?.map((run) => (
+                <button className="desk-link" key={run.id} onClick={() => open(run.id)}>
+                  {run.from} – {run.to} · {when(run.at)}
+                </button>
+              ))}
+              {weekly && !weekly.length && <p>Choose Weekly above to save a report grouped by week.</p>}
             </div>
           )}
         </section>

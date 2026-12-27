@@ -38,6 +38,11 @@ export async function previewFixtures(context) {
   ]
   const rates={mode:'custom',base:1000,minimum:1500,distance:200,duration:50,waiting:50,grace:5,extraPassenger:0,tax:500,tip:0}
   const service={id:'van',kind:'service',archived:false,version:1,data:{name:'Accessible Van',capacity:8,rates,roundTrip:true,defaultPayment:'External'}}
+  const group={id:'regional',kind:'group',archived:false,version:1,data:{name:'City rates',description:'Accessible transport',zoneRates:[{name:'Central pickup',pickupZone:'z1',rates:{...rates,mode:'flat',base:2250}},{name:'Central drop-off',destinationZone:'z1',rates:{...rates,mode:'flat',base:1750}}]}}
+  const coupon={id:'winter',kind:'coupon',archived:false,version:1,redeemed:7,data:{name:'WINTER',percent:1000,description:'Winter rides',starts:'2026-12-01',ends:'2027-01-31',maxRedemptions:50,maxPerUser:2}}
+  const zones=[{id:'z1',kind:'zone',archived:false,version:1,data:{name:'Central District',regions:[{points:[
+    [53.559,-113.531],[53.562,-113.485],[53.551,-113.472],[53.538,-113.491],[53.537,-113.508],[53.551,-113.530]
+  ].map(([latitude,longitude])=>({latitude,longitude}))}]}}]
   const records = Array.from({ length: 45 }, (_, i) => {
     const booking = {...sample(i),serviceId:'van', pickupPoint:{latitude:53.546,longitude:-113.496},destinationPoint:{latitude:53.537,longitude:-113.487}}
     const status = previewStatuses[i] ?? 'assigned'
@@ -62,7 +67,8 @@ export async function previewFixtures(context) {
     if(path==='/api/dispatch/members')return route.fulfill({json:{members}})
     if(path==='/api/dispatch/settings')return route.fulfill({json:{version:1,company:'Waygon',permissions:{},alerts:{},billing:{}}})
     if(path==='/api/dispatch/directory')return route.fulfill({json:{records:[]}})
-    if(path==='/api/dispatch/pricing')return route.fulfill({json:{rules:[service]}})
+    if(path==='/api/dispatch/pricing')return route.fulfill({json:{rules:[service,group,coupon,...zones]}})
+    if(path==='/api/dispatch/reports')return route.fulfill({json:{runs:[]}})
     if (path === '/api/dispatch/rides/search') {
       const { offset } = req.postDataJSON()
       return route.fulfill({ json: { drivers, unconfirmed: 0, fleetNow: '2026-12-25T01:05:00-06:00',
@@ -106,11 +112,21 @@ export async function captureRides(page, capture) {
   await accountMenu(page).tap()
   await button(page, 'Log out').waitFor()
   await capture(page, 'account-phone', 390, 844)
-  await page.getByRole('heading', { name: /Waygon/ }).tap()
+  const business=page.getByRole('heading',{name:/Royal Wagon Accessible Inc\. \/ GST Number \(701684128\)/})
+  await business.tap()
   await button(page, 'Log out').waitFor({ state: 'hidden' })
   await button(sidebar, 'Rides').tap()
   await button(sidebar, 'All').tap()
   await button(sidebar, 'Expand').waitFor()
+  await button(sidebar,'Unassigned').waitFor()
+  await button(page,'RES-OW1001').waitFor()
+  await capture(page,'navigation-phone',390,844)
+  await business.tap()
+  await button(sidebar,'Unassigned').waitFor({state:'hidden'})
+  await button(page,'Apps').tap()
+  await button(page,'Data').waitFor()
+  await capture(page,'apps-phone',390,844)
+  await business.tap()
   for (const [width, height, suffix] of [[1316, 915, ''], [390, 844, '-phone']]) {
     await page.setViewportSize({ width, height })
     await button(page, 'New Booking').click()
@@ -147,6 +163,60 @@ export async function captureRides(page, capture) {
   await places.getByRole('listbox').waitFor()
   await capture(places, 'typeahead-phone', 390, 740)
   await places.close()
+  await page.setViewportSize({width:832,height:760})
+  const roads=()=>page.waitForResponse(r=>r.url().includes('/api/dispatch/streets')&&r.ok())
+  const first=roads()
+  await page.goto(new URL('/#/pricing/zones',page.url()).href)
+  await button(page,'Central District').waitFor()
+  await first
+  await page.getByText('Loading roads…').waitFor({state:'hidden'})
+  await capture(page,'zones',832,760)
+  await button(page,'Hide Central District on map').click()
+  await button(page,'Show Central District on map').click()
+  const next=roads()
+  await button(page,'Central District').click()
+  await next
+  await page.getByText('Loading roads…').waitFor({state:'hidden'})
+  await capture(page,'zone-editor',832,760)
+  await button(page,'Enter Postal Code').click()
+  await page.getByLabel('Postal Code',{exact:true}).fill('T5J 0N3')
+  await capture(page,'zone-postal',832,760)
+  await button(page,'Cancel').click()
+  await page.setViewportSize({width:390,height:844})
+  await button(page,'Edit Shape 1').tap()
+  await button(page,'Done Drawing').waitFor()
+  await capture(page,'zone-drawing-phone',390,844)
+  await button(page,'Cancel').tap()
+  await capture(page,'zone-editor-phone',390,844)
+  await button(page,'Back').tap()
+  await button(page,'Central District').waitFor()
+  const go=hash=>page.goto(new URL('/#/'+hash,page.url()).href)
+  await page.setViewportSize({width:1280,height:820})
+  await go('pricing/serviceLevels/van')
+  await page.getByRole('form',{name:'Service level settings'}).waitFor()
+  await capture(page,'service-level',1280,820)
+  await button(page,'Vehicles').last().click()
+  await page.getByText('Vehicle Requirements',{exact:true}).waitFor()
+  await capture(page,'service-vehicles-phone',390,844)
+  await page.setViewportSize({width:1280,height:820})
+  await go('pricing/rateGroups/regional/rates')
+  await button(page,'Central pickup').waitFor()
+  await capture(page,'rate-group',1280,820)
+  await button(page,'Central pickup').click()
+  await page.getByRole('dialog',{name:'Edit Custom Rate'}).waitFor()
+  const activeMaps=page.locator('.price-rate-drawer .street-map[aria-busy="false"]')
+  await activeMaps.nth(1).waitFor()
+  assert.equal(await activeMaps.getByText(/Map unavailable|Street data unavailable/).count(),0)
+  await capture(page,'rate-editor',1280,820)
+  await button(page,'Cancel').click()
+  await go('pricing/coupons')
+  await page.getByRole('button',{name:/WINTER/}).click()
+  await page.getByLabel('Expiration Date').waitFor()
+  await capture(page,'coupon',1000,820)
+  await go('reports')
+  await button(page,'View Report History').waitFor()
+  await capture(page,'reports',1180,815)
+  await capture(page,'reports-phone',390,844)
 }
 
 export async function seedRides(context, base) {
@@ -188,8 +258,9 @@ async function checkMobileNavigation(page) {
   await account.click()
   await logout.waitFor()
   assert.equal(await account.getAttribute('aria-expanded'), 'true')
-  const role = page.getByText('Dispatcher Admin', { exact: true })
-  for (const control of [account, role, logout]) {
+  const profile=button(page,'Profile')
+  for(const label of ['Profile','Subscription','Banking','Helpdesk'])assert.ok(await button(page,label).isDisabled())
+  for (const control of [account, profile, logout]) {
     assert.ok(await control.evaluate(el => {
       const rect = el.getBoundingClientRect()
       return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth &&
@@ -201,6 +272,26 @@ async function checkMobileNavigation(page) {
   await logout.waitFor({ state: 'hidden' })
   assert.equal(await account.getAttribute('aria-expanded'), 'false')
   assert.ok(await account.evaluate(el => document.activeElement === el))
+  await button(page,'Apps').click()
+  for(const label of ['Data','Dispatch','Messages','Next','GNet'])assert.equal(await button(page.locator('.ow-apps-panel'),label).isDisabled(),true)
+  const title=page.getByRole('heading',{name:/Royal Wagon Accessible/})
+  await title.click()
+  await button(page,'Data').waitFor({state:'hidden'})
+  for(const group of ['Rides','Billing','Pricing','Settings']) {
+    await button(sidebar,group).click()
+    const flyout=sidebar.getByRole('group',{name:group+' pages'})
+    await flyout.waitFor()
+    const box=await flyout.boundingBox()
+    assert.equal(box.x,rail.width)
+    assert.ok(box.y>=0&&box.y+box.height<=844)
+    await flyout.getByRole('button').first().click()
+    await flyout.waitFor()
+    assert.equal((await sidebar.boundingBox()).width,rail.width)
+    await title.click()
+    await flyout.waitFor({state:'hidden'})
+  }
+  await button(sidebar,'Rides').click()
+  await title.click()
 }
 
 export async function checkRides(context, base) {

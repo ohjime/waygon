@@ -44,7 +44,7 @@ func WithProviders(db *sql.DB, staticDir string, sessions *auth.Service, include
 				mapsPage(w, staticDir)
 				return
 			}
-			w.Header().Set("Content-Security-Policy", dispatchPolicy)
+			w.Header().Set("Content-Security-Policy", dispatchPolicy+"; img-src 'self' data:")
 			http.ServeFile(w, r, filepath.Join(staticDir, "index.html"))
 		})
 		// Only the two session-free guest forms may be embedded.
@@ -55,7 +55,7 @@ func WithProviders(db *sql.DB, staticDir string, sessions *auth.Service, include
 					return
 				}
 				w.Header().Del("X-Frame-Options")
-				w.Header().Set("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self' https:; form-action 'self'")
+				w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'self' https:; form-action 'self'")
 				http.ServeFile(w, r, filepath.Join(staticDir, "index.html"))
 			})
 		}

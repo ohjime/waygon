@@ -11,7 +11,6 @@ export const columns = [
   ['Drop-Off', 190, (r: RideRow) => r.destination || '—'],
   ['Passengers', 127, (r: RideRow) => '(' + r.passengers + ') ' + r.passenger],
   ['Driver', 103, (r: RideRow) => r.driverName || 'Unassigned'],
-  ['Farm Status', 105, () => 'Not Farmed'],
   ['Service', 103, (r: RideRow) => r.service],
   ['Account', 92, (r: RideRow) => r.account || 'Personal'],
   [

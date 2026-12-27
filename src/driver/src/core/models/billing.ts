@@ -1,3 +1,4 @@
+import type { Ride } from './rides'
 import type { Adjustment, Charges, Permissions } from './driver'
 
 export type Terms = {
@@ -30,12 +31,29 @@ function cents(text: string) {
   return Number(whole) * 100 + Number(frac.padEnd(2, '0'))
 }
 
-export function adjustments(t: Terms, p: Permissions): Adjustment {
+export function adjustments(
+  t: Terms,
+  p: Permissions,
+  ride?: Pick<Ride, 'driverMeter' | 'confirmPassengers' | 'passengers' | 'editableFees'>,
+  count = '',
+  fees: Record<number, string> = {},
+): Adjustment {
   const result: Adjustment = {}
   if (!p.viewPricing) return result
   if (p.editPricing) result.fareCents = cents(t.fare)
+  if (ride?.driverMeter && result.fareCents == null) throw new Error('Enter the metered fare.')
+  if (ride?.confirmPassengers) {
+    if (!/^\d{1,2}$/.test(count.trim()) || Number(count) !== ride.passengers)
+      throw new Error('Confirm the booked passenger count. Ask Dispatch to review a different count.')
+    result.count = ride.passengers
+  }
   if (p.addTip) result.tipCents = cents(t.tip)
   if (p.addSurcharges) {
+    const edits = (ride?.editableFees ?? []).flatMap((f) => {
+      const amount = cents(fees[f.index] ?? '')
+      return amount !== undefined && amount !== f.amount ? [{ index: f.index, amount }] : []
+    })
+    if (edits.length) result.feeChanges = edits
     if (t.waiting.trim()) {
       if (!/^\d{1,5}$/.test(t.waiting.trim()) || Number(t.waiting) > 10080)
         throw new Error('Enter whole waiting minutes up to 10,080.')

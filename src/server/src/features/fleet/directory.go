@@ -20,24 +20,29 @@ type Contact struct {
 }
 
 type Entry struct {
+	VehicleType string   `json:"vehicleType,omitempty" maxLength:"32"`
+	Features    []string `json:"features,omitempty" nullable:"false" maxItems:"3"`
+	RateGroupID string   `json:"rateGroupId,omitempty" maxLength:"36"`
 	Contact
-	Address           string   `json:"address,omitempty" maxLength:"300"`
-	Notes             string   `json:"notes,omitempty" maxLength:"1000"`
-	Status            string   `json:"status" enum:"active,pending,suspended"`
-	AccountID         string   `json:"accountId,omitempty" maxLength:"36"`
-	SettlementMethods []string `json:"settlementMethods,omitempty" nullable:"false" maxItems:"3"`
-	Make              string   `json:"make,omitempty" maxLength:"64"`
-	Model             string   `json:"model,omitempty" maxLength:"64"`
-	Year              int      `json:"year,omitempty" minimum:"0" maximum:"2100"`
-	Plate             string   `json:"plate,omitempty" maxLength:"24"`
-	Color             string   `json:"color,omitempty" maxLength:"32"`
-	Capacity          int      `json:"capacity,omitempty" minimum:"0" maximum:"50"`
-	DriverID          string   `json:"driverId,omitempty" maxLength:"36"`
+	Registered        bool      `json:"registered,omitempty" doc:"This customer owns their identity details. Only an administrator may mark an existing registration."`
+	Concierges        []Contact `json:"concierges,omitempty" nullable:"false" maxItems:"50"`
+	Address           string    `json:"address,omitempty" maxLength:"300"`
+	Notes             string    `json:"notes,omitempty" maxLength:"1000"`
+	Status            string    `json:"status" enum:"active,pending,suspended"`
+	AccountID         string    `json:"accountId,omitempty" maxLength:"36"`
+	SettlementMethods []string  `json:"settlementMethods,omitempty" nullable:"false" maxItems:"3"`
+	Make              string    `json:"make,omitempty" maxLength:"64"`
+	Model             string    `json:"model,omitempty" maxLength:"64"`
+	Year              int       `json:"year,omitempty" minimum:"0" maximum:"2100"`
+	Plate             string    `json:"plate,omitempty" maxLength:"24"`
+	Color             string    `json:"color,omitempty" maxLength:"32"`
+	Capacity          int       `json:"capacity,omitempty" minimum:"0" maximum:"50"`
+	DriverID          string    `json:"driverId,omitempty" maxLength:"36"`
 }
 
 type Record struct {
 	core.Saved
-	Kind      string    `json:"kind" enum:"customer,account,vehicle,affiliate"`
+	Kind      string    `json:"kind" enum:"customer,account,vehicle"`
 	Archived  bool      `json:"archived"`
 	Creator   string    `json:"creator"`
 	ChangedAt time.Time `json:"changedAt"`
@@ -49,9 +54,9 @@ type Directory struct {
 }
 
 func (s service) directory(ctx context.Context, in *struct {
-	Kind string `query:"kind" enum:"customer,account,vehicle,affiliate"`
+	Kind string `query:"kind" enum:"customer,account,vehicle"`
 }) (*core.Response[Directory], error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,version,kind,archived,creator,changed_at,data FROM directory WHERE $1='' OR kind=$1 ORDER BY lower(data->>'name'),id`, in.Kind)
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,version,kind,archived,creator,changed_at,data FROM directory WHERE kind IN ('customer','account','vehicle') AND ($1='' OR kind=$1) ORDER BY lower(data->>'name'),id`, in.Kind)
 	if err != nil {
 		return nil, core.Unavailable()
 	}
@@ -73,7 +78,7 @@ func (s service) directory(ctx context.Context, in *struct {
 
 type DirectoryChange struct {
 	core.Change
-	Kind     string `json:"kind" enum:"customer,account,vehicle,affiliate"`
+	Kind     string `json:"kind" enum:"customer,account,vehicle"`
 	Archived bool   `json:"archived"`
 	Data     Entry  `json:"data"`
 }
@@ -86,13 +91,48 @@ func (b DirectoryChange) validate(ctx context.Context, tx *sql.Tx) error {
 	if err := validateContact(d.Email, d.Phone); err != nil {
 		return err
 	}
+	if (b.Kind != "account" && (len(d.Concierges) > 0 || d.RateGroupID != "")) || (b.Kind != "customer" && d.Registered) {
+		return core.Invalid("Check the record type.")
+	}
+	if b.Kind == "customer" {
+		var previous Entry
+		if b.ID != "" {
+			var raw []byte
+			if err := tx.QueryRowContext(ctx, "SELECT data FROM directory WHERE id::text=$1 AND kind='customer' AND version=$2 FOR UPDATE", b.ID, b.Version).Scan(&raw); err != nil {
+				return core.WriteError(err)
+			}
+			if json.Unmarshal(raw, &previous) != nil {
+				return core.Unavailable()
+			}
+		}
+		if previous.Registered && (!d.Registered || previous.Contact != d.Contact || previous.Address != d.Address) {
+			return core.Invalid("Registered customers manage their own identity and contact details.")
+		}
+		if d.Registered && !previous.Registered {
+			if err := core.AdminWrite(ctx)(tx); err != nil {
+				return err
+			}
+			if d.Email == "" || d.Reference == "" || b.Archived {
+				return core.Invalid("Include the existing registration reference and verified email.")
+			}
+		}
+	}
 	if b.Archived {
 		return nil
 	}
 	switch b.Kind {
 	case "customer":
-		if d.Phone == "" || d.LastName == "" || len([]rune(d.Name)) > 80 {
-			return core.Invalid("Customers need a phone number, first name and last name.")
+		if d.LastName == "" || len([]rune(d.Name)) > 80 {
+			return core.Invalid("Customers need a first and last name.")
+		}
+		if d.Phone == "" {
+			cfg, err := core.Settings(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !cfg.PhoneOptional {
+				return core.Invalid("Enter the customer phone number.")
+			}
 		}
 		if d.AccountID != "" {
 			var ok bool
@@ -101,6 +141,20 @@ func (b DirectoryChange) validate(ctx context.Context, tx *sql.Tx) error {
 			}
 		}
 	case "account":
+		if err := core.CheckRateGroup(ctx, tx, d.RateGroupID); err != nil {
+			return err
+		}
+		seen := map[string]bool{}
+		for _, c := range d.Concierges {
+			email := strings.ToLower(c.Email)
+			if strings.TrimSpace(c.Name) == "" || email == "" || seen[email] {
+				return core.Invalid("Give each concierge a name and a unique work email.")
+			}
+			if err := validateContact(c.Email, c.Phone); err != nil {
+				return err
+			}
+			seen[email] = true
+		}
 		if len(d.SettlementMethods) == 0 {
 			return core.Invalid("Choose one or more settlement methods.")
 		}
@@ -110,6 +164,9 @@ func (b DirectoryChange) validate(ctx context.Context, tx *sql.Tx) error {
 			}
 		}
 	case "vehicle":
+		if d.VehicleType != "" && !core.AllowedOptions([]string{d.VehicleType}, core.VehicleTypes) || !core.AllowedOptions(d.Features, core.Equipment) {
+			return core.Invalid("Check the vehicle type and features.")
+		}
 		if strings.TrimSpace(d.Make) == "" || strings.TrimSpace(d.Model) == "" || strings.TrimSpace(d.Plate) == "" || d.Year < 1900 || d.Capacity < 1 {
 			return core.Invalid("Enter make, model, year, plate and seating capacity.")
 		}
@@ -118,10 +175,6 @@ func (b DirectoryChange) validate(ctx context.Context, tx *sql.Tx) error {
 			if tx.QueryRowContext(ctx, `SELECT true FROM fleet_members WHERE id::text=$1 AND role='driver' AND NOT disabled`, d.DriverID).Scan(&ok) != nil {
 				return core.Invalid("Choose an active driver.")
 			}
-		}
-	case "affiliate":
-		if d.Email == "" {
-			return core.Invalid("Enter an invitation email.")
 		}
 	}
 	return nil
@@ -133,6 +186,12 @@ func (s service) saveEntry(ctx context.Context, in *struct{ Body DirectoryChange
 	b.Data.LastName = strings.TrimSpace(b.Data.LastName)
 	b.Data.Email = strings.TrimSpace(b.Data.Email)
 	b.Data.Phone = strings.TrimSpace(b.Data.Phone)
+	for i := range b.Data.Concierges {
+		c := &b.Data.Concierges[i]
+		c.Name = strings.TrimSpace(c.Name)
+		c.Email = strings.TrimSpace(c.Email)
+		c.Phone = strings.TrimSpace(c.Phone)
+	}
 	return core.Write(ctx, s.Store, "directory."+b.Kind, b.RequestID, b, func(tx *sql.Tx) (core.Saved, error) {
 		var saved core.Saved
 		if err := b.validate(ctx, tx); err != nil {

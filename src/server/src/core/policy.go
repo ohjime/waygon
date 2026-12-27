@@ -33,13 +33,24 @@ func (p Permissions) CanClose(method string) bool {
 }
 
 type Alerts struct {
-	Overdue         bool   `json:"overdue"`
-	Unassigned      bool   `json:"unassigned"`
-	Messages        bool   `json:"messages"`
-	Audio           bool   `json:"audio"`
-	ReminderMinutes int    `json:"reminderMinutes" minimum:"0" maximum:"1440"`
-	ReceiptLabel    string `json:"receiptLabel" maxLength:"160"`
-	Confirmation    string `json:"confirmation" maxLength:"500"`
+	DispatchEmails          string `json:"dispatchEmails,omitempty" maxLength:"2400"`
+	EmailBooking            bool   `json:"emailBooking,omitempty"`
+	EmailUnassigned         bool   `json:"emailUnassigned,omitempty"`
+	EmailDriver             bool   `json:"emailDriver,omitempty"`
+	EmailPassenger          bool   `json:"emailPassenger,omitempty"`
+	DriverEmailReminders    []int  `json:"driverEmailReminders,omitempty" maxItems:"4" nullable:"false"`
+	PassengerEmailReminders []int  `json:"passengerEmailReminders,omitempty" maxItems:"4" nullable:"false"`
+	IncludeEstimate         bool   `json:"includeEstimate,omitempty"`
+	EmailFooter             string `json:"emailFooter,omitempty" maxLength:"500"`
+	RequestSound            bool   `json:"requestSound,omitempty"`
+	HighlightRequests       bool   `json:"highlightRequests,omitempty"`
+	Overdue                 bool   `json:"overdue"`
+	Unassigned              bool   `json:"unassigned"`
+	Messages                bool   `json:"messages"`
+	Audio                   bool   `json:"audio"`
+	ReminderMinutes         int    `json:"reminderMinutes" minimum:"0" maximum:"1440"`
+	ReceiptLabel            string `json:"receiptLabel" maxLength:"160"`
+	Confirmation            string `json:"confirmation" maxLength:"500"`
 }
 
 type Limits struct {
@@ -75,7 +86,20 @@ type Widget struct {
 	Height  int    `json:"height" minimum:"400" maximum:"2000"`
 }
 
+// BankProfile is a local reconciliation label. Stripe owns payout details.
+type BankProfile struct {
+	Institution string `json:"institution" maxLength:"90"`
+	Last4       string `json:"last4" pattern:"^([0-9]{4})?$"`
+	Contact     string `json:"contact" maxLength:"254"`
+}
+
 type FleetSettings struct {
+	Bank            *BankProfile `json:"bank,omitempty"`
+	LegalName       string       `json:"legalName,omitempty" maxLength:"160"`
+	ReportZone      string       `json:"reportZone,omitempty" maxLength:"64"`
+	PhoneOptional   bool         `json:"phoneOptional,omitempty"`
+	BrandVersion    int          `json:"brandVersion,omitempty" doc:"Read-only revision for the logo and email banner."`
+	DispatchOnly    bool         `json:"dispatchOnly,omitempty" doc:"Current web access. Calculated on read and ignored on write."`
 	Version         int          `json:"version" minimum:"1" maximum:"2147483646"`
 	Company         string       `json:"company" minLength:"1" maxLength:"120"`
 	Phone           string       `json:"phone" maxLength:"32"`
@@ -90,9 +114,16 @@ type FleetSettings struct {
 	ConciergeWidget Widget       `json:"conciergeWidget"`
 }
 
+func (s FleetSettings) InvoiceName() string {
+	if s.LegalName != "" {
+		return s.LegalName
+	}
+	return s.Company
+}
+
 func Defaults() FleetSettings {
 	widget := Widget{Theme: "default", Width: 420, Height: 720}
-	return FleetSettings{Version: 1, Company: "Waygon", CloseMinute: 1440,
+	return FleetSettings{Version: 1, Company: "Waygon", ReportZone: "America/Edmonton", CloseMinute: 1440,
 		Permissions:    Permissions{ViewJobs: true, AcceptJobs: true, MarkEnRoute: true, UpdateDetails: true, ViewPricing: true, AddSurcharges: true, Cash: true, External: true, Invoice: true, AnyVehicle: true},
 		Billing:        BillingRules{InvoiceDays: 30, ReviewMethods: []string{}},
 		Alerts:         Alerts{Overdue: true, Messages: true, ReminderMinutes: 15, ReceiptLabel: "Trip receipt", Confirmation: "Reservation {id} is scheduled for {pickup}."},

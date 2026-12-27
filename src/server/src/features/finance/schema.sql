@@ -64,8 +64,19 @@ CREATE TABLE IF NOT EXISTS report_runs (
  data jsonb NOT NULL
 );
 
+ALTER TABLE report_runs ADD COLUMN IF NOT EXISTS report_zone text NOT NULL DEFAULT 'America/Edmonton';
+
 -- The order ID is also the processor idempotency key. Do not put a checkout
 -- link into an operation receipt, report, search result, return URL or log.
+CREATE TABLE IF NOT EXISTS stripe_profiles (
+ customer_id uuid NOT NULL REFERENCES directory, live boolean NOT NULL,
+ id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(), remote_id text UNIQUE, created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(customer_id,live)
+);
+CREATE TABLE IF NOT EXISTS stripe_card_sessions (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),profile_id uuid NOT NULL REFERENCES stripe_profiles(id),
+ created_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS hosted_payments (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  ride_id text NOT NULL REFERENCES ledger,

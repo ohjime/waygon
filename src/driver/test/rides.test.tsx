@@ -161,7 +161,7 @@ test('a late local session cannot open a production shift after switching enviro
 test('an approved watch pauses in the background, clears its fix and resumes without a second prompt', async () => {
   const move = appState()
   const server = await signedIn()
-  const bodies: { clearLocation: boolean }[] = []
+  const bodies: { clearLocation: boolean; rememberLocation?: boolean }[] = []
   const remove = jest.fn()
   const permission = { granted: true } as Location.LocationPermissionResponse
   jest.mocked(Location.requestForegroundPermissionsAsync).mockResolvedValueOnce(permission)
@@ -183,16 +183,20 @@ test('an approved watch pauses in the background, clears its fix and resumes wit
   await press('Share location')
   await screen.findByText('Stop sharing location')
   expect(bodies.at(-1)?.clearLocation).toBe(false)
+  expect(bodies.at(-1)?.rememberLocation).toBe(true)
   await move('background')
   expect(remove).toHaveBeenCalledTimes(1)
   expect(bodies.at(-1)?.clearLocation).toBe(true)
+  expect(bodies.at(-1)?.rememberLocation).toBeUndefined()
   await move('active')
   expect(subscribe).toHaveBeenCalledTimes(2)
   expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1)
   expect(bodies.at(-1)?.clearLocation).toBe(false)
+  expect(bodies.at(-1)?.rememberLocation).toBe(true)
   await press('Stop sharing location')
   expect(remove).toHaveBeenCalledTimes(2)
   expect(bodies.at(-1)?.clearLocation).toBe(true)
+  expect(bodies.at(-1)?.rememberLocation).toBeUndefined()
 })
 
 test('a revoked work session signs out, removes private data and stops refreshing', async () => {

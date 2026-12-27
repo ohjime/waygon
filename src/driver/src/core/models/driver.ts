@@ -25,7 +25,12 @@ export type Permissions = {
 export type Point = { latitude: number; longitude: number }
 export type Stop = { address: string; point?: Point; placeId?: string }
 export type Navigation = 'system' | 'google' | 'waze'
-export type Preferences = { navigation: Navigation; reminders: boolean; vehicleId?: string }
+export type Preferences = {
+  navigation: Navigation
+  reminders: boolean
+  emailAlerts?: boolean
+  vehicleId?: string
+}
 export type Profile = {
   id: string
   version: number
@@ -52,6 +57,8 @@ export type Charges = {
   total: number
 }
 export type Adjustment = {
+  count?: number
+  feeChanges?: { index: number; amount: number }[]
   extra?: { label: string; amount: number; taxable: boolean }
   fareCents?: number
   tipCents?: number
@@ -80,6 +87,8 @@ export type Platform = 'ios' | 'android'
 
 export function allowedToClose(ride: Ride, p: Permissions) {
   if (ride.progress !== 'completed' || ride.reviewFare) return false
+  if ((ride.driverMeter && (!p.viewPricing || !p.editPricing)) || (ride.confirmPassengers && !p.viewPricing))
+    return false
   if (ride.payment === 'Cash') return p.cash && p.viewPricing
   if (ride.payment === 'Invoice') return p.invoice
   return ride.payment === 'External' && p.external

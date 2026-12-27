@@ -1,0 +1,48 @@
+# Royal Wagon dispatch guide
+
+## Assign a trip
+
+Use the green plus, select the passenger or enter a guest, and choose a service. Confirm the pickup time in Edmonton, pickup, stops, destination and fare. Select a driver to assign the ride as it is booked. A pending clock means that Dispatch is waiting for the Driver app to acknowledge the change. An offline driver can still have assigned rides.
+
+To limit the fleet to manual assignment, an administrator can disable claims and visibility of unassigned rides in **Settings → Permissions**. This release preserves existing fleet settings. An open ride never triggers automatic assignment.
+
+On a phone, select an icon in the collapsed rail to open its submenu on the right. It stays open after clicking a page. Press outside it or press Escape to close it. **Log out** is the only working action in the account dropdown. Find actual banking and staff settings in the left rail.
+
+## Build a zone and price a route
+
+1. Go to **Pricing → Zones → Add Zone** and name the area. Choose **Draw New Shape** and place three or more corners on the map. Select the first point again or choose **Done Drawing**. Reopen a shape to move corners. A crossing outline cannot be saved.
+2. To add census coverage to the same zone, select **Enter Postal Code**. In Canada, typing `T5J` or `T5J 0N3` selects the entire T5J area. In the US, use a five-digit ZIP code. Review the outline on the map and save. If it is too broad, remove that area and draw the required boundary.
+3. Use **Pricing → Rate Groups → New**. Add a rate with a start or end zone. An empty side means anywhere. For a return rate, add a second row with the direction reversed. The CSV upload replaces the group's full set of rates after review. Download the current rates first.
+4. Attach the group on **Pricing → Service Levels → Rates**, or select it on a corporate account. A matching account rate takes priority over the service group. An exact pair of zones outranks an open-ended rule. Without a matching group, the existing single-rate rules and service pricing still apply. A manual override or explicit hourly quote can replace the rate. Check the source in the quote before booking.
+5. A service's **Coverage Zone** restricts its pickups. To check a zone price, use **Set local pins** in the booking form. Choose local address results or place pins manually. [Google Maps Platform terms](https://cloud.google.com/maps-platform/terms) restrict using Places coordinates for point-in-polygon analysis. Places search and route previews remain available separately.
+6. **Coupon Codes** supports percentage or fixed discounts, start and end dates, conditions, total limits and per-customer limits. Dates use the scheduled Edmonton pickup. Saving the same booking again does not use another redemption. A cancellation keeps the original redemption. Guest limits use a normalized phone number.
+
+Zones can contain multiple shapes and postal areas. A pickup on a boundary is included. The eye icon affects map display only. Existing circular zones continue to work. Saved boundaries are held in PostGIS. Dispatch uses [Statistics Canada census forward sortation areas](https://www150.statcan.gc.ca/n1/pub/92-179-g/92-179-g2021001-eng.htm) and [US Census ZIP Code Tabulation Areas](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.2020.html). These approximate delivery areas. See [postal data setup](docker/README.md#postal-boundaries) for the editions and deployment procedure.
+
+## Services and drivers
+
+- In **Basic**, configure rates, fees, capacity, custom ride questions, booking windows and return trips. Set hourly pricing only if the service uses it. Reorder services with the handle or the Up and Down keys on the handle.
+- In **Vehicles**, choose the allowed types and required equipment. The vehicle needs enough seats and every checked feature. Verify the driver's selected vehicle before assignment. The same requirements apply to claims.
+- In **Vehicles** on the main rail, select a vehicle to change its status. End an active shift before taking its vehicle out of service.
+- Optional metered fares require Driver pricing permissions. When a service asks for a passenger count and the number differs from the reservation, Dispatch must review the charge. Leave commissions at the agreed fleet settings until the owner settles the policy.
+- Driver 0.2 can share foreground locations. A gray pin shows the last shared position and timestamp. It does not imply the driver is online or nearby. Suspension clears the pin. The app never requests background location.
+
+## Customers, corporate accounts and requests
+
+A corporate account is the invoice recipient. A member is a linked customer. A concierge is a contact arranging trips for passengers. The public concierge form records the booker and passenger separately. Dispatch verifies and selects the payer before booking. An organization name on a public request grants no authority to bill an account.
+
+Customers marked as registered have locked identity and contact fields. Only an administrator may mark an existing registration, which requires an email and external reference. This does not provision a new customer login.
+
+**Settings → Integrations** contains independent customer and concierge embeds. Their submissions enter the request queue under Uploads. Public requests use the company's pickup hours and service windows. Staff can book outside those hours. Save a company logo and banner under Company Details. Reports use the configured report time zone.
+
+## Billing, reports and communication
+
+- Review flagged charges in Billing. Select eligible charges for one account and period before issuing an invoice. Open the invoice to review line items, due date, payment reference and payment status. Use monthly presets or a custom range. Reports save a snapshot, and the custom report downloads CSV.
+- **Settings → Banking** stores a local institution label, last four digits and reconciliation email. Account changes and transfers belong in the Stripe dashboard. With an enabled connection and appropriate provider permissions, the page also retrieves account requirements and recent payouts. Billing retrieves Stripe disputes separately from local records. Reading these lists cannot settle a trip.
+- Customer card setup requires administrator access, an enabled provider and explicit consent. [Stripe Checkout setup](https://docs.stripe.com/payments/save-and-reuse?platform=checkout) hosts card entry. The [Stripe customer portal](https://docs.stripe.com/api/customer_portal/sessions/create) handles a default card change. Waygon shows masked summaries. Saving a card does not collect a fare.
+- Email, SMS, push and payments each have an independent server activation gate. Configuring a policy does not enable a provider. Passenger email confirmation and scheduled reminders require agreement for the booking. Copying a trip clears this consent. Drivers opt in to assignment and reminder emails in My profile. Dispatch receives minimal staff alerts at the selected addresses. No setting automatically removes a driver.
+- Keycloak controls sign-in. Existing operators keep their access. The local administrator permission controls user management, fleet settings, processor views and card setup. Use Settings to create the appropriate pending staff profile before provisioning a matching login.
+
+## How the pieces fit
+
+Dispatch, the request forms and Driver share a versioned Go API. The API is responsible for authorization, quotes, assignment eligibility and billing. PostgreSQL stores one fleet, and PostGIS checks coverage. A booking, fare snapshot, coupon use and pending notifications commit together. The delivery worker checks recipients and consent again before an enabled provider is contacted. Driver acknowledges assignments separately from provider delivery. Saved reports retain the totals calculated when the report ran. Production data, signing keys and provider credentials stay outside the source tree.

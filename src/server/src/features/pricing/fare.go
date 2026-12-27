@@ -70,10 +70,9 @@ func contains(zone Rule, p *core.Point) bool {
 	return meters <= float64(zone.RadiusMeters)
 }
 
-func (c Catalog) resolve(q core.FareRequest) (PriceRule, *PriceRule, *PriceRule) {
+func (c Catalog) resolve(q core.FareRequest, matches map[string]zoneMatch) (PriceRule, *PriceRule, *PriceRule) {
 	var level PriceRule
 	var coupon, group *PriceRule
-	zones := map[string]Rule{}
 	for _, r := range c.Rules {
 		switch r.Kind {
 		case "service":
@@ -85,12 +84,15 @@ func (c Catalog) resolve(q core.FareRequest) (PriceRule, *PriceRule, *PriceRule)
 				coupon = &r
 			}
 		case "zone":
-			zones[r.ID] = r.Data
+			m := matches[r.ID]
+			m.pickup = m.pickup || contains(r.Data, q.PickupPoint)
+			m.destination = m.destination || contains(r.Data, q.DestinationPoint)
+			matches[r.ID] = m
 		}
 	}
 	inZones := func(d Rule) bool {
-		return (d.PickupZone == "" || contains(zones[d.PickupZone], q.PickupPoint)) &&
-			(d.DestinationZone == "" || contains(zones[d.DestinationZone], q.DestinationPoint))
+		return (d.PickupZone == "" || matches[d.PickupZone].pickup) &&
+			(d.DestinationZone == "" || matches[d.DestinationZone].destination)
 	}
 	if coupon != nil && !inZones(coupon.Data) {
 		coupon = nil
@@ -98,7 +100,7 @@ func (c Catalog) resolve(q core.FareRequest) (PriceRule, *PriceRule, *PriceRule)
 	// Highest priority wins, then stable name/ID ordering from the catalog.
 	for _, r := range c.Rules {
 		d := r.Data
-		if r.Kind != "group" || d.ServiceID != level.ID || (d.AccountID != "" && d.AccountID != q.AccountID) {
+		if r.Kind != "group" || d.ServiceID == "" || d.ServiceID != level.ID || (d.AccountID != "" && d.AccountID != q.AccountID) {
 			continue
 		}
 		if !inZones(d) {
@@ -111,17 +113,84 @@ func (c Catalog) resolve(q core.FareRequest) (PriceRule, *PriceRule, *PriceRule)
 	return level, group, coupon
 }
 
+// Account-specific rates take precedence, then service rates, then the
+// previous single-rate rules. In each named group an exact pair beats a
+// one-sided rate. An origin-only rate wins a tie with a destination-only rate.
+func (c Catalog) zoneRate(q core.FareRequest, matches map[string]zoneMatch, ids ...string) (*PriceRule, error) {
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		for _, group := range c.Rules {
+			if group.Kind != "group" || group.ID != id {
+				continue
+			}
+			var chosen *ZoneRate
+			score := 0
+			for _, z := range group.Data.ZoneRates {
+				weight := 0
+				if z.PickupZone != "" {
+					if q.PickupPoint == nil {
+						return nil, core.Invalid("Set a pickup pin on the local map to check zone rates.")
+					}
+					if !matches[z.PickupZone].pickup {
+						continue
+					}
+					weight += 2
+				}
+				if z.DestinationZone != "" {
+					if !q.Destination {
+						continue
+					}
+					if q.DestinationPoint == nil {
+						return nil, core.Invalid("Set a destination pin on the local map to check zone rates.")
+					}
+					if !matches[z.DestinationZone].destination {
+						continue
+					}
+					weight++
+				}
+				if weight > score {
+					chosen = &z
+					score = weight
+				}
+			}
+			if chosen != nil {
+				group.Data.Name += " · " + chosen.Name
+				group.Data.Rates = &chosen.Rates
+				return &group, nil
+			}
+		}
+	}
+	return nil, nil
+}
+
 func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, error) {
 	f := core.Fare{Passengers: q.Passengers, DistanceMeters: q.DistanceMeters, DurationMinutes: q.DurationMinutes, Surcharges: []core.Surcharge{}}
 	catalog, err := load(ctx, tx, false)
 	if err != nil {
 		return f, err
 	}
-	level, group, coupon := catalog.resolve(q)
+	matches, err := zoneMatches(ctx, tx, q)
+	if err != nil {
+		return f, err
+	}
+	level, group, coupon := catalog.resolve(q, matches)
 	d := level.Data
 	if level.ID == "" {
 		return f, core.Invalid("Choose an active service level.")
 	}
+	if d.CoverageZone != "" && !matches[d.CoverageZone].pickup {
+		if q.PickupPoint == nil {
+			return f, core.Invalid("Choose a pickup on the map to check the service coverage zone.")
+		}
+		return f, core.Invalid("This pickup is outside the service coverage zone.")
+	}
+	if err := core.CheckAnswers(d.Inputs, q.Answers, q.Passengers); err != nil {
+		return f, err
+	}
+	f.VehicleTypes, f.Requirements = d.VehicleTypes, d.Requirements
+	f.DriverMeter, f.ConfirmPassengers = d.DriverMeter, d.ConfirmPassengers
 	if d.Capacity < q.Passengers {
 		return f, core.Invalid("The service cannot accommodate this many passengers.")
 	}
@@ -140,15 +209,32 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 			return f, core.Invalid("Select an active customer or book a guest.")
 		}
 	}
+	var accountGroup string
 	if q.AccountID != "" {
-		if tx.QueryRowContext(ctx, `SELECT data->>'name' FROM directory WHERE kind='account' AND id::text=$1 AND NOT archived AND data->>'status'='active' AND (data->'settlementMethods') ? $2`, q.AccountID, q.Payment).Scan(&f.Account) != nil {
+		if tx.QueryRowContext(ctx, `SELECT data->>'name',coalesce(data->>'rateGroupId','') FROM directory WHERE kind='account' AND id::text=$1 AND NOT archived AND data->>'status'='active' AND (data->'settlementMethods') ? $2`, q.AccountID, q.Payment).Scan(&f.Account, &accountGroup) != nil {
 			return f, core.Invalid("Check the corporate account and its permitted payment methods.")
+		}
+	}
+	if q.Rates == nil && !q.Hourly {
+		chosen, err := catalog.zoneRate(q, matches, accountGroup, d.RateGroupID)
+		if err != nil {
+			return f, err
+		}
+		if chosen != nil {
+			group = chosen
 		}
 	}
 	f.ServiceID, f.Service, f.Source = level.ID, d.Name, d.Name
 	f.Rates = *d.Rates
 	fees := d.Fees
-	if q.Rates != nil {
+	if q.Hourly {
+		if d.HourlyRate <= 0 || q.Rates != nil || f.DurationMinutes == 0 {
+			return f, core.Invalid("Choose an hourly service and enter the trip duration without a fare override.")
+		}
+		f.Rates.Mode = "custom"
+		f.Rates.Base, f.Rates.Distance, f.Rates.Duration, f.Rates.Interval = 0, 0, d.HourlyRate, 60
+		f.Source += " · hourly"
+	} else if q.Rates != nil {
 		if !slices.Contains([]int{0, 1, 15, 30, 60}, q.Rates.Interval) {
 			return f, core.Invalid("Choose a valid time interval.")
 		}
@@ -170,6 +256,9 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 	minute := 60*q.At.Hour() + q.At.Minute()
 	for _, fee := range fees {
 		if (len(fee.Days) == 0 || slices.Contains(fee.Days, int(q.At.Weekday()))) && minute >= fee.StartMinute && minute < fee.EndMinute {
+			if fee.DriverEditable {
+				f.EditableFees = append(f.EditableFees, len(f.Surcharges))
+			}
 			f.Surcharges = append(f.Surcharges, fee.Surcharge)
 		}
 	}
@@ -182,6 +271,10 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 		if (code.ServiceID != "" && code.ServiceID != level.ID) || (code.AccountID != "" && code.AccountID != q.AccountID) || date < code.Starts || (code.Ends != "" && date > code.Ends) {
 			return f, core.Invalid("This coupon does not apply to the selected trip.")
 		}
+		if err := checkCoupon(ctx, tx, coupon.ID, code, q); err != nil {
+			return f, err
+		}
+		f.CouponID, f.CouponVersion = coupon.ID, coupon.Version
 		f.DiscountCents, f.DiscountPercent = code.Amount, code.Percent
 	}
 	f.Charges, err = Calculate(f, core.Adjustments{})

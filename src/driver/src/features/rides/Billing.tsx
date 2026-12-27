@@ -44,11 +44,13 @@ function Breakdown({ charges: c }: { charges: Charges }) {
   )
 }
 function TermsForm({
+  meter,
   value,
   set,
   p,
   disabled,
 }: {
+  meter?: boolean
   disabled: boolean
   value: Terms
   set: (v: Terms) => void
@@ -69,8 +71,10 @@ function TermsForm({
   }
   return (
     <>
-      <Text style={styles.small}>Leave fields blank to use the original terms. Amounts are in CAD.</Text>
-      {p.editPricing && field('fare', 'Override fare')}
+      <Text style={styles.small}>
+        Leave optional fields blank to use the original terms. Amounts are in CAD.
+      </Text>
+      {p.editPricing && field('fare', meter ? 'Metered fare (required)' : 'Override fare')}
       {p.addSurcharges && (
         <>
           {field('waiting', 'Waiting minutes')}
@@ -96,8 +100,13 @@ export function Billing({ ride, p, shift, disabled, connected, close, done }: Pr
   const [uncertain, hold] = useState(false)
   const [leave, ask] = useState(false)
   const [terms, edit] = useState(initialTerms)
+  const [count, setCount] = useState('')
+  const [fees, setFees] = useState<Record<number, string>>({})
   const [summary, review] = useState<Summary | undefined>(() =>
-    ride.payment !== 'Cash' && (!p.viewPricing || ride.charges)
+    !ride.driverMeter &&
+    !ride.confirmPassengers &&
+    ride.payment !== 'Cash' &&
+    (!p.viewPricing || ride.charges)
       ? { charges: p.viewPricing ? ride.charges : undefined, change: {}, key: shift.requestId() }
       : undefined,
   )
@@ -110,12 +119,12 @@ export function Billing({ ride, p, shift, disabled, connected, close, done }: Pr
     if (uncertain && !stale && !leave) ask(true)
     else close()
   }
-  const adjust = p.viewPricing && (p.editPricing || p.addSurcharges || p.addTip)
+  const adjust = p.viewPricing && (p.editPricing || p.addSurcharges || p.addTip || !!ride.confirmPassengers)
   async function preview() {
     if (pending || disabled || !allowed) return
     let change: Adjustment
     try {
-      change = adjustments(terms, p)
+      change = adjustments(terms, p, ride, count, fees)
     } catch (e) {
       fail((e as Error).message)
       return
@@ -198,8 +207,37 @@ export function Billing({ ride, p, shift, disabled, connected, close, done }: Pr
         </>
       ) : (
         <>
+          {ride.confirmPassengers && (
+            <Field
+              label={'Passenger count (booked ' + ride.passengers + ')'}
+              keyboardType="number-pad"
+              editable={!pending}
+              value={count}
+              maxLength={2}
+              onChangeText={(v) => {
+                setCount(v)
+                fail('')
+              }}
+            />
+          )}
+          {p.addSurcharges &&
+            ride.editableFees?.map((f) => (
+              <Field
+                key={f.index}
+                label={f.label + ' · ' + money(f.amount) + ' (optional)'}
+                keyboardType="decimal-pad"
+                editable={!pending}
+                value={fees[f.index] ?? ''}
+                maxLength={12}
+                onChangeText={(v) => {
+                  setFees((prev) => ({ ...prev, [f.index]: v }))
+                  fail('')
+                }}
+              />
+            ))}
           {adjust && (
             <TermsForm
+              meter={ride.driverMeter}
               p={p}
               disabled={pending}
               value={terms}

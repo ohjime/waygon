@@ -91,6 +91,19 @@ function decodeWork(data: Wire['Work']): Work {
       (r.stops != null &&
         (!Array.isArray(r.stops) ||
           r.stops.some((s) => !s || typeof s.address !== 'string' || !validPoint(s.point)))) ||
+      (r.driverMeter !== undefined && typeof r.driverMeter !== 'boolean') ||
+      (r.confirmPassengers !== undefined && typeof r.confirmPassengers !== 'boolean') ||
+      (r.editableFees !== undefined &&
+        (!Array.isArray(r.editableFees) ||
+          r.editableFees.some(
+            (f) =>
+              !f ||
+              !Number.isSafeInteger(f.index) ||
+              f.index < 0 ||
+              typeof f.label !== 'string' ||
+              !Number.isSafeInteger(f.amount) ||
+              f.amount < 0,
+          ))) ||
       typeof r.reviewFare !== 'boolean' ||
       !Number.isSafeInteger(r.messages) ||
       r.messages < 0 ||
@@ -110,6 +123,8 @@ function decodeWork(data: Wire['Work']): Work {
     return {
       ...r,
       progress: r.progress,
+      editableFees:
+        data.permissions.viewPricing && data.permissions.addSurcharges ? r.editableFees : undefined,
       charges: data.permissions.viewPricing ? r.charges : undefined,
       commission: data.permissions.viewPricing && data.permissions.viewCommission ? r.commission : undefined,
     }

@@ -18,27 +18,38 @@ export function LiveMap() {
   const [selected, select] = useState('')
   const [shift, end] = useState<Driver>()
   const [reset, fit] = useState(0)
-  const online = (frozen ?? board?.drivers ?? []).filter((d) => d.online)
-  const drivers = online.filter((d) => match(query, d.name, d.vehicle))
-  const pins = drivers.flatMap((d) =>
-    !d.location
-      ? []
-      : [
-          {
-            point: d.location,
-            key: d.id,
-            text: d.name
-              .split(' ')
-              .slice(0, 2)
-              .map((s) => s[0])
-              .join('')
-              .toUpperCase(),
-            title: d.name + (d.vehicle ? ' · ' + d.vehicle : ''),
-            color: d.busy ? '#a0631f' : '#267747',
-          },
-        ],
-  )
-  const caption = frozen ? 'Position updates paused' : !pins.length ? 'No recent driver locations' : undefined
+  // Pausing fixes the viewport data, but a suspended driver must disappear immediately.
+  const roster = board?.drivers ?? []
+  const visible = frozen ? frozen.filter((d) => roster.some((current) => current.id === d.id)) : roster
+  const online = visible.filter((d) => d.online)
+  const drivers = visible
+    .filter((d) => match(query, d.name, d.vehicle))
+    .sort((a, b) => Number(b.online) - Number(a.online))
+  const pins = drivers.flatMap((d) => {
+    const point = d.location ?? d.lastLocation
+    if (!point) return []
+    return [
+      {
+        point,
+        key: d.id,
+        text: d.name
+          .split(' ')
+          .slice(0, 2)
+          .map((s) => s[0])
+          .join('')
+          .toUpperCase(),
+        title: [d.name, d.vehicle, !d.location && 'Last known · ' + when(point.sampledAt)]
+          .filter(Boolean)
+          .join(' · '),
+        color: !d.location ? '#68727c' : d.busy ? '#a0631f' : '#267747',
+      },
+    ]
+  })
+  const caption = frozen
+    ? 'Position updates paused'
+    : !pins.length
+      ? 'No driver locations to show'
+      : undefined
   useEffect(() => {
     if (frozen) return
     const timer = setInterval(() => {
@@ -108,10 +119,14 @@ export function LiveMap() {
                   onClick={() => select(d.id === selected ? '' : d.id)}
                 >
                   <strong>{d.name}</strong>
-                  <State value={d.busy ? 'busy' : 'available'} />
+                  <State value={!d.online ? 'offline' : d.busy ? 'busy' : 'available'} />
                   <small>
                     {d.vehicle || 'No vehicle'} ·{' '}
-                    {d.location ? 'GPS ' + when(d.location.sampledAt) : 'No recent GPS'}
+                    {d.location
+                      ? 'GPS ' + when(d.location.sampledAt)
+                      : d.lastLocation
+                        ? 'Last known · ' + when(d.lastLocation.sampledAt)
+                        : 'No GPS shared'}
                   </small>
                 </button>
                 {d.id === selected && (
@@ -119,21 +134,23 @@ export function LiveMap() {
                     <button className="desk-link" onClick={() => showRides({ driverId: d.id })}>
                       View rides
                     </button>
-                    <button className="desk-link" disabled={!!frozen} onClick={() => end(d)}>
-                      Take offline
-                    </button>
+                    {d.online && (
+                      <button className="desk-link" disabled={!!frozen} onClick={() => end(d)}>
+                        Take offline
+                      </button>
+                    )}
                   </div>
                 )}
               </section>
             ))}
             {!drivers.length && (
               <div className="desk-empty">
-                {online.length ? 'No matching drivers.' : board ? 'No drivers online.' : 'Loading drivers…'}
+                {visible.length ? 'No matching drivers.' : board ? 'No drivers.' : 'Loading drivers…'}
               </div>
             )}
           </div>
           <p>
-            {pins.length} of {drivers.length} shown on map · Recent positions only
+            {pins.length} of {drivers.length} shown on map · Gray pins show the last shared position.
           </p>
         </aside>
       </div>

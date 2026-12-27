@@ -95,6 +95,13 @@ export function fakeMaps() {
       el.setAttribute('data-rendered', 'true')
       this.parent = el
     }
+    addListener(type,cb){
+      if(type==='click')calls.tap=(lat,lng)=>cb({latLng:{lat:()=>lat,lng:()=>lng}})
+      return {remove(){}}
+    }
+    getZoom(){return 11}
+    getCenter(){return {lat:()=>53.55}}
+    setOptions(){}
     fitBounds() {}
     setZoom() {}
     setCenter() {}
@@ -111,7 +118,17 @@ export function fakeMaps() {
       return this.lat === other.lat && this.lng === other.lng
     }
   }
+  class ZoneShape {
+    constructor(options){
+      if(options.center)calls.corners=(calls.corners||0)+1
+      if(options.paths)calls.polygons=(calls.polygons||0)+1
+    }
+    addListener(type,cb){if(type==='click')calls.finish=cb}
+    setMap(){}
+    setRadius(){}
+  }
   class LatLngBounds {
+    isEmpty(){return !this.center}
     extend(p) {
       this.center = p
     }
@@ -136,7 +153,7 @@ export function fakeMaps() {
       return { overlayMouseTarget: this.map.parent, overlayLayer: this.map.parent }
     }
     getProjection() {
-      return { fromLatLngToDivPixel: () => ({ x: 100, y: 100 }) }
+      return { fromLatLngToDivPixel: (p) => ({ x: p?.lat===53.55?160:100, y: 100 }) }
     }
   }
   window.google = {
@@ -151,6 +168,9 @@ export function fakeMaps() {
           LatLng,
           LatLngBounds,
           OverlayView,
+          Polygon:ZoneShape,
+          Polyline:ZoneShape,
+          Circle:ZoneShape,
           event: { clearInstanceListeners() {} },
         }
       },
@@ -377,12 +397,15 @@ export async function checkMaps(context, base) {
         online: true,
         location: { latitude: 53.54, longitude: -113.49, sampledAt: '2026-12-27T03:00:00Z' },
       },
+      {id:'D2',name:'Driver D2',vehicle:'Van',online:false,lastLocation:{latitude:53.55,longitude:-113.48,sampledAt:'2026-12-27T02:00:00Z'}},
     ]
     await r.fulfill({ json: board })
   })
   await fleet.goto(base + '/#/map')
   const target = fleet.getByRole('region', { name: 'Driver locations' })
   const marker = target.getByRole('button', { name: 'Driver D1 · Car' })
+  const gray=target.getByRole('button',{name:/Driver D2 · Van · Last known/})
+  assert.equal(await gray.evaluate(el=>el.style.backgroundColor),'rgb(104, 114, 124)')
   await marker.click()
   await fleet.getByRole('button', { name: 'View rides' }).waitFor()
   await fleet.getByRole('checkbox', { name: /Auto-refresh/ }).uncheck()
@@ -391,11 +414,24 @@ export async function checkMaps(context, base) {
   assert.equal(await fleet.evaluate(() => window.calls.maps), 1)
   await fleet.getByRole('button', { name: 'Use local map' }).click()
   await fleet.getByRole('button', { name: 'Reset map view' }).waitFor()
+  await fleet.goto(base+'/#/pricing/zones')
+  await fleet.getByRole('button',{name:'Add Zone',exact:true}).click()
+  await fleet.locator('.zone-google[data-rendered="true"]').waitFor()
+  await fleet.getByRole('button',{name:'Draw New Shape',exact:true}).click()
+  for(const [i,[lat,lng]] of [[53.55,-113.52],[53.56,-113.48],[53.52,-113.47]].entries()){
+   const n=await fleet.evaluate(([lat,lng])=>{const before=window.calls.corners||0;window.calls.tap(lat,lng);return before},[lat,lng])
+   await fleet.waitForFunction(threshold=>window.calls.corners>=threshold,n+i+1)
+  }
+  await fleet.evaluate(()=>window.calls.finish())
+  await fleet.getByRole('button',{name:'Edit Shape 1',exact:true}).waitFor()
+  assert.ok(await fleet.evaluate(()=>window.calls.polygons>0))
+  await fleet.getByRole('button',{name:'Local map',exact:true}).click()
+  await fleet.locator('.zone-map canvas').waitFor()
   await fleet.close()
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   await page.close()
   console.log(
-    'Inline Places and fleet map passed. Route requests preserved stop order and omitted free text. No external traffic.',
+    'Inline Places, gray last-known markers and zone drawing passed with simulated Maps. Route requests preserved stop order and omitted free text. No external traffic.',
   )
 }

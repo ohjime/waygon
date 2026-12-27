@@ -1,3 +1,94 @@
+.report-form {
+  text-align: center;
+  padding: 25px 15px 12px;
+  font: 14px/1.4 Arial;
+  color: #444;
+}
+.report-form fieldset {
+  display: flex;
+  justify-content: center;
+  gap: 12px 15px;
+  align-items: center;
+  flex-wrap: wrap;
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.ow-rides .report-form fieldset :is(input[type='date'], select) {
+  font-size: 14px;
+  height: 34px;
+  border-radius: 4px;
+  border-color: #ccc;
+}
+.ow-rides .report-form fieldset select {
+  background: #f1f1f1;
+}
+.report-form label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ow-rides .report-form .report-generate {
+  background: #337ab7;
+  font: 14px Arial;
+  border-radius: 4px;
+  padding: 9px 15px;
+  color: white;
+  min-height: 34px;
+}
+.report-presets {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px 15px;
+  color: var(--quiet);
+  margin: 10px 0 18px;
+}
+.ow-rides .report-form .report-history {
+  font-size: 14px;
+  color: #337ab7;
+}
+.report-wide {
+  display: flex;
+  flex: 1;
+  min-height: 260px;
+}
+.report-weekly {
+  text-align: center;
+  margin-top: 16px;
+}
+.report-weekly h2 {
+  font-size: 24px;
+  margin-bottom: 16px;
+  color: #444;
+}
+.report-weekly p {
+  color: var(--quiet);
+}
+.report-weekly button {
+  display: block;
+  margin: 8px auto;
+}
+@media (max-width: 540px) {
+  .report-form {
+    padding: 14px 8px;
+  }
+  .report-form fieldset {
+    gap: 5px 10px;
+  }
+  .report-form label {
+    flex: 1 1 120px;
+    flex-direction: column;
+    align-items: stretch;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .report-form .report-generate {
+    flex: 1;
+  }
+}
 .desk-rail.report-rail > aside button {
   display: flex;
   flex-direction: column;

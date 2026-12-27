@@ -1,5 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import {
+  areaExtents,
+  type Area,
+  type Drawing,
   bar,
   frame,
   offset,
@@ -17,6 +20,8 @@ import { paintStreets } from './paintStreets.ts'
 import './street.css'
 
 type Options = {
+  areas?: Area[]
+  drawing?: Drawing
   pins: MapPin[]
   route?: Point[]
   ring?: Ring
@@ -31,6 +36,8 @@ type Options = {
 const noRoute: Point[] = []
 export function StreetMap({
   pins,
+  areas,
+  drawing,
   route = noRoute,
   ring,
   onMapClick,
@@ -43,7 +50,14 @@ export function StreetMap({
 }: Options) {
   const { operations, describe } = useDesk()
   const canvas = useRef<HTMLCanvasElement>(null)
-  const drag = useRef<{ id: number; x: number; y: number; view: View; dragging: boolean } | null>(null)
+  const drag = useRef<{
+    id: number
+    x: number
+    y: number
+    view: View
+    dragging: boolean
+    vertex?: number
+  } | null>(null)
   const [size, resize] = useState({ width: 0, height: 0 })
   const [custom, move] = useState<{ key: string; view: View }>()
   const [streets, set] = useState<Streets | null>(null)
@@ -51,9 +65,21 @@ export function StreetMap({
   const [tick, retry] = useState(0)
   const [pending, loading] = useState(false)
   const active = pins.find((p) => p.key === selected)
-  const base = frame(active ? [active.point] : [...pins.map((p) => p.point), ...route], size, ring)
+  const maxScale = areas ? 25000 : 120
+  const base = frame(
+    active ? [active.point] : [...pins.map((p) => p.point), ...route, ...areaExtents(areas ?? [])],
+    size,
+    ring,
+    maxScale,
+  )
   const key = reset + ':' + (selected ?? '')
-  const view = custom?.key === key ? custom.view : base
+  // Preserve the view while the selected polygon is replaced by editable points.
+  const current = custom?.key === key ? custom.view : base
+  const previous = useRef(current)
+  const view = drawing && custom?.key !== key ? previous.current : current
+  useLayoutEffect(() => {
+    previous.current = view
+  }, [view])
   const pan = (next: View) => move({ key, view: next })
   const scale = bar(view.scale)
   useLayoutEffect(() => {
@@ -92,33 +118,67 @@ export function StreetMap({
     }
   }, [latitude, longitude, box.width, box.height, operations, describe, tick])
   useLayoutEffect(() => {
-    if (size.width > 0) paintStreets(canvas.current!, size, view, streets, route, ring)
-  }, [size, view.center.latitude, view.center.longitude, view.scale, streets, route, ring])
+    if (size.width > 0) paintStreets(canvas.current!, size, view, streets, route, ring, areas, drawing)
+  }, [size, view.center.latitude, view.center.longitude, view.scale, streets, route, ring, areas, drawing])
   function pointer(e: PointerEvent<HTMLCanvasElement>, end: boolean) {
     const start = drag.current
     if (!start || start.id !== e.pointerId) return
     const dx = start.x - e.clientX,
       dy = start.y - e.clientY
     if (Math.hypot(dx, dy) > 4) start.dragging = true
-    if (start.dragging) pan({ ...start.view, center: offset(start.view, dx, dy) })
-    else if (end && onMapClick) {
+    if (drawing && start.vertex !== undefined && start.vertex >= 0) {
+      if (start.dragging) {
+        const bounds = e.currentTarget.getBoundingClientRect()
+        drawing.move(
+          start.vertex,
+          offset(
+            start.view,
+            e.clientX - bounds.left - size.width / 2,
+            e.clientY - bounds.top - size.height / 2,
+          ),
+        )
+      } else if (end && start.vertex === 0 && drawing.points.length >= 3) drawing.finish()
+    } else if (start.dragging) pan({ ...start.view, center: offset(start.view, dx, dy) })
+    else if (end && (drawing || onMapClick)) {
       const bounds = e.currentTarget.getBoundingClientRect()
-      onMapClick(
-        offset(start.view, e.clientX - bounds.left - size.width / 2, e.clientY - bounds.top - size.height / 2),
+      const pick = drawing?.add ?? onMapClick!
+      pick(
+        offset(
+          start.view,
+          e.clientX - bounds.left - size.width / 2,
+          e.clientY - bounds.top - size.height / 2,
+        ),
       )
     }
     if (end) drag.current = null
   }
   return (
-    <div className="street-map" data-compact={!!compact} role="region" aria-label={label}>
+    <div
+      className="street-map"
+      data-compact={!!compact}
+      role="region"
+      aria-label={label}
+      aria-busy={pending || (!streets && !error)}
+    >
       <canvas
         ref={canvas}
         tabIndex={0}
-        aria-label={"Street map. Use arrow keys to pan, plus and minus to zoom."+(onMapClick?" Press Enter to place the pin at the centre.":"")}
+        data-drawing={!!drawing}
+        aria-label={
+          drawing
+            ? 'Zone map. Use arrow keys to pan, Enter to add a vertex at the centre and plus or minus to zoom.'
+            : 'Street map. Use arrow keys to pan, plus and minus to zoom.' +
+              (onMapClick ? ' Press Enter to place the pin at the centre.' : '')
+        }
         onPointerDown={(e) => {
           if (e.button !== 0 || drag.current) return
           e.currentTarget.setPointerCapture(e.pointerId)
-          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, view, dragging: false }
+          const bounds = e.currentTarget.getBoundingClientRect()
+          const vertex = drawing?.points.findIndex((p) => {
+            const { x, y } = project(view, size, p)
+            return Math.hypot(x + bounds.left - e.clientX, y + bounds.top - e.clientY) < 10
+          })
+          drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, view, dragging: false, vertex }
         }}
         onPointerCancel={() => {
           drag.current = null
@@ -129,9 +189,15 @@ export function StreetMap({
         onPointerMove={(e) => pointer(e, false)}
         onPointerUp={(e) => pointer(e, true)}
         onDoubleClick={(e) => {
-          if (!onMapClick)
+          if (!onMapClick && !drawing)
             pan(
-              zoom(view, 0.5, e.nativeEvent.offsetX - size.width / 2, e.nativeEvent.offsetY - size.height / 2),
+              zoom(
+                view,
+                0.5,
+                e.nativeEvent.offsetX - size.width / 2,
+                e.nativeEvent.offsetY - size.height / 2,
+                maxScale,
+              ),
             )
         }}
         onKeyDown={(e) => {
@@ -141,15 +207,20 @@ export function StreetMap({
             ArrowRight: [80, 0],
             ArrowLeft: [-80, 0],
           }
-          if(e.key==='Enter'&&onMapClick)onMapClick(view.center)
-          else if (e.key === '+' || e.key === '=') pan(zoom(view, 0.5))
-          else if (e.key === '-') pan(zoom(view, 2))
+          if (e.key === 'Enter' && drawing) drawing.add(view.center)
+          else if (e.key === 'Enter' && onMapClick) onMapClick(view.center)
+          else if (e.key === '+' || e.key === '=') pan(zoom(view, 0.5, 0, 0, maxScale))
+          else if (e.key === '-') pan(zoom(view, 2, 0, 0, maxScale))
           else if (e.key in shifts) pan({ ...view, center: offset(view, ...shifts[e.key]) })
           else return
           e.preventDefault()
         }}
       />
-      {onMapClick&&<span className="street-crosshair" aria-hidden="true">+</span>}
+      {(onMapClick || drawing) && (
+        <span className="street-crosshair" aria-hidden="true">
+          +
+        </span>
+      )}
       {pins.map((pin) => {
         const { x, y } = project(view, size, pin.point)
         if (x < 0 || y < 0 || x > size.width || y > size.height) return null
@@ -180,15 +251,15 @@ export function StreetMap({
           type="button"
           aria-label="Zoom in"
           disabled={view.scale <= 0.25}
-          onClick={() => pan(zoom(view, 0.5))}
+          onClick={() => pan(zoom(view, 0.5, 0, 0, maxScale))}
         >
           +
         </button>
         <button
           type="button"
           aria-label="Zoom out"
-          disabled={view.scale >= 120}
-          onClick={() => pan(zoom(view, 2))}
+          disabled={view.scale >= maxScale}
+          onClick={() => pan(zoom(view, 2, 0, 0, maxScale))}
         >
           −
         </button>
@@ -207,7 +278,7 @@ export function StreetMap({
         </button>
       ) : (
         <span className="street-info">
-          {pending
+          {pending || !streets
             ? 'Loading roads…'
             : !streets?.date && streets
               ? 'Street data unavailable'

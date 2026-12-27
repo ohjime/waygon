@@ -138,7 +138,9 @@ function Editor({
             <History ride={ride} />
             {ride.source && <p className="desk-muted">Source · {ride.source}</p>}
             {ride.reviewFare && (
-              <p className="ow-assignment-status">Driver changed the route. Review the fare before closing.</p>
+              <p className="ow-assignment-status">
+                Driver changed the route. Review the fare before closing.
+              </p>
             )}
           </fieldset>
           <div>
@@ -149,7 +151,9 @@ function Editor({
             <fieldset className="ow-res-pricing" disabled={locked}>
               <h3>
                 <span aria-hidden="true">$</span>Pricing
-                {canEdit && <RateType value={rates} set={(rates) => fields.change({ rates })} />}
+                {canEdit && (
+                  <RateType value={rates} set={(rates) => fields.change({ rates, hourly: undefined })} />
+                )}
                 <small>
                   {booking.rates ? 'Override' : (ride.fare?.source ?? 'Service rates')} · {ride.billing}
                 </small>
@@ -157,7 +161,7 @@ function Editor({
               <Pricing
                 key={(booking.serviceId ?? '') + rates.mode}
                 value={rates}
-                set={(rates) => fields.change({ rates })}
+                set={(rates) => fields.change({ rates, hourly: undefined })}
               >
                 <Payment {...fields} />
               </Pricing>
@@ -291,7 +295,7 @@ function Editor({
           Actions <span aria-hidden="true">▴</span>
         </button>
       </footer>
-      {quote && <Quote booking={booking} close={() => showQuote(false)} />}
+      {quote && <Quote rideId={ride.id} booking={booking} close={() => showQuote(false)} />}
       {action && (
         <TripActions
           action={action}
@@ -323,7 +327,8 @@ function Editor({
           </p>
           <p>
             {confirm.driverId
-              ? (driver?.name || 'The assigned driver') + ' will see the cancellation on the next app refresh.'
+              ? (driver?.name || 'The assigned driver') +
+                ' will see the cancellation on the next app refresh.'
               : 'This job will disappear from Available. No driver is assigned.'}
           </p>
           <p>No passenger text, email, push notification or automatic charge will be sent.</p>
@@ -334,8 +339,12 @@ function Editor({
             </p>
           )}
           {edit && <p>Your unsaved edits will be discarded.</p>}
-          {stale && !uncertain && <p role="alert">The reservation has changed. Review it before canceling.</p>}
-          {error && <p role="alert">{uncertain ? 'Cancellation outcome unknown. Retry to confirm.' : error}</p>}
+          {stale && !uncertain && (
+            <p role="alert">The reservation has changed. Review it before canceling.</p>
+          )}
+          {error && (
+            <p role="alert">{uncertain ? 'Cancellation outcome unknown. Retry to confirm.' : error}</p>
+          )}
           <div className="ow-popup-actions">
             {uncertain ? (
               <button type="button" disabled={saving} onClick={close}>

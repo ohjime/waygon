@@ -5,6 +5,7 @@ import { useDesk, useData, useWrite } from '../../core/ui/desk.tsx'
 import { Editor, Modal, Input } from '../../core/ui/Forms.tsx'
 import { LoadError } from '../../core/ui/Status.tsx'
 import { money, when } from '../../core/models/display.ts'
+import { Amounts } from '../../core/ui/Amounts.tsx'
 import './invoice.css'
 
 export function Issue({
@@ -149,6 +150,26 @@ export function InvoiceDialog({ id, close }: { id: string; close: () => void }) 
       {ready ? (
         <>
           <Document entries={value.entries} invoice={i} />
+          <div className="desk-body">
+            <h3>Line items</h3>
+            {value.entries.map((r) => (
+              <details key={r.id} className="invoice-line">
+                <summary>
+                  {r.id} · {when(r.pickupAt)} · {money(r.charges.total)}
+                </summary>
+                <Amounts value={r.charges} />
+              </details>
+            ))}
+            <h3>Payments</h3>
+            {i.paidAt ? (
+              <p>
+                {when(i.paidAt)} · {money(i.total)} · {i.reference}
+              </p>
+            ) : (
+              <p>No payment recorded.</p>
+            )}
+            <strong>Balance due · {money(i.paidAt ? 0 : i.total)}</strong>
+          </div>
           {createPortal(
             <div className="invoice-print" aria-hidden="true">
               <Document entries={value.entries} invoice={i} />

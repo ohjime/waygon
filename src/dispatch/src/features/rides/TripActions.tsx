@@ -45,12 +45,14 @@ export function TripActions({
         action={text}
         danger={!ride.archived}
         save={(key) => operations.archive(key, ride, !ride.archived)}
-        notice={ride.archived ? 'Canceled ride restored.' : 'Archived. Find it under Restore Rides.'}
+        notice={
+          ride.archived ? 'Canceled ride restored.' : 'Archived. Find it in the Archived status filter.'
+        }
       >
         <p>
           {ride.archived
             ? 'Return this ride to Canceled. It remains canceled.'
-            : 'Move this canceled ride to Restore Rides.'}{' '}
+            : 'Archive this canceled ride.'}{' '}
           History and billing stay intact.
         </p>
       </Confirm>

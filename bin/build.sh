@@ -16,6 +16,10 @@ if [ -f env/map/edmonton-v2.gz ] && [ ! -L env/map/edmonton-v2.gz ]; then
     cp env/map/edmonton-v2.gz "$context/map/"
     chmod 644 "$context/map/edmonton-v2.gz"
 fi
+if [ -f env/map/postal-v1.zip ] && [ ! -L env/map/postal-v1.zip ]; then
+    cp env/map/postal-v1.zip "$context/map/"
+    chmod 644 "$context/map/postal-v1.zip"
+fi
 chmod 755 "$context/map"
 cd src/server
 GOOS=linux CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o "$context/dispatch" ./src

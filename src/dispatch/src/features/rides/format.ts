@@ -23,7 +23,7 @@ export function mergeSearch(current: Search, patch: Partial<Search>): Search {
 
 export const filters: Record<Filter, string> = {
   all: 'All',
-  deleted: 'Restore Rides',
+  deleted: 'Archived',
   pending: 'Awaiting receipt',
   unassigned: 'Unassigned',
   assigned: 'Assigned',
@@ -72,7 +72,15 @@ export const logTime = (value: string) =>
 // nested change against the latest draft, including the previous edit.
 export type BookingPatch = Partial<Booking> | ((current: Booking) => Partial<Booking>)
 export function patchBooking(current: Booking, patch: BookingPatch): Booking {
-  return { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
+  const next = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
+  if (
+    next.customerId !== current.customerId ||
+    next.guest.email !== current.guest.email ||
+    next.guest.firstName !== current.guest.firstName ||
+    next.guest.lastName !== current.guest.lastName
+  )
+    delete next.emailConsent
+  return next
 }
 
 export function newDraft(now: string): Draft {
@@ -93,7 +101,7 @@ export function newDraft(now: string): Draft {
 
 export function repeatBooking(draft: Draft, roundTrip: boolean): Draft {
   const b = draft.booking
-  const booking = { ...b, externalTripId: undefined }
+  const booking = { ...b, externalTripId: undefined, emailConsent: undefined }
   if (!roundTrip) return { driverId: draft.driverId, booking }
   const at = new Date(b.pickupLocal + ':00Z')
   at.setUTCMinutes(at.getUTCMinutes() + (b.durationMinutes ?? 0) + 60)

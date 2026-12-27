@@ -13,6 +13,12 @@ Dispatch also manages accounts, fleet, service levels, zones, estimates, message
 | [Server](src/server/README.md) | Go API, session handling and PostgreSQL with PostGIS |
 | [Docker](docker/README.md) | Keycloak, database, HTTPS and direct production deployment |
 
+## Royal Wagon Dispatch
+
+Start with [the Dispatch guide](src/dispatch/README.md#operations). Assign rides manually and check each driver's receipt in the reservation. The fleet can allow open jobs, or an administrator can turn off job visibility and claims in **Settings → Permissions**. The app never selects a driver automatically.
+
+[The operations guide](OPERATIONS.md) covers service levels, local map pins, zones, account pricing and the boundaries between Dispatch, Driver and outside providers. For a clean development environment, prepare the optional map data with `make map-index` and `make postal-index` before building. Saved drawn boundaries work independently of the postal file.
+
 ## Run locally
 
 Use Docker with Compose v2.20.2 or newer, Python 3, Go 1.27, Node 24 or newer, npm and Make. Browser checks use a locally installed Chrome. In a non-interactive SSH shell, Make can find Go in `~/.local/bin` and the default Node from nvm when they are missing from PATH.

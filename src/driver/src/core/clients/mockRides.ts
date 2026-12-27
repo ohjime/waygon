@@ -92,7 +92,9 @@ export function createMockRides(driverId = 'mock-driver') {
       sample('RES-OW1002', '11:30', 'Orchard Plaza'),
       sample('RES-OW1003', '14:00', 'Hilltop Centre'),
     ],
-    notices: [{ id: 'mock-notice', rideId: 'RES-OW1001', kind: 'assigned', createdAt: '2026-12-25T08:00:00Z' }],
+    notices: [
+      { id: 'mock-notice', rideId: 'RES-OW1001', kind: 'assigned', createdAt: '2026-12-25T08:00:00Z' },
+    ],
   }
   const profile: Wire['DriverProfile'] = {
     id: driverId,
@@ -101,7 +103,7 @@ export function createMockRides(driverId = 'mock-driver') {
     company: 'Waygon',
     companyPhone: '',
     reminderMinutes: 15,
-    contact: { name: 'Driver', lastName: 'D1' },
+    contact: { name: 'Driver', lastName: 'D1', email: 'driver@example.test' },
     preferences: { navigation: 'system', reminders: true },
     permissions: state.permissions,
     vehicles: [
@@ -161,7 +163,8 @@ export function createMockRides(driverId = 'mock-driver') {
       return reply(result)
     }
     if (options.method === 'PUT') {
-      if (path === '/api/driver/push') return body.token ? invalid('Push is unavailable in Mock.') : reply(push)
+      if (path === '/api/driver/push')
+        return body.token ? invalid('Push is unavailable in Mock.') : reply(push)
       if (path !== '/api/driver/profile') return new Response(null, { status: 404 })
       const change: Wire['UpdateProfile'] = body
       if (change.id !== driverId || change.version !== profile.version) return conflict()
@@ -169,7 +172,12 @@ export function createMockRides(driverId = 'mock-driver') {
         return invalid('Go offline before changing vehicles.')
       if (!change.firstName.trim()) return invalid('Enter a first name.')
       profile.preferences = change.preferences
-      profile.contact = { name: change.firstName, phone: change.phone, lastName: change.lastName }
+      profile.contact = {
+        ...profile.contact,
+        name: change.firstName,
+        phone: change.phone,
+        lastName: change.lastName,
+      }
       return accept({ id: driverId, version: ++profile.version })
     }
     if (options.method !== 'POST') return new Response(null, { status: 404 })
@@ -228,7 +236,10 @@ export function createMockRides(driverId = 'mock-driver') {
     } else {
       const ride = assignedRide
       if (!ride || ride.version !== body.version || ride.progress === 'canceled') return conflict()
-      if (action === 'progress' && nextStage(ride.progress, state.permissions.markEnRoute) === body.progress) {
+      if (
+        action === 'progress' &&
+        nextStage(ride.progress, state.permissions.markEnRoute) === body.progress
+      ) {
         ride.progress = body.progress
         if (body.progress === 'arrived') ride.arrivedAt = body.occurredAt
         if (body.progress === 'in_progress') ride.startedAt = body.occurredAt

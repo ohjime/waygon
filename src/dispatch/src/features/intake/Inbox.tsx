@@ -8,18 +8,21 @@ import { Confirm, State, LoadError } from '../../core/ui/Status.tsx'
 import { Toggle } from '../../core/ui/Forms.tsx'
 
 export function Inbox() {
-  const { operations, open, book, board } = useDesk()
+  const { operations, open, book, board, references } = useDesk()
   const [query, search] = useState('')
   const [all, history] = useState(false)
   const [decline, ask] = useState<Incoming>()
   const { value, error } = useData(operations.inbox)
   const rows = (value ?? []).filter(
-    ({ booking: b, decision, id, rideId }) =>
+    ({ booking: b, decision, id, rideId, booker }) =>
       (decision === 'pending' || all) &&
       match(
         query,
         id,
         rideId,
+        booker?.organization,
+        booker?.name,
+        booker?.email,
         b.guest.firstName,
         b.guest.lastName,
         b.guest.phone,
@@ -30,13 +33,29 @@ export function Inbox() {
   )
   const review = (row: Incoming) => {
     if (row.rideId) open(row.rideId)
-    else if (row.decision === 'pending' && board) book({ intakeId: row.id, booking: row.booking, driverId: '' })
+    else if (row.decision === 'pending' && board)
+      book({ intakeId: row.id, booking: row.booking, driverId: '' })
   }
   const columns: Column<Incoming>[] = [
     { label: 'Status', value: (r) => r.decision, show: (r) => <State value={r.decision} /> },
     { label: 'Requested pickup', value: (r) => r.booking.pickupLocal.replace('T', ' ') },
     { label: 'Passenger', value: (r) => r.booking.guest.firstName + ' ' + r.booking.guest.lastName },
     { label: 'Phone', value: (r) => r.booking.guest.phone },
+    { label: 'Organization', value: (r) => r.booker?.organization },
+    { label: 'Concierge', value: (r) => (r.booker ? r.booker.name + ' · ' + r.booker.email : '') },
+    {
+      label: 'Account check',
+      value: (r) => {
+        const who = r.booker
+        if (!who) return ''
+        const listed = references?.accounts.find(
+          (a) =>
+            a.data.name.toLowerCase() === who.organization.toLowerCase() &&
+            a.data.concierges?.some((c) => c.email?.toLowerCase() === who.email.toLowerCase()),
+        )
+        return listed ? 'Listed contact · Verify request' : 'Unverified · Check with account'
+      },
+    },
     { label: 'Service', value: (r) => r.booking.service },
     { label: 'Pickup', value: (r) => r.booking.pickup },
     { label: 'Destination', value: (r) => r.booking.destination },
@@ -71,9 +90,11 @@ export function Inbox() {
         <SearchBox label="Search requests" value={query} change={search} />
         <Toggle label="Include decisions from the last 30 days" value={all} change={history} />
         <div className="desk-spacer" />
-        <button className="desk-link" onClick={() => navigate('settings/integrations')}>
-          Booking widgets
-        </button>
+        {!references?.settings.dispatchOnly && (
+          <button className="desk-link" onClick={() => navigate('settings/integrations')}>
+            Booking widgets
+          </button>
+        )}
       </div>
       <LoadError error={error} />
       <Table

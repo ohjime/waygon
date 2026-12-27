@@ -1,6 +1,26 @@
 package core
 
-import "time"
+import (
+	"context"
+	"database/sql"
+	"time"
+)
+
+// Both service levels and corporate accounts can link to a named rate group.
+// The shared lock serializes cross-feature links and pricing archives.
+func CheckRateGroup(ctx context.Context, tx *sql.Tx, id string) error {
+	if id == "" {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(7170011)"); err != nil {
+		return Unavailable()
+	}
+	var ok bool
+	if tx.QueryRowContext(ctx, "SELECT true FROM price_rules WHERE id::text=$1 AND kind='group' AND NOT archived AND coalesce(data->>'serviceId','')=''", id).Scan(&ok) != nil {
+		return Invalid("Choose an active rate group.")
+	}
+	return nil
+}
 
 // Prices are CAD cents. Percentages use basis points (500 means 5%).
 // These are rate instructions for external billing, never card charges.
@@ -34,6 +54,8 @@ type Surcharge struct {
 	Taxable bool   `json:"taxable"`
 }
 type TripOptions struct {
+	Answers            []Answer    `json:"answers,omitempty" nullable:"false" maxItems:"15"`
+	Hourly             bool        `json:"hourly,omitempty"`
 	PickupPlaceID      string      `json:"pickupPlaceId,omitempty" maxLength:"255" pattern:"^[A-Za-z0-9_-]*$"`
 	DestinationPlaceID string      `json:"destinationPlaceId,omitempty" maxLength:"255" pattern:"^[A-Za-z0-9_-]*$"`
 	CustomerID         string      `json:"customerId,omitempty" maxLength:"36"`
@@ -47,6 +69,7 @@ type TripOptions struct {
 	Surcharges         []Surcharge `json:"surcharges,omitempty" nullable:"false" maxItems:"12"`
 }
 type FareRequest struct {
+	RideID, GuestPhone string
 	TripOptions
 	At                       time.Time
 	Passengers               int
@@ -58,18 +81,25 @@ type FareRequest struct {
 // Fare keeps the applied terms so a new rate never silently reprices a
 // completed ride. All amounts use CAD cents, fractions use basis points.
 type Fare struct {
-	ServiceID       string      `json:"serviceId"`
-	Service         string      `json:"service"`
-	Source          string      `json:"source"`
-	Account         string      `json:"account"`
-	Rates           Rates       `json:"rates"`
-	Surcharges      []Surcharge `json:"surcharges" nullable:"false"`
-	DiscountCents   int         `json:"discountCents"`
-	DiscountPercent int         `json:"discountPercent"`
-	DistanceMeters  int         `json:"distanceMeters"`
-	DurationMinutes int         `json:"durationMinutes"`
-	Passengers      int         `json:"passengers"`
-	Charges         Charges     `json:"charges"`
+	VehicleTypes      []string    `json:"vehicleTypes,omitempty" nullable:"false"`
+	Requirements      []string    `json:"requirements,omitempty" nullable:"false"`
+	DriverMeter       bool        `json:"driverMeter,omitempty"`
+	ConfirmPassengers bool        `json:"confirmPassengers,omitempty"`
+	EditableFees      []int       `json:"editableFees,omitempty" nullable:"false"`
+	CouponID          string      `json:"couponId,omitempty"`
+	CouponVersion     int         `json:"-"`
+	ServiceID         string      `json:"serviceId"`
+	Service           string      `json:"service"`
+	Source            string      `json:"source"`
+	Account           string      `json:"account"`
+	Rates             Rates       `json:"rates"`
+	Surcharges        []Surcharge `json:"surcharges" nullable:"false"`
+	DiscountCents     int         `json:"discountCents"`
+	DiscountPercent   int         `json:"discountPercent"`
+	DistanceMeters    int         `json:"distanceMeters"`
+	DurationMinutes   int         `json:"durationMinutes"`
+	Passengers        int         `json:"passengers"`
+	Charges           Charges     `json:"charges"`
 }
 type Charges struct {
 	Subtotal   int `json:"subtotal"`
@@ -81,14 +111,20 @@ type Charges struct {
 	Tip        int `json:"tip"`
 	Total      int `json:"total"`
 }
+type FeeChange struct {
+	Index  int `json:"index" minimum:"0" maximum:"24"`
+	Amount int `json:"amount" minimum:"0" maximum:"9999999"`
+}
 type Adjustments struct {
-	HonorBookedMethod bool       `json:"honorBookedMethod,omitempty"`
-	ReviewNote        string     `json:"reviewNote,omitempty" maxLength:"250"`
-	FareCents         *int       `json:"fareCents,omitempty" minimum:"0" maximum:"9999999"`
-	TipCents          *int       `json:"tipCents,omitempty" minimum:"0" maximum:"9999999"`
-	WaitingMinutes    int        `json:"waitingMinutes,omitempty" minimum:"0" maximum:"10080"`
-	Tolls             int        `json:"tolls,omitempty" minimum:"0" maximum:"9999999"`
-	Extra             *Surcharge `json:"extra,omitempty"`
+	Count             int         `json:"count,omitempty" minimum:"0" maximum:"50"`
+	FeeChanges        []FeeChange `json:"feeChanges,omitempty" nullable:"false" maxItems:"24"`
+	HonorBookedMethod bool        `json:"honorBookedMethod,omitempty"`
+	ReviewNote        string      `json:"reviewNote,omitempty" maxLength:"250"`
+	FareCents         *int        `json:"fareCents,omitempty" minimum:"0" maximum:"9999999"`
+	TipCents          *int        `json:"tipCents,omitempty" minimum:"0" maximum:"9999999"`
+	WaitingMinutes    int         `json:"waitingMinutes,omitempty" minimum:"0" maximum:"10080"`
+	Tolls             int         `json:"tolls,omitempty" minimum:"0" maximum:"9999999"`
+	Extra             *Surcharge  `json:"extra,omitempty"`
 }
 type ChargeRecord struct {
 	RideID, DriverID, AccountID, Payment string

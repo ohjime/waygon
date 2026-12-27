@@ -40,11 +40,12 @@ function Staff({ repositories }: { repositories: Repositories }) {
 
   // Keep passenger search text out of URLs and browser history. Commit the
   // filter and route only after the current editor permits navigation.
-  const visitBoard = useCallback((page: Page, boardSearch: Search) => {
-    if (!allowNavigation()) return
+  const visitBoard = useCallback((page: Page, boardSearch?: Search) => {
+    if (!allowNavigation()) return false
     const route = '#/' + page
     history.pushState(null, '', route)
     setRoute({ route, boardSearch })
+    return true
   }, [])
 
   useEffect(() => {

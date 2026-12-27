@@ -11,7 +11,6 @@ export const menus = [
       ['rides/in-progress', 'In Progress'],
       ['rides/canceled', 'Canceled'],
       ['rides/uploads', 'Uploads'],
-      ['rides/deleted', 'Restore Rides'],
     ],
   },
   {
@@ -27,7 +26,6 @@ export const menus = [
   { icon: 'map', name: 'Map', pages: [['map', 'Map']] },
   { icon: 'user', name: 'Customers', pages: [['customers', 'Customers']] },
   { icon: 'case', name: 'Accounts', pages: [['corporate', 'Accounts']] },
-  { icon: 'globe', name: 'Affiliates', pages: [['affiliate', 'Affiliates']] },
   { icon: 'wheel', name: 'Drivers', pages: [['drivers', 'Drivers']] },
   { icon: 'car', name: 'Vehicles', pages: [['vehicles', 'Vehicles']] },
   { icon: 'bars', name: 'Reports', pages: [['reports', 'Reports']] },
@@ -57,7 +55,7 @@ export const menus = [
   },
 ] as const
 
-export type Page = (typeof menus)[number]['pages'][number][0]
+export type Page = (typeof menus)[number]['pages'][number][0] | 'rides/deleted'
 export const ridesPages: Partial<Record<Page, Filter>> = {
   'rides/all': 'all',
   'rides/unassigned': 'unassigned',
@@ -69,6 +67,7 @@ export const ridesPages: Partial<Record<Page, Filter>> = {
 
 export function pageFromHash(hash: string): { page: Page; id?: string } {
   const path = hash.replace(/^#\/?/, '').replace(/\/$/, '')
+  if (path === 'rides/deleted') return { page: path }
   const detail = /^pricing\/(serviceLevels|rateGroups)\/([a-z0-9-]{1,64})(?:\/rates)?$/.exec(path)
   if (detail)
     return {

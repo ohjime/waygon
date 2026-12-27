@@ -1,6 +1,13 @@
 # Waygon handoff
 
-Updated 26 December 2026 · Development host `master` · Git branch `main`
+Updated 27 December 2026 · Development host `master` · Git branch `main`
+
+## Manual dispatch and Driver 0.2
+
+- Read [the operations guide](OPERATIONS.md) for the Royal Wagon workflow. Keep manual assignments, the existing table headers and status colors. The collapsed navigation stays open after selecting a subpage. Apps and account entries remain inactive except for Log out.
+- Use **Settings → Administrators** and **Settings → Dispatchers** for privileges. Keep user administration and fleet settings restricted. Existing accounts and inactive legacy records survive an upgrade.
+- For a complete local check build the optional postal index before `WAYGON_CHECK_DELIVERY=1 make check`. The check uses a disposable fleet. The [zone tests](src/server/test/zones_test.go) cover map boundaries and the [pricing tests](src/server/test/rates_test.go) cover direction, priority and concurrent redemption. Confirm the release revision, public health and APK digest independently.
+- Remaining decisions include the commission policy, external provider activation, real-device acceptance and any future self-service account verification. No bank details, messages, transfers or charges should be entered in a vendor system during development.
 
 ## New Booking address typeahead · device confirmation pending
 
@@ -39,8 +46,8 @@ Read the local agent instructions, [source boundaries](src/AGENTS.md), [ride wor
 ## Current work
 
 - [Dispatch](https://dispatch.waygon.dev/) and [the API](https://api.waygon.dev/api/health) share a PostgreSQL/PostGIS fleet. Keycloak handles sign-in. Go enforces separate Dispatcher Admin and Driver permissions. Preserve the light Rides table, left New Booking drawer, right Reservation drawer and logout control.
-- Commit `221862a` delivered the connected platform. This handoff accompanies a Dispatch update covering Google address search, route previews, the fleet map, stale edits, retries, imports and billing review. This update leaves the Driver contract unchanged.
-- [Driver 0.1.0, build 1](https://github.com/ohjime/waygon/releases/tag/driver-v0.1.0) is the signed ARM64 release. The owner reports it opens on the phone. A phone trip is still unverified. The APK requires production sign-in. Keep Mock, Local and Production in Expo Go only.
+- The address typeahead fix preceded this change. This release updates both generated contracts, including shared location, service-level pricing and Driver preferences.
+- [Driver 0.2.0, build 2](https://github.com/ohjime/waygon/releases/tag/driver-v0.2.0) is the target ARM64 release. Install it over 0.1.0 to retain any unsent steps. A physical phone trip still needs verification. The APK requires production sign-in. Keep Mock, Local and Production in Expo Go only.
 - Google Maps, Places and Routes are enabled with usage limits. Keep the local Edmonton map available. Leave email, SMS, Firebase delivery and Stripe payments off. Email setup is awaiting access recovery. Leave text messaging and sign-in texts alone. Do not retry verification, change accounts, send messages or run payments. Apple push is deferred.
 
 ## Next checks

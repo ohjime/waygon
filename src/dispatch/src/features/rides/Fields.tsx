@@ -1,3 +1,5 @@
+import { Toggle } from '../../core/ui/Forms.tsx'
+import { RideInputs, passengerRange } from '../../core/ui/RideInputs.tsx'
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Booking, Driver, Guest } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
@@ -142,6 +144,7 @@ export function Contact({
 }) {
   const { references } = useDesk()
   const customer = references?.customers.find((c) => c.id === booking.customerId)
+  const phoneOptional = references?.settings.phoneOptional
   const g = booking.guest
   const set = (patch: Partial<Guest>) => change((previous) => ({ guest: { ...previous.guest, ...patch } }))
   return (
@@ -172,14 +175,14 @@ export function Contact({
       )}
       <div className="ow-book-phones">
         <label className="ow-book-field">
-          Phone *
+          {phoneOptional ? 'Phone' : 'Phone *'}
           <span className="ow-book-phone">
             <span aria-hidden="true">🇨🇦 ▾</span>
             <input
               type="tel"
-              aria-label="Phone *"
+              aria-label={phoneOptional ? 'Phone' : 'Phone *'}
               placeholder="(555) 555-0100"
-              required
+              required={!phoneOptional}
               minLength={7}
               maxLength={32}
               value={g.phone}
@@ -227,6 +230,17 @@ export function Contact({
         value={g.email ?? ''}
         onChange={(e) => set({ email: e.target.value })}
       />
+      {g.email &&
+        (booking.emailConsent ||
+          references?.settings.alerts.emailPassenger ||
+          !!references?.settings.alerts.passengerEmailReminders?.length) && (
+          <Toggle
+            label="Passenger agrees to email notices for this booking"
+            value={!!booking.emailConsent}
+            change={(emailConsent) => change({ emailConsent })}
+            hint="Confirmations and reminders follow the fleet’s email settings."
+          />
+        )}
     </div>
   )
 }
@@ -403,8 +417,7 @@ export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy
           name="passengers"
           type="number"
           required
-          min={1}
-          max={level?.data.capacity ?? 50}
+          {...passengerRange(level?.data.inputs, level?.data.capacity)}
           value={booking.passengers || ''}
           onChange={(e) => change({ passengers: Number(e.target.value) })}
         />
@@ -426,6 +439,28 @@ export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy
           onChange={(e) => change({ coupon: e.target.value })}
         />
       </div>
+      <RideInputs
+        inputs={level?.data.inputs}
+        answers={booking.answers}
+        change={(answers) => change({ answers })}
+        compact
+      />
+      {(!!level?.data.hourlyRate || !!booking.hourly) && (
+        <label className="ow-book-override">
+          <input
+            type="checkbox"
+            checked={!!booking.hourly}
+            onChange={(e) => change({ hourly: e.target.checked, rates: undefined })}
+          />
+          Hourly quote {level?.data.hourlyRate ? '· $' + (level.data.hourlyRate / 100).toFixed(2) + '/h' : ''}
+        </label>
+      )}
+      {level && (!!level.data.requirements?.length || !!level.data.vehicleTypes?.length) && (
+        <p className="desk-muted">
+          Vehicle · {level.data.vehicleTypes?.join(' or ') || 'Any type'}{' '}
+          {level.data.requirements?.join(', ')}
+        </p>
+      )}
       <label className="ow-book-field">
         Customer's Notes
         <textarea
@@ -462,6 +497,7 @@ export function Assignment({
   assign: (id: string) => void
   detail?: boolean
 }) {
+  const permissions = useDesk().references?.settings.permissions
   return (
     <>
       <h3>
@@ -473,7 +509,15 @@ export function Assignment({
         value={driverId}
         onChange={(e) => assign(e.target.value)}
       >
-        <option value="">No driver assigned · Open to online drivers</option>
+        <option value="">
+          No driver assigned
+          {permissions &&
+            (permissions.viewJobs
+              ? permissions.acceptJobs
+                ? ' · Eligible drivers can claim'
+                : ' · Drivers can view only'
+              : ' · Dispatch only')}
+        </option>
         {driverId && !drivers.some((d) => d.id === driverId) && (
           <option value={driverId}>Assigned driver</option>
         )}
@@ -489,7 +533,7 @@ export function Assignment({
       {detail && (
         <div className="ow-res-assignment">
           <label>
-            <input type="radio" name="assignment" checked={!driverId} readOnly disabled /> Available
+            <input type="radio" name="assignment" checked={!driverId} readOnly disabled /> Unassigned
           </label>
           <label>
             <input type="radio" name="assignment" checked={!!driverId} readOnly disabled /> Assigned

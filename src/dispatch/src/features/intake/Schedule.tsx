@@ -1,3 +1,4 @@
+import { RideInputs, passengerRange } from '../../core/ui/RideInputs.tsx'
 import { useCallback, useState } from 'react'
 import type { Operations, RequestForm, Schedule as Hours } from '../../core/repositories/operations.ts'
 import { RideError } from '../../core/models/rides.ts'
@@ -22,9 +23,13 @@ export function Schedule({ channel, operations }: Props) {
     <main className="schedule" data-theme={value?.theme ?? 'default'}>
       <section>
         <header>
-          <span className="schedule-mark" aria-hidden="true">
-            W
-          </span>
+          {value?.logo ? (
+            <img src={value.logo} width={36} height={36} alt="" />
+          ) : (
+            <span className="schedule-mark" aria-hidden="true">
+              W
+            </span>
+          )}
           <strong>{value?.company ?? 'Waygon'}</strong>
           {value?.phone && <a href={'tel:' + value.phone.replace(/[^\d+]/g, '')}>{value.phone}</a>}
         </header>
@@ -58,7 +63,7 @@ function Request({ channel, operations, hours }: Props & { hours: Hours }) {
   })
   const change = (patch: Partial<RequestForm>) => set((old) => ({ ...old, ...patch }))
   const contact = (field: keyof RequestForm['guest']) => (value: string) =>
-    set(old=>({...old,guest:{...old.guest,[field]:value}}))
+    set((old) => ({ ...old, guest: { ...old.guest, [field]: value } }))
   const task = useCommand(explain)
   const service = hours.services.find((row) => row.id === form.serviceId)!
   const concierge = channel === 'concierge'
@@ -84,7 +89,14 @@ function Request({ channel, operations, hours }: Props & { hours: Hours }) {
         e.preventDefault()
         if (!task.locked)
           void task.submit(
-            (key) => operations.request(key, channel, form),
+            (key) =>
+              operations.request(
+                key,
+                channel,
+                service.onDemandOnly
+                  ? { ...form, onDemand: true, pickupLocal: hours.fleetNow.slice(0, 16) }
+                  : form,
+              ),
             (result) => complete(result.id),
           )
       }}
@@ -93,9 +105,40 @@ function Request({ channel, operations, hours }: Props & { hours: Hours }) {
       <p>
         Pickups from {clock(hours.openMinute)} to{' '}
         {hours.closeMinute === 1440 ? 'midnight' : clock(hours.closeMinute)} in Edmonton time. Dispatch will
-        confirm by phone.
+        contact you to confirm.
       </p>
       <fieldset disabled={task.locked}>
+        {concierge && (
+          <>
+            <h2>Booking contact</h2>
+            <p>
+              Use your work details. Dispatch will verify the organization before approving account billing.
+            </p>
+            {(
+              [
+                ['organization', 'Organization'],
+                ['name', 'Your name'],
+                ['email', 'Work email'],
+              ] as const
+            ).map(([k, label]) => (
+              <Input
+                key={k}
+                label={label}
+                required
+                type={k === 'email' ? 'email' : 'text'}
+                maxLength={k === 'email' ? 254 : 120}
+                value={form.booker?.[k]}
+                set={(text) =>
+                  set((prev) => ({
+                    ...prev,
+                    booker: { name: '', email: '', organization: '', ...prev.booker, [k]: text },
+                  }))
+                }
+              />
+            ))}
+            <h2>Ride details</h2>
+          </>
+        )}
         <Field
           label="Service"
           wide
@@ -107,7 +150,11 @@ function Request({ channel, operations, hours }: Props & { hours: Hours }) {
             .filter(Boolean)
             .join(' · ')}
         >
-          <select required value={form.serviceId} onChange={(e) => change({ serviceId: e.target.value })}>
+          <select
+            required
+            value={form.serviceId}
+            onChange={(e) => change({ serviceId: e.target.value, answers: undefined })}
+          >
             {hours.services.map((s) => (
               <option value={s.id} key={s.id}>
                 {s.name}
@@ -131,18 +178,26 @@ function Request({ channel, operations, hours }: Props & { hours: Hours }) {
           maxLength={300}
           wide
         />
-        <Input
-          type="datetime-local"
-          label="Pickup date and time"
-          value={form.pickupLocal}
-          min={hours.fleetNow.slice(0, 16)}
-          set={(pickupLocal) => change({ pickupLocal })}
-          required
+        {service.onDemandOnly ? (
+          <p>On-demand pickup · Dispatch will confirm the time.</p>
+        ) : (
+          <Input
+            type="datetime-local"
+            label="Pickup date and time"
+            value={form.pickupLocal}
+            min={hours.fleetNow.slice(0, 16)}
+            set={(pickupLocal) => change({ pickupLocal })}
+            required
+          />
+        )}
+        <RideInputs
+          inputs={service.inputs}
+          answers={form.answers}
+          change={(answers) => change({ answers })}
         />
         <Numeric
           label="Passengers"
-          min={1}
-          max={service.capacity}
+          {...passengerRange(service.inputs, service.capacity)}
           value={form.passengers}
           set={(passengers) => change({ passengers })}
         />
@@ -166,13 +221,14 @@ function Request({ channel, operations, hours }: Props & { hours: Hours }) {
           label="Phone"
           value={form.guest.phone}
           set={contact('phone')}
-          required
+          required={!hours.phoneOptional}
           minLength={7}
           maxLength={32}
         />
         <Input
           type="email"
-          label="Email (optional)"
+          label={hours.phoneOptional && !concierge && !form.guest.phone ? 'Email' : 'Email (optional)'}
+          required={hours.phoneOptional && !concierge && !form.guest.phone}
           value={form.guest.email}
           set={contact('email')}
           maxLength={254}

@@ -1,0 +1,24 @@
+.billing-processor {
+  flex: none;
+  min-width: 0;
+  border-bottom: 1px solid var(--line, #d6e0e8);
+  background: white;
+}
+.billing-processor .desk-toolbar {
+  overflow-wrap: anywhere;
+  align-items: center;
+}
+.billing-processor .desk-toolbar strong {
+  color: var(--active);
+}
+.billing-processor .desk-toolbar small {
+  flex: 1;
+  min-width: 150px;
+}
+.billing-processor .desk-table-scroll {
+  max-height: 310px;
+  min-height: 0;
+}
+.billing-processor p {
+  padding: 0 14px;
+}

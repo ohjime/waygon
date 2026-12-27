@@ -40,7 +40,7 @@ func account(t *testing.T, db *sql.DB, name string, custom ...core.Providers) ap
 	issuer := newIssuer(t)
 	issuer.subject = "account-" + name
 	issuer.username = name
-	if name != "dispatch" {
+	if name != "dispatch" && name != "desk" {
 		issuer.role = "driver"
 		issuer.client = "driver"
 	}
@@ -66,7 +66,7 @@ func account(t *testing.T, db *sql.DB, name string, custom ...core.Providers) ap
 	user := apiUser{client: c, origin: server.URL, outbox: outbox}
 	user.call(t, "GET", workPath, nil, 401)
 	user.call(t, "POST", dispatchPath+"/search", map[string]any{}, 401)
-	if name == "dispatch" {
+	if name == "dispatch" || name == "desk" {
 		issuer.authenticate(t, c, server.URL)
 		user.call(t, "GET", workPath, nil, 403)
 	} else {
@@ -311,8 +311,8 @@ func TestBookingValidationAndPresence(t *testing.T) {
 	}
 	driver.call(t, "POST", presencePath, rides.Presence{PresenceVersion: 3}, 200)
 	driver.call(t, "POST", presencePath, rides.Presence{Online: true, PresenceVersion: 3}, 409)
-	if d := web.board(t, map[string]string{}).Drivers[0]; d.Online || d.Location != nil {
-		t.Fatal("late heartbeat revived driver")
+	if d := web.board(t, map[string]string{}).Drivers[0]; d.Online || d.Location != nil || d.LastLocation != nil {
+		t.Fatal("late heartbeat revived driver or stored an undisclosed location")
 	}
 	driver.call(t, "POST", presencePath, rides.Presence{Online: true, PresenceVersion: 4, Location: &fix}, 200)
 	if _, err := db.Exec("UPDATE ride_drivers SET last_seen=now()-interval '46 seconds'"); err != nil {

@@ -17,13 +17,18 @@ import { Inbox } from '../features/intake/Inbox.tsx'
 import { SettingsPage } from '../features/settings/SettingsPage.tsx'
 
 export function DispatchPage() {
-  const { page } = useDesk()
+  const { page, references } = useDesk()
+  if (page.startsWith('settings/') && (!references || references.settings.dispatchOnly))
+    return (
+      <div className="desk-empty">
+        {references ? 'Only an administrator can open fleet settings.' : 'Checking access…'}
+      </div>
+    )
   if (page === 'customers') return <Directory kind="customer" />
   if (page === 'vehicles') return <Directory kind="vehicle" />
   if (page === 'corporate') return <Directory kind="account" />
-  if (page === 'affiliate') return <Directory kind="affiliate" />
   if (page === 'drivers' || page === 'settings/administrators' || page === 'settings/dispatchers')
-    return <Members />
+    return <Members key={page} />
   if (page === 'map') return <LiveMap />
   if (page.startsWith('billing/') || page === 'settings/banking')
     return <Billing section={page.split('/')[1] as Section} />

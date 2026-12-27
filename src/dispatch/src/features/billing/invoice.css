@@ -1,3 +1,9 @@
+.invoice-line summary {
+  cursor: pointer;
+  padding: 8px 0;
+  color: var(--link);
+  border-bottom: 1px solid var(--rule);
+}
 .invoice-paper {
   padding: 35px;
   background: white;

@@ -1,3 +1,25 @@
+.company-image {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  justify-items: start;
+}
+.company-image label {
+  width: 100%;
+  min-width: 0;
+}
+.company-image img {
+  max-width: 100%;
+  height: 76px;
+  object-fit: contain;
+  object-position: left;
+}
+.company-image input[type='file'] {
+  max-width: 100%;
+  height: auto;
+  padding: 6px;
+}
 .desk-connections {
   display: grid;
   border-top: 1px solid var(--rule);

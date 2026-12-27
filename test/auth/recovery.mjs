@@ -8,8 +8,8 @@ const unavailable = (route) => route.fulfill({ status: 503, json: {} })
 
 export async function checkEditors(p, id) {
   assert.equal(new URL(p.url()).origin, base)
-  await button(p, /Standard shuttle/).click()
-  const editor = dialog(p, 'Edit Service Level')
+  await button(p, 'Standard shuttle').click()
+  const editor = p.getByRole('form', { name: 'Service level settings' })
   await editor.waitFor()
   assert.equal(new URL(p.url()).hash, '#/pricing/serviceLevels/' + id)
   await button(editor, '+ Add surcharge').click()
@@ -20,16 +20,16 @@ export async function checkEditors(p, id) {
   await button(editor, 'Remove surcharge').first().click()
   assert.equal(await amounts.count(), 1)
   assert.equal(await amounts.inputValue(), '2.75')
+  p.once('dialog', (d) => d.accept())
   await button(editor, 'Cancel').click()
-  await button(editor, 'Discard').click()
   await p.waitForURL(base + '/#/pricing/serviceLevels')
   await editor.waitFor({ state: 'detached' })
   await p.goto(base + '/#/pricing/serviceLevels/missing')
   await p.getByText(/No matching service level/).waitFor()
-  await button(p, '+ Add Service Level').click()
-  await dialog(p, 'Add Service Level').waitFor()
+  await button(p, 'New').click()
+  await dialog(p, 'New Service Level').waitFor()
   await p.waitForURL(base + '/#/pricing/serviceLevels')
-  await button(dialog(p, 'Add Service Level'), 'Cancel').click()
+  await button(dialog(p, 'New Service Level'), 'Cancel').click()
   console.log(
     'Pricing preserved the correct surcharge on removal and closed a deep link without a second discard prompt.',
   )
@@ -37,7 +37,7 @@ export async function checkEditors(p, id) {
 
 export async function checkSettingsRecovery(p) {
   assert.equal(new URL(p.url()).origin, base)
-  const company = p.getByLabel('Company name')
+  const company = p.getByLabel('Company name', { exact: true })
   const initial = await company.inputValue()
   const fail = (route) => (route.request().method() === 'PUT' ? unavailable(route) : route.continue())
   await p.route(api + 'settings', fail)

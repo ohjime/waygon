@@ -18,6 +18,7 @@ export type Desk = {
   refresh: () => void
   reload: () => void
   describe: (error: unknown) => string
+  visitPage: (page: Page) => boolean
   showRides: (filters: Partial<Search>) => void
   book: (draft?: Draft) => void
   newBooking: () => Draft | undefined

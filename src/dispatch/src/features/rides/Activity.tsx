@@ -6,7 +6,7 @@ import { useDesk } from '../../core/ui/desk.tsx'
 import { LoadError } from '../../core/ui/Status.tsx'
 import { Popup } from './Controls.tsx'
 
-type Counts = { overdue: number; unassigned: number; message: number }
+type Counts = { incoming: number; overdue: number; unassigned: number; message: number }
 
 // Only alert on increases after the first successful snapshot. A browser
 // requires a real user gesture before audio can play.
@@ -18,7 +18,7 @@ export function useActivitySound(
   const audio = useRef<AudioContext | null>(null)
   const last = useRef<Counts | null>(null)
   useEffect(() => {
-    if (!alerts?.audio || typeof AudioContext === 'undefined') return
+    if ((!alerts?.audio && !alerts?.requestSound) || typeof AudioContext === 'undefined') return
     function enable() {
       try {
         const ctx = audio.current ?? new AudioContext()
@@ -36,18 +36,27 @@ export function useActivitySound(
       void audio.current?.close().catch(() => {})
       audio.current = null
     }
-  }, [alerts?.audio])
+  }, [alerts?.audio, alerts?.requestSound])
   useEffect(() => {
     if (!activity || overdue == null || !alerts) return
     const previous = last.current
-    last.current = { overdue, unassigned: activity.unassigned, message: activity.latestMessage }
+    last.current = {
+      incoming: activity.incoming,
+      overdue,
+      unassigned: activity.unassigned,
+      message: activity.latestMessage,
+    }
     const ctx = audio.current
-    if (!previous || !alerts.audio || ctx?.state !== 'running') return
-    if (!(
-      (alerts.messages && activity.latestMessage > previous.message) ||
-      (alerts.unassigned && activity.unassigned > previous.unassigned) ||
-      (alerts.overdue && overdue > previous.overdue)
-    ))
+    if (!previous || ctx?.state !== 'running') return
+    if (
+      !(
+        (alerts.requestSound && activity.incoming > previous.incoming) ||
+        (alerts.audio &&
+          ((alerts.messages && activity.latestMessage > previous.message) ||
+            (alerts.unassigned && activity.unassigned > previous.unassigned) ||
+            (alerts.overdue && overdue > previous.overdue)))
+      )
+    )
       return
     const wave = ctx.createOscillator()
     const gain = ctx.createGain()
@@ -72,7 +81,10 @@ export function ActivityLinks({ activity }: { activity: Activity | null }) {
         </button>
       )}
       {activity.incoming > 0 && (
-        <button onClick={() => navigate('rides/uploads')}>
+        <button
+          className={references?.settings.alerts.highlightRequests ? 'ow-warning' : undefined}
+          onClick={() => navigate('rides/uploads')}
+        >
           {activity.incoming} booking request{activity.incoming === 1 ? '' : 's'}
         </button>
       )}

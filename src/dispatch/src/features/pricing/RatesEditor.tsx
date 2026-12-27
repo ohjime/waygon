@@ -17,7 +17,7 @@ function minutes(text: string) {
   return hh * 60 + mm
 }
 
-export function RatesEditor({ data, change }: Edit) {
+export function RatesEditor({ data, change, single = false }: Edit & { single?: boolean }) {
   const r = data.rates ?? emptyRates
   const set = (patch: Partial<Rates>) => change({ rates: { ...r, ...patch } })
   const fees = data.fees ?? []
@@ -31,12 +31,12 @@ export function RatesEditor({ data, change }: Edit) {
   const timed = r.mode === 'custom'
   return (
     <>
-      <h3>Rates · CAD</h3>
+      <h3>Pricing (CAD)</h3>
       <div className="desk-grid">
-        <Field label="Fare type">
+        <Field label="Pricing">
           <select value={r.mode} onChange={(e) => set({ mode: e.target.value as Rates['mode'] })}>
-            <option value="flat">Flat fare</option>
-            <option value="custom">Distance and time</option>
+            <option value="flat">Flat Rate</option>
+            <option value="custom">Custom</option>
           </select>
         </Field>
         <Numeric
@@ -84,81 +84,97 @@ export function RatesEditor({ data, change }: Edit) {
             />
           </>
         )}
-        <Numeric label="Per minute waiting" value={r.waiting} set={(waiting) => set({ waiting })} scale={100} />
+        <Numeric
+          label="Per minute waiting"
+          value={r.waiting}
+          set={(waiting) => set({ waiting })}
+          scale={100}
+        />
         <Numeric label="Free waiting minutes" value={r.grace} set={(grace) => set({ grace })} max={1440} />
         <Numeric label="Tax (%)" value={r.tax} set={(tax) => set({ tax })} scale={100} max={10000} />
         <Numeric label="Default tip (%)" value={r.tip} set={(tip) => set({ tip })} scale={100} max={10000} />
       </div>
-      <h3>Scheduled surcharges</h3>
-      <p>
-        Applies at pickup time in Edmonton. Leave all days clear for every day. Midnight ends the day. Split
-        overnight fees across two windows.
-      </p>
-      {fees.map((fee, i) => (
-        <fieldset key={keys[i]} className="pricing-fee">
-          <legend>Surcharge {i + 1}</legend>
-          <div className="desk-grid">
-            <Input
-              label="Description"
-              value={fee.label}
-              required
-              maxLength={100}
-              set={(label) => update(i, { label })}
-            />
-            <Numeric
-              label="Charge (CAD)"
-              value={fee.amount}
-              scale={100}
-              set={(amount) => update(i, { amount })}
-            />
-            <Input
-              label="Starts at"
-              type="time"
-              required
-              value={time(fee.startMinute)}
-              set={(v) => {
-                if (v) update(i, { startMinute: minutes(v) })
-              }}
-            />
-            <Input
-              label="Ends before"
-              type="time"
-              required
-              value={time(fee.endMinute)}
-              set={(v) => {
-                if (v) update(i, { endMinute: minutes(v) || 1440 })
-              }}
-            />
-          </div>
-          {fee.startMinute >= fee.endMinute && <p role="alert">Choose an end after the start or midnight.</p>}
-          <div className="desk-choices">
-            {days.map((name, day) => (
-              <Toggle
-                label={name}
-                key={name}
-                value={fee.days.includes(day)}
-                change={(yes) =>
-                  update(i, { days: yes ? [...fee.days, day] : fee.days.filter((d) => d !== day) })
-                }
-              />
-            ))}
-          </div>
-          <div className="desk-choices">
-            <Toggle label="Taxable" value={fee.taxable} change={(taxable) => update(i, { taxable })} />
-            <div className="desk-spacer" />
-            <button
-              className="desk-link"
-              type="button"
-              onClick={() => change({ fees: fees.filter((_, j) => i !== j) })}
-            >
-              Remove surcharge
-            </button>
-          </div>
-        </fieldset>
-      ))}
-      <button className="desk-button" type="button" onClick={add} disabled={fees.length >= 12}>
-        + Add surcharge
-      </button>
+      {!single && (
+        <>
+          <h3>Surcharges</h3>
+          <p>
+            Applies at pickup time in Edmonton. Leave all days clear for every day. Midnight ends the day.
+            Split overnight fees across two windows.
+          </p>
+          {fees.map((fee, i) => (
+            <fieldset key={keys[i]} className="pricing-fee">
+              <legend>Surcharge {i + 1}</legend>
+              <div className="desk-grid">
+                <Input
+                  label="Description"
+                  value={fee.label}
+                  required
+                  maxLength={100}
+                  set={(label) => update(i, { label })}
+                />
+                <Numeric
+                  label="Charge (CAD)"
+                  value={fee.amount}
+                  scale={100}
+                  set={(amount) => update(i, { amount })}
+                />
+                <Input
+                  label="Starts at"
+                  type="time"
+                  required
+                  value={time(fee.startMinute)}
+                  set={(v) => {
+                    if (v) update(i, { startMinute: minutes(v) })
+                  }}
+                />
+                <Input
+                  label="Ends before"
+                  type="time"
+                  required
+                  value={time(fee.endMinute)}
+                  set={(v) => {
+                    if (v) update(i, { endMinute: minutes(v) || 1440 })
+                  }}
+                />
+              </div>
+              {fee.startMinute >= fee.endMinute && (
+                <p role="alert">Choose an end after the start or midnight.</p>
+              )}
+              <div className="desk-choices">
+                {days.map((name, day) => (
+                  <Toggle
+                    label={name}
+                    key={name}
+                    value={fee.days.includes(day)}
+                    change={(yes) =>
+                      update(i, { days: yes ? [...fee.days, day] : fee.days.filter((d) => d !== day) })
+                    }
+                  />
+                ))}
+              </div>
+              <div className="desk-choices">
+                <Toggle
+                  label="Driver editable"
+                  value={!!fee.driverEditable}
+                  change={(driverEditable) => update(i, { driverEditable })}
+                />
+                <Toggle label="Taxable" value={fee.taxable} change={(taxable) => update(i, { taxable })} />
+                <div className="desk-spacer" />
+                <button
+                  className="desk-link"
+                  type="button"
+                  onClick={() => change({ fees: fees.filter((_, j) => i !== j) })}
+                >
+                  Remove surcharge
+                </button>
+              </div>
+            </fieldset>
+          ))}
+          <button className="desk-button" type="button" onClick={add} disabled={fees.length >= 12}>
+            + Add surcharge
+          </button>
+        </>
+      )}
     </>
   )
 }

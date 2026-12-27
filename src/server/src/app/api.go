@@ -37,7 +37,7 @@ func registerAPI(mux *http.ServeMux, db *sql.DB, sessions *auth.Service, demo bo
 	}
 	config.Security = []map[string][]string{{"session": {}}}
 	api := humago.New(routes, config)
-	publish := rides.Register(api, routes, db, sessions.Active, rides.Dependencies{Wake: notifications.Wake, Estimate: pricing.Estimate, Calculate: pricing.Calculate, Record: finance.Record})
+	publish := rides.Register(api, routes, db, sessions.Active, rides.Dependencies{NotifyBooking: notifications.Booking, Wake: notifications.Wake, Estimate: pricing.Estimate, Redeem: pricing.Redeem, Calculate: pricing.Calculate, Record: finance.Record})
 	store := core.Store{DB: db, Publish: publish}
 	notifications.Register(api, publish)
 	fleet.Register(api, store, sessions.Revoke)
@@ -69,6 +69,12 @@ func registerAPI(mux *http.ServeMux, db *sql.DB, sessions *auth.Service, demo bo
 			}
 			if r.Method == http.MethodPut || r.Method == http.MethodPost || r.Method == http.MethodPatch {
 				limit := int64(64 << 10)
+				if r.URL.Path == "/api/dispatch/settings" {
+					limit = 384 << 10
+				}
+				if r.URL.Path == "/api/dispatch/pricing" {
+					limit = 512 << 10
+				}
 				if r.URL.Path == "/api/dispatch/uploads" {
 					limit = 2 << 20
 				}

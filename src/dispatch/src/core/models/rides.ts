@@ -61,6 +61,9 @@ export type Fare = {
   discountPercent: number
 }
 export type Booking = {
+  emailConsent?: boolean
+  answers?: { name: string; value: string }[]
+  hourly?: boolean
   customerId?: string
   accountId?: string
   serviceId?: string
@@ -109,7 +112,8 @@ export type Driver = {
   id: string
   name: string
   online: boolean
-  location?: { latitude: number; longitude: number; sampledAt: string }
+  location?: Point & { sampledAt: string }
+  lastLocation?: Point & { sampledAt: string }
 }
 export type Board = {
   rows: RideRow[]
@@ -147,7 +151,11 @@ export class RideError extends Error {
 
 // A throttle or expired session cannot resolve the outcome of an earlier
 // timeout. Retry only the same operation until a definitive response.
-export function unconfirmed(error:unknown){
- return !(error instanceof RideError)||error.status===0||error.status>=500||
- [401,403,408,425,429].includes(error.status)
+export function unconfirmed(error: unknown) {
+  return (
+    !(error instanceof RideError) ||
+    error.status === 0 ||
+    error.status >= 500 ||
+    [401, 403, 408, 425, 429].includes(error.status)
+  )
 }

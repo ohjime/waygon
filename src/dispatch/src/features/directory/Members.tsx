@@ -3,7 +3,7 @@ import { match, nameOf } from '../../core/models/display.ts'
 import type { Driver } from '../../core/models/rides.ts'
 import type { Member } from '../../core/repositories/operations.ts'
 import { useDesk, useData, useWrite } from '../../core/ui/desk.tsx'
-import { Editor, Input, PageHead, Tabs } from '../../core/ui/Forms.tsx'
+import { Editor, Field, Input, PageHead, Tabs } from '../../core/ui/Forms.tsx'
 import { Confirm, State, LoadError } from '../../core/ui/Status.tsx'
 import { Export, SearchBox, Table, type Column } from '../../core/ui/Table.tsx'
 import { EndShift } from '../../core/ui/EndShift.tsx'
@@ -31,7 +31,9 @@ function start(role: Member['role']): Member {
 }
 
 export function Members() {
-  const { page, operations, board, showRides } = useDesk()
+  const { page, operations, board, showRides, references } = useDesk()
+  const manage = !!references && !references.settings.dispatchOnly
+  const dispatchOnly = page === 'settings/dispatchers'
   const driver = page === 'drivers'
   const role = driver ? 'driver' : 'admin'
   const title = driver ? 'Drivers' : page === 'settings/dispatchers' ? 'Dispatchers' : 'Administrators'
@@ -45,6 +47,7 @@ export function Members() {
     value?.filter(
       (m) =>
         m.role === role &&
+        !!m.dispatchOnly === dispatchOnly &&
         (tab === 'all' || tab === status(m)) &&
         match(
           query,
@@ -88,13 +91,21 @@ export function Members() {
     <>
       <PageHead title={title} count={records.length}>
         <Export file={title.toLowerCase()} columns={columns} rows={records} />
-        <button className="desk-primary" onClick={() => edit(start(role))}>
-          + Add {driver ? 'Driver' : 'Dispatcher Admin'}
-        </button>
+        {manage && (
+          <button className="desk-primary" onClick={() => edit({ ...start(role), dispatchOnly })}>
+            + Add {driver ? 'Driver' : dispatchOnly ? 'Dispatcher' : 'Administrator'}
+          </button>
+        )}
       </PageHead>
       <div className="desk-toolbar">
         <Tabs choices={tabs} value={tab} change={setTab} />
-        {!driver && <small>Administrators and dispatchers share one full-access role.</small>}
+        {!driver && (
+          <small>
+            {dispatchOnly
+              ? 'Dispatchers can manage rides without managing users or fleet settings.'
+              : 'Administrators manage fleet settings, banking and user access.'}
+          </small>
+        )}
         <div className="desk-spacer" />
         <SearchBox label={'Search ' + title.toLowerCase()} value={query} change={search} />
       </div>
@@ -133,11 +144,11 @@ export function Members() {
                 },
               ]
         }
-        onOpen={edit}
+        onOpen={manage ? edit : undefined}
         selected={member?.id}
         empty={!value ? 'Loading team…' : undefined}
       />
-      {member && (
+      {member && manage && (
         <Profile
           original={member}
           blocked={
@@ -158,7 +169,7 @@ function Profile({ original, close, blocked }: { original: Member; close: () => 
   const [m, update] = useState(original)
   const cmd = useWrite()
   const [confirm, ask] = useState(false)
-  const role = m.role === 'driver' ? 'Driver' : 'Dispatcher Admin'
+  const role = m.role === 'driver' ? 'Driver' : m.dispatchOnly ? 'Dispatcher' : 'Administrator'
   const action = m.disabled ? 'Reactivate' : 'Suspend'
   const set = (k: keyof Member['profile']) => (s: string) =>
     update((prev) => ({ ...prev, profile: { ...prev.profile, [k]: s } }))
@@ -216,11 +227,31 @@ function Profile({ original, close, blocked }: { original: Member; close: () => 
       {m.pending && (
         <p>
           A pending profile is linked on first sign-in. Run <code>make provision-member</code> on the server
-          with this username and the <b>{m.role === 'driver' ? 'driver' : 'dispatch-admin'}</b> role. Share the
-          temporary password privately.
+          with this username and the <b>{m.role === 'driver' ? 'driver' : 'dispatch-admin'}</b> role. Share
+          the temporary password privately.
         </p>
       )}
       <div className="desk-grid">
+        {m.role === 'admin' && (
+          <Field
+            wide
+            label="Waygon access"
+            hint={
+              m.self
+                ? 'Another administrator must change your access.'
+                : 'Only administrators can manage users, banking and fleet settings.'
+            }
+          >
+            <select
+              value={m.dispatchOnly ? 'dispatch' : 'admin'}
+              disabled={m.self}
+              onChange={(e) => update({ ...m, dispatchOnly: e.target.value === 'dispatch' })}
+            >
+              <option value="dispatch">Dispatcher</option>
+              <option value="admin">Administrator</option>
+            </select>
+          </Field>
+        )}
         <Input
           label="Keycloak username"
           required

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -85,15 +86,32 @@ func prepareBill(ctx context.Context, tx *sql.Tx, c command, l lockedRide, setti
 	}
 	if current(ctx).Driver {
 		p, a := settings.Permissions, c.Adjustments
+		if out.Fare.DriverMeter && a.FareCents == nil {
+			return out, invalid("Enter the metered fare for this service.")
+		}
+		if out.Fare.ConfirmPassengers && a.Count != out.Fare.Passengers {
+			return out, invalid("Confirm the booked passenger count. Ask Dispatch to review a different count.")
+		}
+		if len(a.FeeChanges) > 0 && (!p.ViewPricing || !p.AddSurcharges) {
+			return out, invalid("Surcharge editing is disabled.")
+		}
 		if !p.CanClose(out.Payment) {
 			return out, invalid("Dispatch must close this payment method.")
 		}
-		if a.FareCents != nil && !p.EditPricing || a.TipCents != nil && !p.AddTip || (a.Extra != nil || a.Tolls > 0 || a.WaitingMinutes > 0) && !p.AddSurcharges {
+		if a.FareCents != nil && (!p.EditPricing || !p.ViewPricing) || a.TipCents != nil && !p.AddTip || (a.Extra != nil || a.Tolls > 0 || a.WaitingMinutes > 0) && !p.AddSurcharges {
 			return out, invalid("The fleet does not permit this adjustment.")
 		}
 		if !p.ViewPricing && out.Payment == "Cash" {
 			return out, invalid("Ask Dispatch to verify the cash amount.")
 		}
+	}
+	seen := map[int]bool{}
+	for _, edit := range c.Adjustments.FeeChanges {
+		if seen[edit.Index] || edit.Index < 0 || edit.Index >= len(out.Fare.Surcharges) || !slices.Contains(out.Fare.EditableFees, edit.Index) {
+			return out, invalid("Choose an editable surcharge once.")
+		}
+		seen[edit.Index] = true
+		out.Fare.Surcharges[edit.Index].Amount = edit.Amount
 	}
 	var err error
 	out.Fare.Charges, err = deps.Calculate(out.Fare, c.Adjustments)

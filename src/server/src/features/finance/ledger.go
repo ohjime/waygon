@@ -35,6 +35,8 @@ func Register(api huma.API, mux *http.ServeMux, store core.Store, providers core
 	s.registerCheckout(api, mux)
 	const base = "/api/dispatch/"
 	huma.Get(api, base+"billing", s.ledger)
+	huma.Get(api, base+"billing/processor", s.processor)
+	huma.Post(api, base+"billing/cards", s.cards)
 	huma.Post(api, base+"billing/search", s.search)
 	huma.Post(api, base+"billing", s.action)
 	huma.Post(api, base+"invoices", s.invoice)
@@ -173,6 +175,9 @@ type Ledger struct {
 }
 
 type LedgerFilter struct {
+	From      string `json:"from,omitempty" maxLength:"10" doc:"First pickup or invoice issue date, Edmonton time."`
+	To        string `json:"to,omitempty" maxLength:"10"`
+	AccountID string `json:"accountId,omitempty" maxLength:"36"`
 	Section   string `json:"section,omitempty" enum:"all,unsettled,settled,invoices,disputes,banking"`
 	Query     string `json:"query,omitempty" maxLength:"160"`
 	Date      string `json:"date,omitempty" maxLength:"10"`
@@ -188,6 +193,16 @@ func (s service) search(ctx context.Context, in *struct{ Body LedgerFilter }) (*
 	return s.page(ctx, in.Body)
 }
 func (s service) page(ctx context.Context, q LedgerFilter) (*core.Response[Ledger], error) {
+	for _, date := range []string{q.From, q.To} {
+		if date != "" {
+			if _, err := time.Parse(time.DateOnly, date); err != nil {
+				return nil, core.Invalid("Enter a valid date range.")
+			}
+		}
+	}
+	if q.From != "" && q.To != "" && q.From > q.To {
+		return nil, core.Invalid("Choose an end date on or after the start date.")
+	}
 	if q.Date != "" {
 		if _, err := time.Parse(time.DateOnly, q.Date); err != nil {
 			return nil, core.Invalid("Choose a valid accounting date.")
@@ -203,6 +218,15 @@ func (s service) page(ctx context.Context, q LedgerFilter) (*core.Response[Ledge
 		return nil, core.Unavailable()
 	}
 	defer tx.Rollback()
+	if q.Section == "banking" {
+		allowed, err := core.Administrator(ctx, tx, false)
+		if err != nil {
+			return nil, err
+		}
+		if !allowed {
+			return nil, core.AdminRequired()
+		}
+	}
 	out := Ledger{Entries: []LedgerEntry{}, Invoices: []Invoice{}, Events: []BillingEvent{}}
 	total := &out.Balance
 	err = tx.QueryRowContext(ctx, `SELECT coalesce(sum((charges->>'total')::int) FILTER(WHERE settled_at IS NULL),0),
@@ -226,7 +250,10 @@ func (s service) page(ctx context.Context, q LedgerFilter) (*core.Response[Ledge
  AND ($2='' OR strpos(lower(concat_ws(' ',l.ride_id,d.name,r.booking#>>'{guest,firstName}',r.booking#>>'{guest,lastName}',r.fare->>'account',l.invoice_id,l.reference,x.reason,l.payout_ref)),lower($2))>0)
  AND ($3='' OR $3=to_char(l.recorded_at AT TIME ZONE 'America/Edmonton','YYYY-MM-DD'))
  AND ($4='' OR l.method=$4) AND ($5='' OR l.invoice_id=$5)
- ORDER BY l.recorded_at DESC,l.ride_id LIMIT $6 OFFSET $7`, q.Section, q.Query, q.Date, q.Method, q.InvoiceID, size+1, q.Offset)
+ AND ($8='' OR r.pickup_at>=(NULLIF($8,'')::date::timestamp AT TIME ZONE 'America/Edmonton'))
+ AND ($9='' OR r.pickup_at<((NULLIF($9,'')::date+1)::timestamp AT TIME ZONE 'America/Edmonton'))
+ AND ($10='' OR l.account_id::text=$10)
+ ORDER BY l.recorded_at DESC,l.ride_id LIMIT $6 OFFSET $7`, q.Section, q.Query, q.Date, q.Method, q.InvoiceID, size+1, q.Offset, q.From, q.To, q.AccountID)
 	if err != nil {
 		return nil, core.Unavailable()
 	}
@@ -253,7 +280,10 @@ func (s service) page(ctx context.Context, q LedgerFilter) (*core.Response[Ledge
   (SELECT count(*) FROM ledger WHERE invoice_id=i.id),(SELECT sum((charges->>'total')::int) FROM ledger WHERE invoice_id=i.id)
  FROM invoices i WHERE $1 IN ('','all','invoices') AND ($2='' OR strpos(lower(concat_ws(' ',i.id,customer,reference)),lower($2))>0)
  AND ($3='' OR $3=to_char(issued_at AT TIME ZONE 'America/Edmonton','YYYY-MM-DD'))
- AND ($4='' OR id=$4) ORDER BY issued_at DESC,id LIMIT 101 OFFSET $5`, q.Section, q.Query, q.Date, q.InvoiceID, q.Offset)
+ AND ($6='' OR issued_at>=(NULLIF($6,'')::date::timestamp AT TIME ZONE 'America/Edmonton'))
+ AND ($7='' OR issued_at<((NULLIF($7,'')::date+1)::timestamp AT TIME ZONE 'America/Edmonton'))
+ AND ($8='' OR account_id::text=$8)
+ AND ($4='' OR id=$4) ORDER BY issued_at DESC,id LIMIT 101 OFFSET $5`, q.Section, q.Query, q.Date, q.InvoiceID, q.Offset, q.From, q.To, q.AccountID)
 	if err != nil {
 		return nil, core.Unavailable()
 	}

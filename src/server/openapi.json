@@ -93,6 +93,12 @@
       "Adjustments": {
         "additionalProperties": false,
         "properties": {
+          "count": {
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 0,
+            "type": "integer"
+          },
           "extra": {
             "$ref": "#/components/schemas/Surcharge"
           },
@@ -101,6 +107,13 @@
             "maximum": 9999999,
             "minimum": 0,
             "type": "integer"
+          },
+          "feeChanges": {
+            "items": {
+              "$ref": "#/components/schemas/FeeChange"
+            },
+            "maxItems": 24,
+            "type": "array"
           },
           "honorBookedMethod": {
             "type": "boolean"
@@ -179,11 +192,53 @@
             "maxLength": 500,
             "type": "string"
           },
+          "dispatchEmails": {
+            "maxLength": 2400,
+            "type": "string"
+          },
+          "driverEmailReminders": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
+          "emailBooking": {
+            "type": "boolean"
+          },
+          "emailDriver": {
+            "type": "boolean"
+          },
+          "emailFooter": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "emailPassenger": {
+            "type": "boolean"
+          },
+          "emailUnassigned": {
+            "type": "boolean"
+          },
+          "highlightRequests": {
+            "type": "boolean"
+          },
+          "includeEstimate": {
+            "type": "boolean"
+          },
           "messages": {
             "type": "boolean"
           },
           "overdue": {
             "type": "boolean"
+          },
+          "passengerEmailReminders": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "type": "array"
           },
           "receiptLabel": {
             "maxLength": 160,
@@ -194,6 +249,9 @@
             "maximum": 1440,
             "minimum": 0,
             "type": "integer"
+          },
+          "requestSound": {
+            "type": "boolean"
           },
           "unassigned": {
             "type": "boolean"
@@ -207,6 +265,25 @@
           "reminderMinutes",
           "receiptLabel",
           "confirmation"
+        ],
+        "type": "object"
+      },
+      "Answer": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 250,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "value"
         ],
         "type": "object"
       },
@@ -307,6 +384,62 @@
           "disputed",
           "due",
           "paid"
+        ],
+        "type": "object"
+      },
+      "BankProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "contact": {
+            "maxLength": 254,
+            "type": "string"
+          },
+          "institution": {
+            "maxLength": 90,
+            "type": "string"
+          },
+          "last4": {
+            "pattern": "^([0-9]{4})?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "institution",
+          "last4",
+          "contact"
+        ],
+        "type": "object"
+      },
+      "BankStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "charges": {
+            "type": "boolean"
+          },
+          "disabledReason": {
+            "type": "string"
+          },
+          "due": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "payouts": {
+            "type": "boolean"
+          },
+          "pending": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "submitted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "submitted",
+          "charges",
+          "payouts",
+          "pending",
+          "due"
         ],
         "type": "object"
       },
@@ -493,12 +626,44 @@
         ],
         "type": "object"
       },
+      "Booker": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organization": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "organization",
+          "name",
+          "email"
+        ],
+        "type": "object"
+      },
       "Booking": {
         "additionalProperties": false,
         "properties": {
           "accountId": {
             "maxLength": 36,
             "type": "string"
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Answer"
+            },
+            "maxItems": 15,
+            "type": "array"
           },
           "coupon": {
             "maxLength": 60,
@@ -540,12 +705,19 @@
             "minimum": 0,
             "type": "integer"
           },
+          "emailConsent": {
+            "description": "Passenger authorized email notices for this booking.",
+            "type": "boolean"
+          },
           "externalTripId": {
             "maxLength": 100,
             "type": "string"
           },
           "guest": {
             "$ref": "#/components/schemas/Guest"
+          },
+          "hourly": {
+            "type": "boolean"
           },
           "internalNotes": {
             "maxLength": 1500,
@@ -624,6 +796,16 @@
       "BookingRequest": {
         "additionalProperties": false,
         "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Answer"
+            },
+            "maxItems": 15,
+            "type": "array"
+          },
+          "booker": {
+            "$ref": "#/components/schemas/Booker"
+          },
           "destination": {
             "maxLength": 300,
             "minLength": 1,
@@ -635,6 +817,9 @@
           "notes": {
             "maxLength": 500,
             "type": "string"
+          },
+          "onDemand": {
+            "type": "boolean"
           },
           "passengers": {
             "format": "int64",
@@ -673,6 +858,20 @@
         ],
         "type": "object"
       },
+      "Branding": {
+        "additionalProperties": false,
+        "properties": {
+          "banner": {
+            "maxLength": 240000,
+            "type": "string"
+          },
+          "logo": {
+            "maxLength": 96000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "CancelRide": {
         "additionalProperties": false,
         "properties": {
@@ -694,6 +893,88 @@
           "confirm",
           "requestId",
           "version"
+        ],
+        "type": "object"
+      },
+      "CardLink": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "CardRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "add",
+              "manage"
+            ],
+            "type": "string"
+          },
+          "consent": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "live",
+          "consent",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "CardSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "brand": {
+            "type": "string"
+          },
+          "funding": {
+            "type": "string"
+          },
+          "last4": {
+            "type": "string"
+          },
+          "month": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "year": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "brand",
+          "last4",
+          "month",
+          "year",
+          "funding"
         ],
         "type": "object"
       },
@@ -1203,8 +1484,7 @@
             "enum": [
               "customer",
               "account",
-              "vehicle",
-              "affiliate"
+              "vehicle"
             ],
             "type": "string"
           },
@@ -1309,6 +1589,10 @@
           },
           "id": {
             "type": "string"
+          },
+          "lastLocation": {
+            "$ref": "#/components/schemas/Location",
+            "description": "Last shared map position. Never used for claim eligibility."
           },
           "location": {
             "$ref": "#/components/schemas/Location"
@@ -1431,6 +1715,28 @@
         ],
         "type": "object"
       },
+      "EditableFee": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "index": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "label",
+          "amount"
+        ],
+        "type": "object"
+      },
       "Entry": {
         "additionalProperties": false,
         "properties": {
@@ -1452,6 +1758,13 @@
             "maxLength": 32,
             "type": "string"
           },
+          "concierges": {
+            "items": {
+              "$ref": "#/components/schemas/Contact"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
           "driverId": {
             "maxLength": 36,
             "type": "string"
@@ -1459,6 +1772,13 @@
           "email": {
             "maxLength": 254,
             "type": "string"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
           },
           "lastName": {
             "maxLength": 80,
@@ -1489,9 +1809,17 @@
             "maxLength": 24,
             "type": "string"
           },
+          "rateGroupId": {
+            "maxLength": 36,
+            "type": "string"
+          },
           "reference": {
             "maxLength": 100,
             "type": "string"
+          },
+          "registered": {
+            "description": "This customer owns their identity details. Only an administrator may mark an existing registration.",
+            "type": "boolean"
           },
           "settlementMethods": {
             "items": {
@@ -1506,6 +1834,10 @@
               "pending",
               "suspended"
             ],
+            "type": "string"
+          },
+          "vehicleType": {
+            "maxLength": 32,
             "type": "string"
           },
           "year": {
@@ -1602,6 +1934,12 @@
           "charges": {
             "$ref": "#/components/schemas/Charges"
           },
+          "confirmPassengers": {
+            "type": "boolean"
+          },
+          "couponId": {
+            "type": "string"
+          },
           "discountCents": {
             "format": "int64",
             "type": "integer"
@@ -1614,9 +1952,19 @@
             "format": "int64",
             "type": "integer"
           },
+          "driverMeter": {
+            "type": "boolean"
+          },
           "durationMinutes": {
             "format": "int64",
             "type": "integer"
+          },
+          "editableFees": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": "array"
           },
           "passengers": {
             "format": "int64",
@@ -1624,6 +1972,12 @@
           },
           "rates": {
             "$ref": "#/components/schemas/Rates"
+          },
+          "requirements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "service": {
             "type": "string"
@@ -1637,6 +1991,12 @@
           "surcharges": {
             "items": {
               "$ref": "#/components/schemas/Surcharge"
+            },
+            "type": "array"
+          },
+          "vehicleTypes": {
+            "items": {
+              "type": "string"
             },
             "type": "array"
           }
@@ -1657,6 +2017,28 @@
         ],
         "type": "object"
       },
+      "FeeChange": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "index": {
+            "format": "int64",
+            "maximum": 24,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "amount"
+        ],
+        "type": "object"
+      },
       "FleetSettings": {
         "additionalProperties": false,
         "properties": {
@@ -1667,8 +2049,16 @@
           "alerts": {
             "$ref": "#/components/schemas/Alerts"
           },
+          "bank": {
+            "$ref": "#/components/schemas/BankProfile"
+          },
           "billing": {
             "$ref": "#/components/schemas/BillingRules"
+          },
+          "brandVersion": {
+            "description": "Read-only revision for the logo and email banner.",
+            "format": "int64",
+            "type": "integer"
           },
           "closeMinute": {
             "format": "int64",
@@ -1687,8 +2077,16 @@
           "customerWidget": {
             "$ref": "#/components/schemas/Widget"
           },
+          "dispatchOnly": {
+            "description": "Current web access. Calculated on read and ignored on write.",
+            "type": "boolean"
+          },
           "email": {
             "maxLength": 254,
+            "type": "string"
+          },
+          "legalName": {
+            "maxLength": 160,
             "type": "string"
           },
           "openMinute": {
@@ -1702,6 +2100,13 @@
           },
           "phone": {
             "maxLength": 32,
+            "type": "string"
+          },
+          "phoneOptional": {
+            "type": "boolean"
+          },
+          "reportZone": {
+            "maxLength": 64,
             "type": "string"
           },
           "version": {
@@ -1796,7 +2201,6 @@
           },
           "phone": {
             "maxLength": 32,
-            "minLength": 7,
             "type": "string"
           }
         },
@@ -1908,6 +2312,9 @@
       "Intake": {
         "additionalProperties": false,
         "properties": {
+          "booker": {
+            "$ref": "#/components/schemas/Booker"
+          },
           "booking": {
             "$ref": "#/components/schemas/Booking"
           },
@@ -2283,7 +2690,16 @@
       "LedgerFilter": {
         "additionalProperties": false,
         "properties": {
+          "accountId": {
+            "maxLength": 36,
+            "type": "string"
+          },
           "date": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "from": {
+            "description": "First pickup or invoice issue date, Edmonton time.",
             "maxLength": 10,
             "type": "string"
           },
@@ -2319,6 +2735,10 @@
               "disputes",
               "banking"
             ],
+            "type": "string"
+          },
+          "to": {
+            "maxLength": 10,
             "type": "string"
           }
         },
@@ -2416,6 +2836,9 @@
           "disabled": {
             "type": "boolean"
           },
+          "dispatchOnly": {
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
           },
@@ -2459,6 +2882,9 @@
         "additionalProperties": false,
         "properties": {
           "disabled": {
+            "type": "boolean"
+          },
+          "dispatchOnly": {
             "type": "boolean"
           },
           "id": {
@@ -2554,6 +2980,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "confirmPassengers": {
+            "type": "boolean"
+          },
           "customerNotes": {
             "type": "string"
           },
@@ -2570,12 +2999,21 @@
             "format": "int64",
             "type": "integer"
           },
+          "driverMeter": {
+            "type": "boolean"
+          },
           "driverNotes": {
             "type": "string"
           },
           "durationMinutes": {
             "format": "int64",
             "type": "integer"
+          },
+          "editableFees": {
+            "items": {
+              "$ref": "#/components/schemas/EditableFee"
+            },
+            "type": "array"
           },
           "extension": {
             "type": "string"
@@ -3043,9 +3481,41 @@
         ],
         "type": "object"
       },
+      "PostalArea": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "rings": {
+            "items": {
+              "items": {
+                "$ref": "#/components/schemas/Point"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "country",
+          "code",
+          "rings"
+        ],
+        "type": "object"
+      },
       "Preferences": {
         "additionalProperties": false,
         "properties": {
+          "emailAlerts": {
+            "type": "boolean"
+          },
           "navigation": {
             "enum": [
               "system",
@@ -3095,6 +3565,10 @@
             },
             "maxItems": 100,
             "type": "array"
+          },
+          "rememberLocation": {
+            "description": "Keep this shared sample for the dispatch map when live location ends.",
+            "type": "boolean"
           },
           "start": {
             "type": "boolean"
@@ -3205,6 +3679,10 @@
             ],
             "type": "string"
           },
+          "redeemed": {
+            "format": "int64",
+            "type": "integer"
+          },
           "version": {
             "format": "int64",
             "type": "integer"
@@ -3216,6 +3694,83 @@
           "data",
           "id",
           "version"
+        ],
+        "type": "object"
+      },
+      "ProcessorItem": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "date": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "due": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "date",
+          "amount",
+          "currency"
+        ],
+        "type": "object"
+      },
+      "ProcessorPage": {
+        "additionalProperties": false,
+        "properties": {
+          "bank": {
+            "$ref": "#/components/schemas/BankStatus"
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/CardSummary"
+            },
+            "type": "array"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProcessorItem"
+            },
+            "type": "array"
+          },
+          "linked": {
+            "type": "boolean"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "next": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "live"
         ],
         "type": "object"
       },
@@ -3233,12 +3788,21 @@
           "id": {
             "type": "string"
           },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/RideInput"
+            },
+            "type": "array"
+          },
           "leadMinutes": {
             "format": "int64",
             "type": "integer"
           },
           "name": {
             "type": "string"
+          },
+          "onDemandOnly": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3405,8 +3969,7 @@
             "enum": [
               "customer",
               "account",
-              "vehicle",
-              "affiliate"
+              "vehicle"
             ],
             "type": "string"
           },
@@ -3424,6 +3987,30 @@
           "id",
           "version"
         ],
+        "type": "object"
+      },
+      "Region": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "country": {
+            "enum": [
+              "CA",
+              "US"
+            ],
+            "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "maxItems": 500,
+            "type": "array"
+          }
+        },
         "type": "object"
       },
       "Registration": {
@@ -3485,10 +4072,14 @@
           },
           "to": {
             "type": "string"
+          },
+          "zone": {
+            "type": "string"
           }
         },
         "required": [
           "lines",
+          "zone",
           "id",
           "kind",
           "from",
@@ -3592,6 +4183,7 @@
               "trips",
               "daily",
               "weekly",
+              "monthly",
               "drivers",
               "accounts",
               "methods",
@@ -3637,9 +4229,13 @@
           },
           "to": {
             "type": "string"
+          },
+          "zone": {
+            "type": "string"
           }
         },
         "required": [
+          "zone",
           "id",
           "kind",
           "from",
@@ -3757,6 +4353,54 @@
           "action",
           "occurredAt",
           "recordedAt"
+        ],
+        "type": "object"
+      },
+      "RideInput": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "Text",
+              "Number",
+              "Dropdown",
+              "Airport",
+              "Passengers"
+            ],
+            "type": "string"
+          },
+          "max": {
+            "format": "int64",
+            "maximum": 999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "min": {
+            "format": "int64",
+            "maximum": 999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 30,
+            "type": "array"
+          },
+          "required": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "required"
         ],
         "type": "object"
       },
@@ -3907,8 +4551,15 @@
           "center": {
             "$ref": "#/components/schemas/Point"
           },
+          "confirmPassengers": {
+            "type": "boolean"
+          },
           "corporate": {
             "type": "boolean"
+          },
+          "coverageZone": {
+            "maxLength": 36,
+            "type": "string"
           },
           "defaultPayment": {
             "enum": [
@@ -3929,6 +4580,9 @@
             "maxLength": 36,
             "type": "string"
           },
+          "driverMeter": {
+            "type": "boolean"
+          },
           "ends": {
             "maxLength": 10,
             "type": "string"
@@ -3940,9 +4594,34 @@
             "maxItems": 12,
             "type": "array"
           },
+          "hourlyRate": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/RideInput"
+            },
+            "maxItems": 15,
+            "type": "array"
+          },
           "leadMinutes": {
             "format": "int64",
             "maximum": 43200,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxPerUser": {
+            "format": "int64",
+            "maximum": 1000000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxRedemptions": {
+            "format": "int64",
+            "maximum": 1000000,
             "minimum": 0,
             "type": "integer"
           },
@@ -3950,6 +4629,9 @@
             "maxLength": 120,
             "minLength": 1,
             "type": "string"
+          },
+          "onDemandOnly": {
+            "type": "boolean"
           },
           "percent": {
             "format": "int64",
@@ -3973,8 +4655,26 @@
             "minimum": 0,
             "type": "integer"
           },
+          "rateGroupId": {
+            "maxLength": 36,
+            "type": "string"
+          },
           "rates": {
             "$ref": "#/components/schemas/Rates"
+          },
+          "regions": {
+            "items": {
+              "$ref": "#/components/schemas/Region"
+            },
+            "maxItems": 50,
+            "type": "array"
+          },
+          "requirements": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "type": "array"
           },
           "roundTrip": {
             "type": "boolean"
@@ -3986,6 +4686,20 @@
           "starts": {
             "maxLength": 10,
             "type": "string"
+          },
+          "vehicleTypes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 9,
+            "type": "array"
+          },
+          "zoneRates": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneRate"
+            },
+            "maxItems": 500,
+            "type": "array"
           }
         },
         "required": [
@@ -4024,12 +4738,18 @@
             "format": "date-time",
             "type": "string"
           },
+          "logo": {
+            "type": "string"
+          },
           "openMinute": {
             "format": "int64",
             "type": "integer"
           },
           "phone": {
             "type": "string"
+          },
+          "phoneOptional": {
+            "type": "boolean"
           },
           "services": {
             "items": {
@@ -4100,6 +4820,31 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "ServiceOrder": {
+        "additionalProperties": false,
+        "properties": {
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/Saved"
+            },
+            "maxItems": 1000,
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "levels",
+          "requestId"
+        ],
         "type": "object"
       },
       "Stop": {
@@ -4329,6 +5074,9 @@
             "maxItems": 7,
             "type": "array"
           },
+          "driverEditable": {
+            "type": "boolean"
+          },
           "endMinute": {
             "format": "int64",
             "maximum": 1440,
@@ -4433,6 +5181,9 @@
       "UpdateSettings": {
         "additionalProperties": false,
         "properties": {
+          "branding": {
+            "$ref": "#/components/schemas/Branding"
+          },
           "requestId": {
             "pattern": "^[A-Za-z0-9_-]{16,80}$",
             "type": "string"
@@ -4610,6 +5361,32 @@
           "notices"
         ],
         "type": "object"
+      },
+      "ZoneRate": {
+        "additionalProperties": false,
+        "properties": {
+          "destinationZone": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pickupZone": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/Rates"
+          }
+        },
+        "required": [
+          "name",
+          "rates"
+        ],
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -4718,6 +5495,44 @@
         "summary": "Post API dispatch billing"
       }
     },
+    "/api/dispatch/billing/cards": {
+      "post": {
+        "operationId": "post-api-dispatch-billing-cards",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardLink"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing cards"
+      }
+    },
     "/api/dispatch/billing/checkout": {
       "post": {
         "operationId": "post-api-dispatch-billing-checkout",
@@ -4794,6 +5609,69 @@
         "summary": "Post API dispatch billing checkout status"
       }
     },
+    "/api/dispatch/billing/processor": {
+      "get": {
+        "operationId": "get-api-dispatch-billing-processor",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "view",
+            "required": true,
+            "schema": {
+              "enum": [
+                "banking",
+                "disputes",
+                "cards"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "customer",
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "maxLength": 150,
+              "pattern": "^[a-zA-Z0-9_]*$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessorPage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch billing processor"
+      }
+    },
     "/api/dispatch/billing/search": {
       "post": {
         "operationId": "post-api-dispatch-billing-search",
@@ -4830,6 +5708,34 @@
           }
         },
         "summary": "Post API dispatch billing search"
+      }
+    },
+    "/api/dispatch/branding": {
+      "get": {
+        "operationId": "get-api-dispatch-branding",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Branding"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch branding"
       }
     },
     "/api/dispatch/connections": {
@@ -4872,8 +5778,7 @@
               "enum": [
                 "customer",
                 "account",
-                "vehicle",
-                "affiliate"
+                "vehicle"
               ],
               "type": "string"
             }
@@ -5304,9 +6209,112 @@
         "summary": "Put API dispatch pricing"
       }
     },
+    "/api/dispatch/pricing/order": {
+      "put": {
+        "operationId": "put-api-dispatch-pricing-order",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API dispatch pricing order"
+      }
+    },
+    "/api/dispatch/pricing/postal": {
+      "get": {
+        "operationId": "get-api-dispatch-pricing-postal",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "country",
+            "required": true,
+            "schema": {
+              "enum": [
+                "CA",
+                "US"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "maxLength": 10,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostalArea"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch pricing postal"
+      }
+    },
     "/api/dispatch/quote": {
       "post": {
         "operationId": "post-api-dispatch-quote",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "rideId",
+            "schema": {
+              "maxLength": 32,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

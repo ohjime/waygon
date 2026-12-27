@@ -99,7 +99,15 @@ export function RateType({ value, set }: { value: Rates; set: (rates: Rates) => 
   )
 }
 
-export function Override({ rates, set, base }: { base?: Rates; rates?: Rates; set: (rates?: Rates) => void }) {
+export function Override({
+  rates,
+  set,
+  base,
+}: {
+  base?: Rates
+  rates?: Rates
+  set: (rates?: Rates) => void
+}) {
   return (
     <>
       <label className="ow-book-override" title="Save specific rates for this reservation.">
@@ -170,9 +178,9 @@ export function Surcharges({
   )
 }
 
-export function Quote({ booking, close }: { booking: Booking; close: () => void }) {
+export function Quote({ booking, close, rideId }: { booking: Booking; close: () => void; rideId?: string }) {
   const { operations } = useDesk()
-  const read = useCallback(() => operations.quote(booking), [operations, booking])
+  const read = useCallback(() => operations.quote(booking, rideId), [operations, booking, rideId])
   const { value: fare, error, pending, retry } = useData(read, false)
   return (
     <Popup title="Fare estimate" close={close}>

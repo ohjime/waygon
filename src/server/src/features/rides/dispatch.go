@@ -103,7 +103,7 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 		return nil, unavailable()
 	}
 
-	roster, err := tx.QueryContext(ctx, `SELECT d.id,coalesce(NULLIF(trim(concat_ws(' ',f.profile->>'name',f.profile->>'lastName')),''),d.name),`+isOnline+`,d.position,
+	roster, err := tx.QueryContext(ctx, `SELECT d.id,coalesce(NULLIF(trim(concat_ws(' ',f.profile->>'name',f.profile->>'lastName')),''),d.name),`+isOnline+`,d.position,d.last_position,
  d.presence_version,coalesce(v.data->>'name',''),EXISTS(SELECT 1 FROM rides WHERE driver_id=d.id AND progress IN ('en_route','arrived','in_progress'))
  FROM ride_drivers d JOIN fleet_members f ON f.id=d.id LEFT JOIN directory v ON v.id=d.vehicle_id WHERE NOT f.disabled ORDER BY lower(d.name),d.id`)
 	if err != nil {
@@ -112,8 +112,8 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 	defer roster.Close()
 	for roster.Next() {
 		var d Driver
-		var raw []byte
-		if roster.Scan(&d.ID, &d.Name, &d.Online, &raw, &d.PresenceVersion, &d.Vehicle, &d.Busy) != nil {
+		var raw, last []byte
+		if roster.Scan(&d.ID, &d.Name, &d.Online, &raw, &last, &d.PresenceVersion, &d.Vehicle, &d.Busy) != nil {
 			return nil, unavailable()
 		}
 		if d.Online && len(raw) > 0 {
@@ -124,6 +124,13 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 			if time.Since(fix.SampledAt) <= 2*time.Minute {
 				d.Location = &fix
 			}
+		}
+		if d.Location == nil && len(last) > 0 {
+			var fix Location
+			if json.Unmarshal(last, &fix) != nil {
+				return nil, unavailable()
+			}
+			d.LastLocation = &fix
 		}
 		data.Drivers = append(data.Drivers, d)
 	}

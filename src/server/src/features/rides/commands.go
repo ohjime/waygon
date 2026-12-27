@@ -195,6 +195,9 @@ func (s *service) record(ctx context.Context, tx *sql.Tx, action string, a chang
 			return notify(a.assigned, "canceled")
 		}
 	case "booked", "updated":
+		if err := s.NotifyBooking(ctx, tx, a.ID, action == "booked", a.assigned != "" && a.previous != a.assigned); err != nil {
+			return err
+		}
 		if a.previous != "" && a.previous != a.assigned {
 			if err := notify(a.previous, "removed"); err != nil {
 				return err

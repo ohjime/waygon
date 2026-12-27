@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { keepOpen, allowNavigation, useDraftGuard, interrupted, clearInterrupted } from '../../core/ui/guard.ts'
+import {
+  keepOpen,
+  allowNavigation,
+  useDraftGuard,
+  interrupted,
+  clearInterrupted,
+} from '../../core/ui/guard.ts'
 import { DeskContext, type Desk } from '../../core/ui/desk.tsx'
 import { pageFromHash, ridesPages, type Page } from '../../core/models/navigation.ts'
 import { serviceDefaults, type Operations } from '../../core/repositories/operations.ts'
@@ -25,7 +31,7 @@ type Panel = { kind: 'booking'; draft: Draft } | { kind: 'trip'; id: string; mes
 type Props = {
   route: string
   boardSearch?: Search
-  visitBoard: (page: Page, search: Search) => void
+  visitBoard: (page: Page, search?: Search) => boolean
   operations: Operations
   children: ReactNode
   repository: RideRepository
@@ -170,7 +176,7 @@ export function Rides({
     screen.addEventListener('change', sync)
     return () => screen.removeEventListener('change', sync)
   }, [])
-  const [hidden, setHidden] = useState(['Timezone', 'Farm Status'])
+  const [hidden, setHidden] = useState(['Timezone'])
   const drivers = board?.drivers ?? []
   const online = drivers.filter((driver) => driver.online).length
   const driverLabel = online === 1 ? 'driver' : 'drivers'
@@ -205,6 +211,7 @@ export function Rides({
     open,
     notify,
     showRides,
+    visitPage: visitBoard,
     newBooking,
   }
   useLayoutEffect(() => {
@@ -323,8 +330,7 @@ export function Rides({
         <Sidebar onBook={() => book()} collapsed={collapsed} onCollapse={() => setCollapsed(!collapsed)} />
         <header className="ow-bar">
           <h1>
-            {references?.settings.company || 'Waygon'} /{' '}
-            {import.meta.env.DEV || import.meta.env.VITE_EXAMPLES === 'true' ? 'Local Fleet' : 'Dispatch'}
+            Royal Wagon Accessible Inc. / <span>GST Number (701684128)</span>
           </h1>
           {board && (
             <nav className="ow-presence" aria-label="Fleet status">

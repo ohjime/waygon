@@ -10,9 +10,10 @@ import (
 )
 
 type Preferences struct {
-	Navigation string `json:"navigation" enum:"system,google,waze"`
-	Reminders  bool   `json:"reminders"`
-	VehicleID  string `json:"vehicleId,omitempty" maxLength:"36"`
+	EmailAlerts bool   `json:"emailAlerts,omitempty"`
+	Navigation  string `json:"navigation" enum:"system,google,waze"`
+	Reminders   bool   `json:"reminders"`
+	VehicleID   string `json:"vehicleId,omitempty" maxLength:"36"`
 }
 
 type FleetVehicle struct {
@@ -99,6 +100,12 @@ func (s service) saveProfile(ctx context.Context, in *struct{ Body UpdateProfile
 			core.Current(ctx).Subject, b.Version, b.ID).Scan(&selected)
 		if err != nil {
 			return out, core.WriteError(err)
+		}
+		if p.EmailAlerts {
+			var email string
+			if tx.QueryRowContext(ctx, "SELECT coalesce(profile->>'email','') FROM fleet_members WHERE id=$1", b.ID).Scan(&email) != nil || email == "" || validateContact(email, "") != nil {
+				return out, core.Invalid("Ask Dispatch to add an email address to your profile first.")
+			}
 		}
 		if selected != p.VehicleID {
 			var online bool

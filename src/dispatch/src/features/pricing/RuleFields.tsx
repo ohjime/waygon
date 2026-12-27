@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { edmonton } from '../../core/models/map.ts'
 import type { Point, Stop } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
-import { Field, Input, Numeric, Toggle } from '../../core/ui/Forms.tsx'
+import { Field, Numeric, Toggle } from '../../core/ui/Forms.tsx'
 import { PlaceInput } from '../../core/ui/PlaceInput.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import type { Edit, Detail } from './RatesEditor.tsx'
@@ -42,23 +42,62 @@ export function ServiceFields({ data: d, change }: Edit) {
         value={!!d.destinationRequired}
         change={(destinationRequired) => change({ destinationRequired })}
       />
-      <Toggle label="Allow return trips" value={!!d.roundTrip} change={(roundTrip) => change({ roundTrip })} />
+      <Toggle label="Allow round trips" value={!!d.roundTrip} change={(roundTrip) => change({ roundTrip })} />
       {!d.corporate && (
         <>
           <h3 className="wide">Online booking requests</h3>
-          <Numeric
-            label="Minimum notice (minutes)"
-            value={d.leadMinutes ?? 0}
-            max={43200}
-            set={(leadMinutes) => change({ leadMinutes })}
-          />
-          <Numeric
-            label="Maximum advance (days)"
-            value={d.advanceDays ?? 0}
-            max={730}
-            set={(advanceDays) => change({ advanceDays })}
-            hint="Zero removes this limit"
-          />
+          <Field label="Prescheduling Interval">
+            <select
+              value={d.onDemandOnly ? 'now' : String(d.leadMinutes ?? 0)}
+              onChange={(e) =>
+                change(
+                  e.target.value === 'now'
+                    ? { onDemandOnly: true, leadMinutes: 0, advanceDays: 0 }
+                    : { onDemandOnly: false, leadMinutes: Number(e.target.value) },
+                )
+              }
+            >
+              <option value="now">On demand only</option>
+              <option value="0">On demand and scheduled</option>
+              {[
+                ...new Set([
+                  10,
+                  15,
+                  20,
+                  25,
+                  30,
+                  45,
+                  60,
+                  120,
+                  360,
+                  720,
+                  1440,
+                  2880,
+                  10080,
+                  20160,
+                  43200,
+                  ...(d.leadMinutes ? [d.leadMinutes] : []),
+                ]),
+              ].map((n) => (
+                <option key={n} value={n}>
+                  {n % 1440 === 0
+                    ? n / 1440 + ' day(s)'
+                    : n % 60 === 0
+                      ? n / 60 + ' hour(s)'
+                      : n + ' minutes'}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {!d.onDemandOnly && (
+            <Numeric
+              label="Maximum advance (days)"
+              value={d.advanceDays ?? 0}
+              max={730}
+              set={(advanceDays) => change({ advanceDays })}
+              hint="Zero removes this limit"
+            />
+          )}
         </>
       )}
     </>
@@ -117,62 +156,9 @@ export function ZoneFields({ data: d, change }: Edit) {
         set={(v) => choose({ ...center, longitude: v / 1e6 })}
       />
       <small className="wide desk-muted">
-        Pricing uses straight-line distance to the centre. Both booking pins and the zone must be saved to apply
-        a two-zone rule.
+        Pricing uses straight-line distance to the centre. Both booking pins and the zone must be saved to
+        apply a two-zone rule.
       </small>
-    </>
-  )
-}
-
-export function CouponFields({ data: d, change }: Edit) {
-  const [percentage, percent] = useState(!!d.percent)
-  return (
-    <>
-      <Field label="Discount">
-        <select
-          value={percentage ? 'percent' : 'amount'}
-          onChange={(e) => {
-            percent(e.target.value === 'percent')
-            change({ amount: undefined, percent: undefined })
-          }}
-        >
-          <option value="amount">Fixed amount</option>
-          <option value="percent">Percentage</option>
-        </select>
-      </Field>
-      {percentage ? (
-        <Numeric
-          key="percent"
-          label="Discount (%)"
-          min={1}
-          max={10000}
-          scale={100}
-          value={d.percent}
-          set={(percent) => change({ percent })}
-        />
-      ) : (
-        <Numeric
-          key="amount"
-          label="Discount (CAD)"
-          min={1}
-          scale={100}
-          value={d.amount}
-          set={(amount) => change({ amount })}
-        />
-      )}
-      <Input
-        label="First pickup date"
-        type="date"
-        value={d.starts}
-        set={(starts) => change({ starts: starts || undefined })}
-      />
-      <Input
-        label="Last pickup date"
-        type="date"
-        min={d.starts}
-        value={d.ends}
-        set={(ends) => change({ ends: ends || undefined })}
-      />
     </>
   )
 }

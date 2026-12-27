@@ -20,10 +20,51 @@ export function Sidebar({
   onCollapse: () => void
   collapsed: boolean
 }) {
-  const { page, showRides } = useDesk()
+  const { page, showRides, references } = useDesk()
   const active = menus.find((group) => group.pages.some(([path]) => path === page))?.name
   const [expanded, setExpanded] = useState<string | undefined>(active)
   useEffect(() => setExpanded(active), [active])
+  const [flyout, showFlyout] = useState<{ name: string; button: HTMLButtonElement }>()
+  const menu = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (!flyout || !collapsed) return
+    const anchor = flyout.button
+    function place() {
+      const panel = menu.current
+      if (!panel) return
+      const rect = anchor.getBoundingClientRect()
+      const height = window.visualViewport?.height ?? innerHeight
+      panel.style.left = rect.right + 'px'
+      panel.style.top = Math.max(3, Math.min(rect.top + 2, height - panel.offsetHeight - 4)) + 'px'
+    }
+    function outside(e: Event) {
+      const target = e.target as Node
+      if (!menu.current?.contains(target) && !anchor.contains(target)) showFlyout(undefined)
+    }
+    function key(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        showFlyout(undefined)
+        anchor.focus()
+      }
+    }
+    const rail = anchor.closest('.ow-nav-list')
+    place()
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside)
+    document.addEventListener('keydown', key)
+    window.addEventListener('resize', place)
+    window.visualViewport?.addEventListener('resize', place)
+    rail?.addEventListener('scroll', place)
+    return () => {
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside)
+      document.removeEventListener('keydown', key)
+      window.removeEventListener('resize', place)
+      window.visualViewport?.removeEventListener('resize', place)
+      rail?.removeEventListener('scroll', place)
+    }
+  }, [flyout, collapsed])
+  useEffect(() => showFlyout(undefined), [collapsed])
   const go = (target: Page, closeGroup = true) => {
     if (closeGroup && !collapsed && window.matchMedia(narrowScreen).matches) onCollapse()
     const status = ridesPages[target]
@@ -33,7 +74,11 @@ export function Sidebar({
   return (
     <nav className="ow-sidebar" aria-label="Dispatch">
       <div className="ow-brand">
-        <img src={logo} alt="Royal Wagon" />
+        <img
+          data-custom={!!references?.settings.branding?.logo}
+          src={references?.settings.branding?.logo || logo}
+          alt={references?.settings.branding?.logo ? references.settings.company : 'Royal Wagon'}
+        />
         {!collapsed && 'Waygon'}
       </div>
       <button
@@ -48,8 +93,9 @@ export function Sidebar({
       </button>
       <div className="ow-nav-list">
         {menus.map(({ name, icon, pages }) => {
+          if (name === 'Settings' && references?.settings.dispatchOnly) return null
           const group = pages.length > 1
-          const open = !collapsed && expanded === name && group
+          const open = group && (collapsed ? flyout?.name === name : expanded === name)
           return (
             <div key={name}>
               <button
@@ -58,12 +104,16 @@ export function Sidebar({
                 title={name}
                 aria-current={(!group || collapsed) && active === name ? 'page' : undefined}
                 aria-expanded={group ? open : undefined}
-                onClick={() => {
+                onClick={(event) => {
                   if (!group) {
                     go(pages[0][0])
                     return
                   }
-                  if (collapsed) onCollapse()
+                  if (collapsed) {
+                    showFlyout(open ? undefined : { name, button: event.currentTarget })
+                    if (!open && active !== name) go(pages[0][0], false)
+                    return
+                  }
                   setExpanded(open ? undefined : name)
                   if (!open && active !== name) go(pages[0][0], false)
                 }}
@@ -71,17 +121,25 @@ export function Sidebar({
                 <SidebarIcon name={icon} />
                 {!collapsed && name}
               </button>
-              {open &&
-                pages.map(([path, title]) => (
-                  <button
-                    key={path}
-                    className="ow-filter"
-                    aria-current={page === path ? 'page' : undefined}
-                    onClick={() => go(path)}
-                  >
-                    {title}
-                  </button>
-                ))}
+              {open && (
+                <div
+                  className={collapsed ? 'ow-flyout' : 'ow-inline-submenu'}
+                  ref={collapsed ? menu : undefined}
+                  role="group"
+                  aria-label={name + ' pages'}
+                >
+                  {pages.map(([path, title]) => (
+                    <button
+                      key={path}
+                      className="ow-filter"
+                      aria-current={page === path ? 'page' : undefined}
+                      onClick={() => go(path)}
+                    >
+                      {title}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )
         })}

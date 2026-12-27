@@ -39,6 +39,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dispatch/billing/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API dispatch billing cards */
+        post: operations["post-api-dispatch-billing-cards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dispatch/billing/checkout": {
         parameters: {
             query?: never;
@@ -73,6 +90,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dispatch/billing/processor": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API dispatch billing processor */
+        get: operations["get-api-dispatch-billing-processor"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dispatch/billing/search": {
         parameters: {
             query?: never;
@@ -84,6 +118,23 @@ export interface paths {
         put?: never;
         /** Post API dispatch billing search */
         post: operations["post-api-dispatch-billing-search"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/branding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API dispatch branding */
+        get: operations["get-api-dispatch-branding"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -273,6 +324,40 @@ export interface paths {
         get: operations["get-api-dispatch-pricing"];
         /** Put API dispatch pricing */
         put: operations["put-api-dispatch-pricing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/pricing/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API dispatch pricing order */
+        put: operations["put-api-dispatch-pricing-order"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/pricing/postal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API dispatch pricing postal */
+        get: operations["get-api-dispatch-pricing-postal"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1015,9 +1100,12 @@ export interface components {
             unconfirmed: number;
         };
         Adjustments: {
+            /** Format: int64 */
+            count?: number;
             extra?: components["schemas"]["Surcharge"];
             /** Format: int64 */
             fareCents?: number;
+            feeChanges?: components["schemas"]["FeeChange"][];
             honorBookedMethod?: boolean;
             reviewNote?: string;
             /** Format: int64 */
@@ -1040,12 +1128,27 @@ export interface components {
         Alerts: {
             audio: boolean;
             confirmation: string;
+            dispatchEmails?: string;
+            driverEmailReminders?: number[];
+            emailBooking?: boolean;
+            emailDriver?: boolean;
+            emailFooter?: string;
+            emailPassenger?: boolean;
+            emailUnassigned?: boolean;
+            highlightRequests?: boolean;
+            includeEstimate?: boolean;
             messages: boolean;
             overdue: boolean;
+            passengerEmailReminders?: number[];
             receiptLabel: string;
             /** Format: int64 */
             reminderMinutes: number;
+            requestSound?: boolean;
             unassigned: boolean;
+        };
+        Answer: {
+            name: string;
+            value: string;
         };
         ArchiveRide: {
             archived: boolean;
@@ -1077,6 +1180,21 @@ export interface components {
             settled: number;
             /** Format: int64 */
             unsettled: number;
+        };
+        BankProfile: {
+            contact: string;
+            institution: string;
+            last4: string;
+        };
+        BankStatus: {
+            charges: boolean;
+            disabledReason?: string;
+            /** Format: int64 */
+            due: number;
+            payouts: boolean;
+            /** Format: int64 */
+            pending: number;
+            submitted: boolean;
         };
         Batch: {
             /** Format: date-time */
@@ -1130,8 +1248,14 @@ export interface components {
              */
             unconfirmed: number;
         };
+        Booker: {
+            email: string;
+            name: string;
+            organization: string;
+        };
         Booking: {
             accountId?: string;
+            answers?: components["schemas"]["Answer"][];
             coupon?: string;
             customerId?: string;
             customerNotes?: string;
@@ -1143,8 +1267,11 @@ export interface components {
             driverNotes?: string;
             /** Format: int64 */
             durationMinutes?: number;
+            /** @description Passenger authorized email notices for this booking. */
+            emailConsent?: boolean;
             externalTripId?: string;
             guest: components["schemas"]["Guest"];
+            hourly?: boolean;
             internalNotes?: string;
             /** Format: int64 */
             passengers: number;
@@ -1162,9 +1289,12 @@ export interface components {
             surcharges?: components["schemas"]["Surcharge"][];
         };
         BookingRequest: {
+            answers?: components["schemas"]["Answer"][];
+            booker?: components["schemas"]["Booker"];
             destination: string;
             guest: components["schemas"]["Guest"];
             notes?: string;
+            onDemand?: boolean;
             /** Format: int64 */
             passengers: number;
             pickup: string;
@@ -1172,11 +1302,37 @@ export interface components {
             requestId: string;
             serviceId: string;
         };
+        Branding: {
+            banner?: string;
+            logo?: string;
+        };
         CancelRide: {
             confirm: boolean;
             requestId: string;
             /** Format: int64 */
             version: number;
+        };
+        CardLink: {
+            url: string;
+        };
+        CardRequest: {
+            /** @enum {string} */
+            action: "add" | "manage";
+            consent: boolean;
+            id?: string;
+            live: boolean;
+            requestId: string;
+            /** Format: int64 */
+            version: number;
+        };
+        CardSummary: {
+            brand: string;
+            funding: string;
+            last4: string;
+            /** Format: int64 */
+            month: number;
+            /** Format: int64 */
+            year: number;
         };
         Catalog: {
             rules: components["schemas"]["PriceRule"][];
@@ -1307,7 +1463,7 @@ export interface components {
             data: components["schemas"]["Entry"];
             id?: string;
             /** @enum {string} */
-            kind: "customer" | "account" | "vehicle" | "affiliate";
+            kind: "customer" | "account" | "vehicle";
             requestId: string;
             /** Format: int64 */
             version: number;
@@ -1335,6 +1491,8 @@ export interface components {
         Driver: {
             busy: boolean;
             id: string;
+            /** @description Last shared map position. Never used for claim eligibility. */
+            lastLocation?: components["schemas"]["Location"];
             location?: components["schemas"]["Location"];
             name: string;
             online: boolean;
@@ -1367,14 +1525,23 @@ export interface components {
             /** Format: int64 */
             presenceVersion: number;
         };
+        EditableFee: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            index: number;
+            label: string;
+        };
         Entry: {
             accountId?: string;
             address?: string;
             /** Format: int64 */
             capacity?: number;
             color?: string;
+            concierges?: components["schemas"]["Contact"][];
             driverId?: string;
             email?: string;
+            features?: string[];
             lastName?: string;
             make?: string;
             model?: string;
@@ -1382,10 +1549,14 @@ export interface components {
             notes?: string;
             phone?: string;
             plate?: string;
+            rateGroupId?: string;
             reference?: string;
+            /** @description This customer owns their identity details. Only an administrator may mark an existing registration. */
+            registered?: boolean;
             settlementMethods?: string[];
             /** @enum {string} */
             status: "active" | "pending" | "suspended";
+            vehicleType?: string;
             /** Format: int64 */
             year?: number;
         };
@@ -1433,36 +1604,59 @@ export interface components {
         Fare: {
             account: string;
             charges: components["schemas"]["Charges"];
+            confirmPassengers?: boolean;
+            couponId?: string;
             /** Format: int64 */
             discountCents: number;
             /** Format: int64 */
             discountPercent: number;
             /** Format: int64 */
             distanceMeters: number;
+            driverMeter?: boolean;
             /** Format: int64 */
             durationMinutes: number;
+            editableFees?: number[];
             /** Format: int64 */
             passengers: number;
             rates: components["schemas"]["Rates"];
+            requirements?: string[];
             service: string;
             serviceId: string;
             source: string;
             surcharges: components["schemas"]["Surcharge"][];
+            vehicleTypes?: string[];
+        };
+        FeeChange: {
+            /** Format: int64 */
+            amount: number;
+            /** Format: int64 */
+            index: number;
         };
         FleetSettings: {
             address: string;
             alerts: components["schemas"]["Alerts"];
+            bank?: components["schemas"]["BankProfile"];
             billing: components["schemas"]["BillingRules"];
+            /**
+             * Format: int64
+             * @description Read-only revision for the logo and email banner.
+             */
+            brandVersion?: number;
             /** Format: int64 */
             closeMinute: number;
             company: string;
             conciergeWidget: components["schemas"]["Widget"];
             customerWidget: components["schemas"]["Widget"];
+            /** @description Current web access. Calculated on read and ignored on write. */
+            dispatchOnly?: boolean;
             email: string;
+            legalName?: string;
             /** Format: int64 */
             openMinute: number;
             permissions: components["schemas"]["Permissions"];
             phone: string;
+            phoneOptional?: boolean;
+            reportZone?: string;
             /** Format: int64 */
             version: number;
         };
@@ -1506,6 +1700,7 @@ export interface components {
             requests: components["schemas"]["Intake"][];
         };
         Intake: {
+            booker?: components["schemas"]["Booker"];
             booking: components["schemas"]["Booking"];
             channel: string;
             decision: string;
@@ -1610,7 +1805,10 @@ export interface components {
             version: number;
         };
         LedgerFilter: {
+            accountId?: string;
             date?: string;
+            /** @description First pickup or invoice issue date, Edmonton time. */
+            from?: string;
             invoiceId?: string;
             /** @enum {string} */
             method?: "Cash" | "External" | "Invoice" | "Cancellation";
@@ -1619,6 +1817,7 @@ export interface components {
             query?: string;
             /** @enum {string} */
             section?: "all" | "unsettled" | "settled" | "invoices" | "disputes" | "banking";
+            to?: string;
         };
         Limits: {
             /** Format: int64 */
@@ -1645,6 +1844,7 @@ export interface components {
         };
         Member: {
             disabled: boolean;
+            dispatchOnly?: boolean;
             id: string;
             pending: boolean;
             profile: components["schemas"]["Contact"];
@@ -1657,6 +1857,7 @@ export interface components {
         };
         MemberChange: {
             disabled: boolean;
+            dispatchOnly?: boolean;
             id?: string;
             profile: components["schemas"]["Contact"];
             requestId: string;
@@ -1683,15 +1884,18 @@ export interface components {
             charges?: components["schemas"]["Charges"];
             /** Format: int64 */
             commission?: number;
+            confirmPassengers?: boolean;
             customerNotes: string;
             destination: string;
             destinationPlaceId?: string;
             destinationPoint?: components["schemas"]["Point"];
             /** Format: int64 */
             distanceMeters: number;
+            driverMeter?: boolean;
             driverNotes: string;
             /** Format: int64 */
             durationMinutes: number;
+            editableFees?: components["schemas"]["EditableFee"][];
             extension: string;
             id: string;
             /** Format: int64 */
@@ -1821,7 +2025,13 @@ export interface components {
             /** Format: int64 */
             stars: number;
         };
+        PostalArea: {
+            code: string;
+            country: string;
+            rings: (components["schemas"]["Point"][] | null)[];
+        };
         Preferences: {
+            emailAlerts?: boolean;
             /** @enum {string} */
             navigation: "system" | "google" | "waze";
             reminders: boolean;
@@ -1835,6 +2045,8 @@ export interface components {
             /** Format: int64 */
             presenceVersion: number;
             receipts?: string[];
+            /** @description Keep this shared sample for the dispatch map when live location ends. */
+            rememberLocation?: boolean;
             start?: boolean;
         };
         PreviewRequest: {
@@ -1864,7 +2076,31 @@ export interface components {
             /** @enum {string} */
             kind: "service" | "group" | "zone" | "coupon";
             /** Format: int64 */
+            redeemed?: number;
+            /** Format: int64 */
             version: number;
+        };
+        ProcessorItem: {
+            /** Format: int64 */
+            amount: number;
+            currency: string;
+            /** Format: date-time */
+            date: string;
+            /** Format: date-time */
+            due?: string;
+            id: string;
+            reason?: string;
+            rideId?: string;
+            status: string;
+        };
+        ProcessorPage: {
+            bank?: components["schemas"]["BankStatus"];
+            cards?: components["schemas"]["CardSummary"][];
+            enabled: boolean;
+            items?: components["schemas"]["ProcessorItem"][];
+            linked?: boolean;
+            live: boolean;
+            next?: string;
         };
         PublicService: {
             /** Format: int64 */
@@ -1872,9 +2108,11 @@ export interface components {
             /** Format: int64 */
             capacity: number;
             id: string;
+            inputs?: components["schemas"]["RideInput"][];
             /** Format: int64 */
             leadMinutes: number;
             name: string;
+            onDemandOnly?: boolean;
         };
         Rates: {
             /** Format: int64 */
@@ -1921,9 +2159,15 @@ export interface components {
             data: components["schemas"]["Entry"];
             id: string;
             /** @enum {string} */
-            kind: "customer" | "account" | "vehicle" | "affiliate";
+            kind: "customer" | "account" | "vehicle";
             /** Format: int64 */
             version: number;
+        };
+        Region: {
+            code?: string;
+            /** @enum {string} */
+            country?: "CA" | "US";
+            points?: components["schemas"]["Point"][];
         };
         Registration: {
             available: boolean;
@@ -1942,6 +2186,7 @@ export interface components {
             kind: string;
             lines: components["schemas"]["ReportLine"][];
             to: string;
+            zone: string;
         };
         ReportLine: {
             /** Format: int64 */
@@ -1974,7 +2219,7 @@ export interface components {
         ReportRequest: {
             from: string;
             /** @enum {string} */
-            kind: "trips" | "daily" | "weekly" | "drivers" | "accounts" | "methods" | "services";
+            kind: "trips" | "daily" | "weekly" | "monthly" | "drivers" | "accounts" | "methods" | "services";
             requestId: string;
             to: string;
         };
@@ -1986,6 +2231,7 @@ export interface components {
             id: string;
             kind: string;
             to: string;
+            zone: string;
         };
         Reservation: {
             archived: boolean;
@@ -2015,6 +2261,17 @@ export interface components {
             occurredAt: string;
             /** Format: date-time */
             recordedAt: string;
+        };
+        RideInput: {
+            /** @enum {string} */
+            kind: "Text" | "Number" | "Dropdown" | "Airport" | "Passengers";
+            /** Format: int64 */
+            max?: number;
+            /** Format: int64 */
+            min?: number;
+            name: string;
+            options?: string[];
+            required: boolean;
         };
         RideRow: {
             account: string;
@@ -2058,17 +2315,28 @@ export interface components {
             /** Format: int64 */
             capacity?: number;
             center?: components["schemas"]["Point"];
+            confirmPassengers?: boolean;
             corporate?: boolean;
+            coverageZone?: string;
             /** @enum {string} */
             defaultPayment?: "External" | "Cash" | "Invoice";
             description?: string;
             destinationRequired?: boolean;
             destinationZone?: string;
+            driverMeter?: boolean;
             ends?: string;
             fees?: components["schemas"]["TimedFee"][];
             /** Format: int64 */
+            hourlyRate?: number;
+            inputs?: components["schemas"]["RideInput"][];
+            /** Format: int64 */
             leadMinutes?: number;
+            /** Format: int64 */
+            maxPerUser?: number;
+            /** Format: int64 */
+            maxRedemptions?: number;
             name: string;
+            onDemandOnly?: boolean;
             /** Format: int64 */
             percent?: number;
             pickupZone?: string;
@@ -2076,10 +2344,15 @@ export interface components {
             priority?: number;
             /** Format: int64 */
             radiusMeters?: number;
+            rateGroupId?: string;
             rates?: components["schemas"]["Rates"];
+            regions?: components["schemas"]["Region"][];
+            requirements?: string[];
             roundTrip?: boolean;
             serviceId?: string;
             starts?: string;
+            vehicleTypes?: string[];
+            zoneRates?: components["schemas"]["ZoneRate"][];
         };
         Saved: {
             id: string;
@@ -2092,9 +2365,11 @@ export interface components {
             company: string;
             /** Format: date-time */
             fleetNow: string;
+            logo?: string;
             /** Format: int64 */
             openMinute: number;
             phone: string;
+            phoneOptional?: boolean;
             services: components["schemas"]["PublicService"][];
             theme: string;
         };
@@ -2108,6 +2383,10 @@ export interface components {
             query?: string;
             /** @enum {string} */
             status?: "all" | "unassigned" | "assigned" | "active" | "pending" | "deleted" | "canceled" | "completed" | "en_route" | "arrived" | "in_progress" | "scheduled";
+        };
+        ServiceOrder: {
+            levels: components["schemas"]["Saved"][] | null;
+            requestId: string;
         };
         Stop: {
             address: string;
@@ -2163,6 +2442,7 @@ export interface components {
             /** Format: int64 */
             amount: number;
             days: number[];
+            driverEditable?: boolean;
             /** Format: int64 */
             endMinute: number;
             label: string;
@@ -2188,6 +2468,7 @@ export interface components {
             version: number;
         };
         UpdateSettings: {
+            branding?: components["schemas"]["Branding"];
             requestId: string;
             settings: components["schemas"]["FleetSettings"];
         };
@@ -2231,6 +2512,12 @@ export interface components {
             permissions: components["schemas"]["Permissions"];
             /** Format: int64 */
             presenceVersion: number;
+        };
+        ZoneRate: {
+            destinationZone?: string;
+            name: string;
+            pickupZone?: string;
+            rates: components["schemas"]["Rates"];
         };
     };
     responses: never;
@@ -2332,6 +2619,39 @@ export interface operations {
             };
         };
     };
+    "post-api-dispatch-billing-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardLink"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "post-api-dispatch-billing-checkout": {
         parameters: {
             query?: never;
@@ -2398,6 +2718,39 @@ export interface operations {
             };
         };
     };
+    "get-api-dispatch-billing-processor": {
+        parameters: {
+            query: {
+                view: "banking" | "disputes" | "cards";
+                customer?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcessorPage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     "post-api-dispatch-billing-search": {
         parameters: {
             query?: never;
@@ -2418,6 +2771,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Ledger"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-dispatch-branding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Branding"];
                 };
             };
             /** @description Error */
@@ -2463,7 +2845,7 @@ export interface operations {
     "get-api-dispatch-directory": {
         parameters: {
             query?: {
-                kind?: "customer" | "account" | "vehicle" | "affiliate";
+                kind?: "customer" | "account" | "vehicle";
             };
             header?: never;
             path?: never;
@@ -2862,9 +3244,76 @@ export interface operations {
             };
         };
     };
-    "post-api-dispatch-quote": {
+    "put-api-dispatch-pricing-order": {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceOrder"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-dispatch-pricing-postal": {
+        parameters: {
+            query: {
+                country: "CA" | "US";
+                code: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostalArea"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-api-dispatch-quote": {
+        parameters: {
+            query?: {
+                rideId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;

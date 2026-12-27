@@ -40,6 +40,7 @@ func Register(api huma.API, store core.Store, revoke revokeSessions) {
 	s := service{store, revoke}
 	const web = "/api/dispatch"
 	huma.Get(api, web+"/settings", s.settings)
+	huma.Get(api, web+"/branding", s.branding)
 	huma.Put(api, web+"/settings", s.saveSettings)
 	huma.Get(api, web+"/directory", s.directory)
 	huma.Put(api, web+"/directory", s.saveEntry)
@@ -57,6 +58,15 @@ func (s service) settings(ctx context.Context, _ *struct{}) (*core.Response[core
 	}
 	defer tx.Rollback()
 	out, err := core.Settings(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	admin, err := core.Administrator(ctx, tx, false)
+	out.DispatchOnly = !admin
+	if !admin {
+		out.Bank = nil
+		out.Alerts.DispatchEmails = ""
+	}
 	return core.Result(out), err
 }
 
@@ -79,19 +89,77 @@ func validateContact(email, number string) error {
 	return nil
 }
 
+func normalizeAlerts(a *core.Alerts) error {
+	if strings.ContainsAny(a.ReceiptLabel+a.DispatchEmails, "\r\n") {
+		return core.Invalid("Use one line for the receipt title and dispatch addresses.")
+	}
+	var recipients []string
+	if strings.TrimSpace(a.DispatchEmails) != "" {
+		for _, raw := range strings.Split(a.DispatchEmails, ",") {
+			address := strings.TrimSpace(raw)
+			if address == "" || len(address) > 254 || validateContact(address, "") != nil {
+				return core.Invalid("Separate valid dispatch email addresses with commas.")
+			}
+			if slices.ContainsFunc(recipients, func(v string) bool { return strings.EqualFold(v, address) }) {
+				continue
+			}
+			recipients = append(recipients, address)
+		}
+	}
+	if len(recipients) > 10 {
+		return core.Invalid("Use up to ten dispatch recipients.")
+	}
+	if (a.EmailBooking || a.EmailUnassigned) && len(recipients) == 0 {
+		return core.Invalid("Add dispatch recipients first.")
+	}
+	if a.EmailPassenger && strings.TrimSpace(a.Confirmation) == "" {
+		return core.Invalid("Enter a passenger confirmation template.")
+	}
+	a.DispatchEmails = strings.Join(recipients, ", ")
+	for _, schedule := range [][]int{a.PassengerEmailReminders, a.DriverEmailReminders} {
+		for i, t := range schedule {
+			if !slices.Contains([]int{30, 120, 480, 1440}, t) || slices.Contains(schedule[:i], t) {
+				return core.Invalid("Select distinct reminder times from the available options.")
+			}
+		}
+	}
+	return nil
+}
+
 type UpdateSettings struct {
 	core.Request
 	Settings core.FleetSettings `json:"settings"`
+	Branding *Branding          `json:"branding,omitempty"`
 }
 
 func (s service) saveSettings(ctx context.Context, in *struct{ Body UpdateSettings }) (*core.Response[core.Saved], error) {
 	v := in.Body.Settings
+	v.DispatchOnly = false
 	v.Company = strings.TrimSpace(v.Company)
+	v.LegalName = strings.TrimSpace(v.LegalName)
+	if v.ReportZone == "" {
+		v.ReportZone = "America/Edmonton"
+	}
+	if !slices.Contains([]string{"America/Vancouver", "America/Edmonton", "America/Regina", "America/Winnipeg", "America/Toronto", "America/Halifax", "America/St_Johns", "UTC"}, v.ReportZone) {
+		return nil, core.Invalid("Choose a supported time zone for reports.")
+	}
 	if v.Company == "" || v.CloseMinute <= v.OpenMinute {
 		return nil, core.Invalid("Enter a company name and a closing time after opening.")
 	}
 	if err := validateContact(v.Email, v.Phone); err != nil {
 		return nil, err
+	}
+	if err := normalizeAlerts(&v.Alerts); err != nil {
+		return nil, err
+	}
+	if v.Bank != nil {
+		v.Bank.Institution = strings.TrimSpace(v.Bank.Institution)
+		if len(digits.FindAllString(v.Bank.Institution, -1)) > 4 {
+			return nil, core.Invalid("Use an institution name without account or routing numbers.")
+		}
+		if err := validateContact(v.Bank.Contact, ""); err != nil {
+			return nil, err
+		}
 	}
 	for _, l := range []core.Limits{v.Billing.Subtotal, v.Billing.Tolls, v.Billing.Surcharges, v.Billing.DistanceKm} {
 		if l.Low != nil && l.High != nil && *l.Low >= *l.High {
@@ -109,11 +177,21 @@ func (s service) saveSettings(ctx context.Context, in *struct{ Body UpdateSettin
 	if !v.Permissions.ViewPricing && (v.Permissions.EditPricing || v.Permissions.ViewCommission) {
 		return nil, core.Invalid("Allow pricing visibility first.")
 	}
-	return core.Write(ctx, s.Store, "settings", in.Body.RequestID, in.Body, func(tx *sql.Tx) (core.Saved, error) {
+	return core.WriteIf(ctx, s.Store, "settings", in.Body.RequestID, in.Body, core.AdminWrite(ctx), func(tx *sql.Tx) (core.Saved, error) {
 		var saved core.Saved
 		v.Version++
+		var brand []byte
+		if in.Body.Branding != nil {
+			var err error
+			if brand, err = in.Body.Branding.normalized(); err != nil {
+				return saved, err
+			}
+			v.BrandVersion = v.Version
+		} else if err := tx.QueryRowContext(ctx, "SELECT coalesce((data->>'brandVersion')::int,0) FROM fleet_settings WHERE singleton").Scan(&v.BrandVersion); err != nil {
+			return saved, core.Unavailable()
+		}
 		data, _ := json.Marshal(v)
-		err := tx.QueryRowContext(ctx, `UPDATE fleet_settings SET data=$1 WHERE singleton AND (data->>'version')::int=$2 RETURNING 'settings',(data->>'version')::int`, data, v.Version-1).Scan(&saved.ID, &saved.Version)
+		err := tx.QueryRowContext(ctx, `UPDATE fleet_settings SET data=$1,branding=coalesce($3::jsonb,branding) WHERE singleton AND (data->>'version')::int=$2 RETURNING 'settings',(data->>'version')::int`, data, v.Version-1, brand).Scan(&saved.ID, &saved.Version)
 		if err != nil {
 			return saved, core.WriteError(err)
 		}
