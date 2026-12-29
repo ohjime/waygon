@@ -12,8 +12,8 @@ import {
   type TextInputProps,
 } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { styles } from './styles'
-import { colors } from '../theme'
+import { useStyles } from './styles'
+import { useTheme } from './Appearance'
 
 export function Action({
   label,
@@ -23,9 +23,10 @@ export function Action({
 }: {
   label: string
   onPress: () => void
-  tone?: 'primary' | 'secondary' | 'accent'
+  tone?: 'primary' | 'secondary' | 'danger'
   disabled?: boolean
 }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -40,7 +41,7 @@ export function Action({
         pressed && styles.pressed,
       ]}
     >
-      <Text style={[styles.actionText, tone !== 'primary' && styles.dark]}>{label}</Text>
+      <Text style={[styles.actionText, tone === 'secondary' && styles.dark]}>{label}</Text>
     </Pressable>
   )
 }
@@ -54,6 +55,7 @@ export function Link({
   onPress: () => void
   disabled?: boolean
 }) {
+  const styles = useStyles()
   return (
     <Pressable
       accessibilityRole="button"
@@ -69,6 +71,8 @@ export function Link({
 }
 
 export function Field({ label, ...rest }: TextInputProps & { label: string }) {
+  const styles = useStyles()
+  const { palette: colors } = useTheme()
   return (
     <View style={{ gap: 6 }}>
       <Text style={styles.label}>{label}</Text>
@@ -99,6 +103,8 @@ export function Toggle({
   disabled?: boolean
   onChange: (value: boolean) => void
 }) {
+  const styles = useStyles()
+  const { palette: colors } = useTheme()
   return (
     <View style={styles.line}>
       <Text style={[styles.text, styles.grow]}>{label}</Text>
@@ -125,6 +131,8 @@ export function Choices<T extends string>({
   onChange: (value: T) => void
   disabled?: boolean
 }) {
+  const styles = useStyles()
+  const { palette: colors } = useTheme()
   return (
     <View style={styles.options}>
       <Text style={styles.label}>{label}</Text>
@@ -139,7 +147,7 @@ export function Choices<T extends string>({
             styles.field,
             styles.line,
             disabled && styles.disabled,
-            value === id && { borderColor: colors.primary, backgroundColor: '#e3f7f1' },
+            value === id && { borderColor: colors.primary, backgroundColor: colors.tint },
           ]}
         >
           <View style={[styles.pin, value === id && { backgroundColor: colors.primary }]} />
@@ -151,6 +159,7 @@ export function Choices<T extends string>({
 }
 
 export function Problem({ message }: { message?: string }) {
+  const styles = useStyles()
   return message ? (
     <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.problem}>
       {message}
@@ -169,6 +178,7 @@ export function Sheet({
   onClose: () => void
   busy?: boolean
 }) {
+  const styles = useStyles()
   return (
     <Modal
       animationType="slide"
@@ -182,7 +192,7 @@ export function Sheet({
         edges={Platform.OS === 'ios' ? ['left', 'right', 'bottom'] : ['top', 'left', 'right', 'bottom']}
         style={styles.sheet}
       >
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.grow}>
+        <KeyboardAvoidingView behavior="padding" style={styles.grow}>
           <View style={[styles.line, styles.sheetHeader]}>
             <Text style={[styles.title, styles.grow]} accessibilityRole="header">
               {title}

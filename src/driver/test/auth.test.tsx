@@ -2,6 +2,8 @@ import { act, render, fireEvent, screen } from '@testing-library/react-native'
 import { Linking, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import * as browser from 'expo-web-browser'
+import { button } from './driverUI'
+import { mockPolicy } from '../src/core/clients/mockRides'
 import { App } from '../src/app/App'
 import { createRepositories, initialMode } from '../src/app/bootstrap'
 import { createNativeClient } from '../src/core/clients/http'
@@ -11,6 +13,11 @@ jest.mock('expo-constants', () => ({ expoConfig: { hostUri: '192.0.2.10:8081' } 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }))
 jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(), dismissAuthSession: jest.fn() }))
 
+const profile = {
+  id: 'test-driver', version: 1, username: 'driver', company: 'Waygon', companyPhone: '',
+  reminderMinutes: 15, contact: { name: 'Test driver' }, preferences: { navigation: 'system', reminders: true },
+  permissions: mockPolicy, vehicles: [],
+}
 const identity = { user: { username: 'driver', role: 'Driver' } }
 const device = {
   code: 'ABCD-1234', interval: 1, expiresIn: 180,
@@ -38,6 +45,7 @@ test('mock sign-in and trips work offline, including after a failed Local connec
   const network = jest.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Offline'))
   await render(<App startMode="mock" />)
   await fireEvent.press(await screen.findByText('Open mock driver'))
+  await button('Settings')
   expect(await screen.findByText('Waygon Driver · Mock')).toBeTruthy()
   await fireEvent.press(screen.getByText('Examples'))
   await fireEvent.press(screen.getByText('Find nearby drivers'))
@@ -74,7 +82,7 @@ test('production uses the HTTPS API directly and never sends Metro headers', asy
 test('private iOS approval opens once, dismisses on API confirmation and allows logout retry', async () => {
   const external = jest.spyOn(Linking, 'openURL')
   jest.mocked(browser.openAuthSessionAsync).mockReturnValueOnce(new Promise(() => {}))
-  const client = await show(401, 401, device, 200, 200, 503, 204)
+  const client = await show(401, 401, device, 200, 200, profile, 503, profile, 204)
   await fireEvent.press(await screen.findByText('Production'))
   await fireEvent.press(await screen.findByText('Sign in'))
   expect(await screen.findByText(/Waiting for approval/)).toBeTruthy()
@@ -83,17 +91,19 @@ test('private iOS approval opens once, dismisses on API confirmation and allows 
     device.verificationURL + '?user_code=' + device.code, null, { preferEphemeralSession: true },
   )
   expect(external).not.toHaveBeenCalled()
-  expect(await screen.findByText('Home', {}, { timeout: 3000 })).toBeTruthy()
+  expect(await screen.findByText('Go online', {}, { timeout: 3000 })).toBeTruthy()
   expect(browser.dismissAuthSession).toHaveBeenCalledTimes(1)
+  await button('Settings')
   expect(screen.getByText('Signed in to api.waygon.dev')).toBeTruthy()
   expect(screen.queryByText('Examples')).toBeNull()
   await fireEvent.press(screen.getByText('Sign out'))
   expect(await screen.findByText(/try again/i)).toBeTruthy()
+  await button('Settings')
   await fireEvent.press(screen.getByText('Sign out'))
   expect(await screen.findByText('Sign in')).toBeTruthy()
   expect(client.mock.calls.map(([path]) => path)).toEqual([
     '/api/auth/session', '/api/auth/session', '/api/auth/device', '/api/auth/device/poll',
-    '/api/auth/session', '/api/auth/logout', '/api/auth/logout',
+    '/api/auth/session', '/api/driver/profile', '/api/auth/logout', '/api/driver/profile', '/api/auth/logout',
   ])
   expect(client.mock.calls[2][1].body).toEqual('{}')
 })
@@ -127,7 +137,7 @@ test('Android private tab can finish while the activity timer is paused, without
   })
   expect(polls()).toBe(2)
   expect(native.dismiss).toHaveBeenCalledTimes(1)
-  expect(await screen.findByText('Home')).toBeTruthy()
+  expect(await screen.findByText('Go online')).toBeTruthy()
 })
 
 test.each([
@@ -166,7 +176,7 @@ test('closing the sheet does not authenticate, and retry and cancellation reuse 
   await act(async () => { await jest.advanceTimersByTimeAsync(60_000) })
   expect(client).toHaveBeenCalledTimes(3)
   expect(browser.dismissAuthSession).toHaveBeenCalledTimes(1)
-  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.queryByText('Go online')).toBeNull()
 })
 
 test('local uses a Mac verification address and cancels polling when switching environments', async () => {
@@ -185,7 +195,7 @@ test('a foreign verification address is rejected and a wrong role cannot open Ho
     { ...device, verificationURL: 'https://unrelated.example/realms/waygon/device' })
   await fireEvent.press(await screen.findByText('Sign in'))
   expect(await screen.findByText(/Couldn’t start sign-in/)).toBeTruthy()
-  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.queryByText('Go online')).toBeNull()
   expect(screen.queryByText(device.code)).toBeNull()
 })
 
@@ -193,11 +203,13 @@ test('examples only run when chosen and each claim reads a fresh result', async 
   const race = (winner: string) => ({
     winner, attempts: ['D1', 'D2'].map(driver => ({ driver, claimed: driver === winner })),
   })
-  const client = await show(200, {
+  const client = await show(200, profile, {
     drivers: [{ id: 'D1', meters: 1113 }, { id: 'D2', meters: 3340 }],
   }, race('D2'), race('D1'))
+  await button('Settings')
   await fireEvent.press(await screen.findByText('Examples'))
-  expect(client).toHaveBeenCalledTimes(1)
+  expect(client).toHaveBeenCalledTimes(2)
+  expect(client.mock.calls[1][0]).toBe('/api/driver/profile')
   await fireEvent.press(screen.getByText('Find nearby drivers'))
   expect(await screen.findByText(/D1 · 1.11 km/)).toBeTruthy()
   expect(screen.getByText(/D2 · 3.34 km/)).toBeTruthy()
@@ -211,32 +223,33 @@ test('examples only run when chosen and each claim reads a fresh result', async 
   const claim = ['/api/examples/claim', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
   }]
-  expect(client.mock.calls.slice(1)).toEqual([['/api/examples/nearby', { method: 'GET' }], claim, claim])
+  expect(client.mock.calls.slice(2)).toEqual([['/api/examples/nearby', { method: 'GET' }], claim, claim])
 })
 
 test('invalid example data can be retried and an expired session returns to sign-in', async () => {
-  await show(200, { winner: 'D1', attempts: [
+  await show(200, profile, { winner: 'D1', attempts: [
     { driver: 'D1', claimed: true }, { driver: 'D2', claimed: true },
   ] }, 401)
+  await button('Settings')
   await fireEvent.press(await screen.findByText('Examples'))
   await fireEvent.press(screen.getByText('Run a claim race'))
   expect(await screen.findByText(/Couldn’t run this example/)).toBeTruthy()
   await fireEvent.press(screen.getByText('Run a claim race'))
   expect(await screen.findByText('Sign in')).toBeTruthy()
-  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.queryByText('Go online')).toBeNull()
 })
 
 test('restore can retry an unavailable server and recover an active session', async () => {
   await show(503, 200)
   await fireEvent.press(await screen.findByText('Retry'))
-  expect(await screen.findByText('Home')).toBeTruthy()
+  expect(await screen.findByText('Go online')).toBeTruthy()
 })
 
 test('device approval without a usable session never opens Home', async () => {
   await show(401, { ...device, verificationURL: 'http://127.0.0.1:8191/realms/waygon/device' }, 200, 401)
   await fireEvent.press(await screen.findByText('Sign in'))
   expect(await screen.findByText('Retry', {}, { timeout: 3000 })).toBeTruthy()
-  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.queryByText('Go online')).toBeNull()
 })
 
 test.each([
@@ -251,7 +264,7 @@ test.each([
   await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
   expect(screen.getByText(message)).toBeTruthy()
   expect(browser.dismissAuthSession).toHaveBeenCalledTimes(1)
-  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.queryByText('Go online')).toBeNull()
   await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
   expect(client).toHaveBeenCalledTimes(4)
 })
@@ -271,8 +284,8 @@ test('challenge deadline closes the sheet without polling an expired request', a
 test('off-shift use periodically validates the session, without any idle polling or logout on an outage', async () => {
   jest.useFakeTimers()
   const client = await show(200, 200, 503, 403)
-  const useHome = () => fireEvent(screen.getByText('Home'), 'touchStart')
-  await screen.findByText('Home')
+  const useHome = () => fireEvent(screen.getByText('Go online'), 'touchStart')
+  await screen.findByText('Go online')
   await useHome()
   expect(client).toHaveBeenCalledTimes(1)
   await act(async () => { await jest.advanceTimersByTimeAsync(6 * 60_000) })
@@ -283,11 +296,11 @@ test('off-shift use periodically validates the session, without any idle polling
   await act(async () => { await jest.advanceTimersByTimeAsync(5 * 60_000) })
   await useHome()
   expect(client).toHaveBeenCalledTimes(3)
-  expect(screen.getByText('Home')).toBeTruthy()
+  expect(screen.getByText('Go online')).toBeTruthy()
   await act(async () => { await jest.advanceTimersByTimeAsync(30_000) })
   await useHome()
   expect(client).toHaveBeenCalledTimes(4)
-  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.queryByText('Go online')).toBeNull()
   expect(screen.getByText(/Your session ended/)).toBeTruthy()
   expect(screen.getByText('Sign in')).toBeTruthy()
 })

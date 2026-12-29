@@ -1,4 +1,5 @@
 import type { components } from '../generated/api'
+import { edmontonTime } from '../models/pickup'
 import { nextStage } from '../models/rides'
 
 type Wire = components['schemas']
@@ -25,11 +26,22 @@ export const mockPolicy: Wire['Permissions'] = {
   windowHours: 0,
 }
 
-function sample(id: string, time: string, pickup: string): Wire['Job'] {
+// Give the board a current assignment, an open pickup today and a future job.
+function sample(id: string, minutes: number, pickup: string): Wire['Job'] {
+  const now = Date.now()
+  const { hour, minute } = edmontonTime(now)
+  const remaining = 1439 - hour * 60 - minute
+  const when = now + (minutes >= 1440 ? minutes : Math.min(minutes, remaining)) * 60_000
+  const local = edmontonTime(when)
+  const offset = Math.round(
+    (Date.parse(local.date + 'T00:00:00Z') + (local.hour * 60 + local.minute) * 60_000 - when) / 3600_000,
+  )
+  const pad = (n: number) => String(n).padStart(2, '0')
   return {
     id,
     version: 1,
-    pickupAt: '2026-12-25T' + time + ':00-07:00',
+    pickupAt:
+      local.date + 'T' + pad(local.hour) + ':' + pad(local.minute) + ':00-' + pad(Math.abs(offset)) + ':00',
     service: 'Accessible Van',
     pickup,
     passengers: 1,
@@ -58,25 +70,34 @@ function quote(a: Wire['Adjustments'] = {}): Wire['Charges'] {
 }
 
 function assigned(job: Wire['Job']): Wire['MyRide'] {
+  const regional = job.id.endsWith('3')
+  // Orchard Plaza shares the Mock driver's position to exercise arrival.
+  const nearby = job.id.endsWith('2')
   return {
     ...job,
     destination: 'Westlake Clinic',
-    passenger: 'Passenger P' + job.id.slice(-1),
+    pickupPoint: regional
+      ? { latitude: 53.30975, longitude: -113.58192 }
+      : nearby
+        ? { latitude: 53.5376, longitude: -113.5042 }
+        : { latitude: 53.5436, longitude: -113.4896 },
+    destinationPoint: { latitude: 53.5211, longitude: -113.5291 },
+    passenger: job.id.endsWith('1') ? 'Casey Ellis' : job.id.endsWith('2') ? 'Riley Park' : 'Sam Rivera',
     phone: '555-0100',
     extension: '',
-    customerNotes: 'Meet at the main entrance.',
-    driverNotes: 'Use the east ramp.',
+    customerNotes: 'Please allow extra time for boarding.',
+    driverNotes: 'Meet at the east entrance. The ramp is beside the blue doors.',
     progress: 'scheduled',
     billing: 'open',
-    payment: job.id.endsWith('2') ? 'Cash' : 'External',
+    payment: nearby ? 'Cash' : 'External',
     messages: 0,
     reviewFare: false,
     stopsDone: 0,
-    distanceMeters: 7400,
-    durationMinutes: 17,
+    distanceMeters: regional ? 33800 : 7400,
+    durationMinutes: regional ? 34 : 17,
     charges: quote(),
     commission: 1200,
-    stops: job.id.endsWith('3') ? [{ address: 'Meadow Centre' }] : [],
+    stops: regional ? [{ address: 'Meadow Centre', point: { latitude: 53.439, longitude: -113.498 } }] : [],
   }
 }
 
@@ -87,11 +108,8 @@ export function createMockRides(driverId = 'mock-driver') {
     presenceVersion: 0,
     forcedOffline: false,
     permissions: { ...mockPolicy },
-    mine: [assigned(sample('RES-OW1001', '10:00', 'Northview Centre'))],
-    available: [
-      sample('RES-OW1002', '11:30', 'Orchard Plaza'),
-      sample('RES-OW1003', '14:00', 'Hilltop Centre'),
-    ],
+    mine: [assigned(sample('RES-OW1001', 40, 'Northview Centre'))],
+    available: [sample('RES-OW1002', 90, 'Orchard Plaza'), sample('RES-OW1003', 1560, 'Hilltop Centre')],
     notices: [
       { id: 'mock-notice', rideId: 'RES-OW1001', kind: 'assigned', createdAt: '2026-12-25T08:00:00Z' },
     ],
@@ -103,7 +121,7 @@ export function createMockRides(driverId = 'mock-driver') {
     company: 'Waygon',
     companyPhone: '',
     reminderMinutes: 15,
-    contact: { name: 'Driver', lastName: 'D1', email: 'driver@example.test' },
+    contact: { name: 'Taylor', lastName: 'Reed', email: 'driver@example.test', phone: '780-555-0146' },
     preferences: { navigation: 'system', reminders: true },
     permissions: state.permissions,
     vehicles: [
@@ -296,6 +314,7 @@ export function createMockRides(driverId = 'mock-driver') {
           ride.reviewFare ||=
             ride.destination !== change.destination ||
             JSON.stringify(ride.stops ?? []) !== JSON.stringify(change.stops ?? [])
+          if (ride.destination !== change.destination) ride.destinationPoint = undefined
           ride.destination = change.destination
           ride.stops = change.stops ?? []
           ride.driverNotes = change.notes ?? ''

@@ -1,22 +1,57 @@
+// The sign-in illustration keeps its original ink and mint in both appearances.
 export const colors = {
-  paper: '#fbfcfb',
+  paper: '#f2f5f5',
   field: '#ffffff',
-  navy: '#102f3b',
-  muted: '#516570',
-  line: '#bccbd0',
-  primary: '#086c59',
-  hover: '#045445',
+  navy: '#122e35',
+  muted: '#53686f',
+  subtle: '#677b80',
+  line: '#dce5e5',
+  border: '#b5c6c8',
+  primary: '#006e5c',
+  onPrimary: '#ffffff',
+  hover: '#005949',
   mint: '#80e9ca',
   secondary: '#ffc477',
   water: '#24536a',
-  error: '#a5312d',
-} as const
+  error: '#b5243c',
+  warning: '#934018',
+  caution: '#fff0df',
+  soft: '#e7eeef',
+  tint: '#dbf4ed',
+  avatar: '#dcebf9',
+  initials: '#1c5987',
+  star: '#a05e00',
+  track: '#b8ecdf',
+  thumb: '#007a64',
+  trackText: '#0b4e43',
+  scrim: 'rgba(0, 13, 19, 0.40)',
+}
+export type Palette = typeof colors
+export const darkColors: Palette = {
+  ...colors,
+  paper: '#101618',
+  field: '#1c2528',
+  navy: '#f4f8f8',
+  muted: '#b1c1c6',
+  subtle: '#96aab1',
+  line: '#354145',
+  border: '#516267',
+  primary: '#62e3c7',
+  onPrimary: '#063a32',
+  hover: '#45c7ac',
+  error: '#ff8491',
+  warning: '#ffab80',
+  caution: '#442c20',
+  soft: '#2b373b',
+  tint: '#153f38',
+  avatar: '#1c4963',
+  initials: '#ace1ff',
+  star: '#ffc75a',
+  track: '#17483f',
+  thumb: '#52d8b9',
+  trackText: '#b9f8e6',
+  scrim: 'rgba(0, 0, 0, 0.55)',
+}
 
-export const radii = {
-  control: 10,
-  brand: 9,
-} as const
-
-export const hitTarget = {
-  minSize: 44,
-} as const
+export const radii = { control: 13, brand: 9 }
+export const hitTarget = { minSize: 48 }

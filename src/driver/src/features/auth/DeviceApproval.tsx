@@ -3,7 +3,7 @@ import { AppState, Pressable, Text } from 'react-native'
 import { openApprovalSheet, type ApprovalSheet } from '../../core/clients/approval'
 import type { Device, Mode } from '../../core/models/connection'
 import type { AuthRepository } from '../../core/repositories/auth'
-import { styles } from './signInActions'
+import { useActionStyles } from './signInActions'
 
 type Props = {
   mode: Mode
@@ -14,6 +14,7 @@ type Props = {
 }
 
 export function DeviceApproval({ mode, auth, device, onSuccess, finish }: Props) {
+  const styles = useActionStyles()
   const [view, setView] = useState<'opening' | 'closed' | 'manual' | 'unavailable'>(
     mode === 'production' ? 'opening' : 'manual',
   )

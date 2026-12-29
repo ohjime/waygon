@@ -11,7 +11,7 @@ import { adjustments, amounts, initialTerms, type Terms } from '../../core/model
 import type { Ride } from '../../core/models/rides'
 import { describe } from '../../core/models/failure'
 import { Action, Field, Problem, Sheet, Toggle } from '../../core/ui/controls'
-import { styles } from '../../core/ui/styles'
+import { useStyles } from '../../core/ui/styles'
 import type { Shift } from './shift'
 
 type Props = {
@@ -25,6 +25,7 @@ type Props = {
 }
 type Summary = { charges?: Charges; change: Adjustment; key: string }
 function Breakdown({ charges: c }: { charges: Charges }) {
+  const styles = useStyles()
   return (
     <View style={styles.card}>
       {amounts(c).map(([label, n]) => (
@@ -56,6 +57,7 @@ function TermsForm({
   set: (v: Terms) => void
   p: Permissions
 }) {
+  const styles = useStyles()
   function field(key: Exclude<keyof Terms, 'taxable'>, label: string) {
     const text = key === 'label'
     return (
@@ -94,6 +96,7 @@ function TermsForm({
   )
 }
 export function Billing({ ride, p, shift, disabled, connected, close, done }: Props) {
+  const styles = useStyles()
   const access = [p.viewPricing, p.editPricing, p.addSurcharges, p.addTip].join('/')
   const [initial] = useState({ version: ride.version, access })
   const stale = initial.version !== ride.version || initial.access !== access

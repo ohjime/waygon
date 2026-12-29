@@ -3,15 +3,21 @@
     "name": "Waygon Driver",
     "slug": "waygon-driver",
     "icon": "./assets/icon.png",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "platforms": ["ios", "android"],
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "backgroundColor": "#fbfcfb",
+    "plugins": [["expo-navigation-bar", { "enforceContrast": false }]],
     "experiments": { "reactCompiler": true },
-    "ios": { "bundleIdentifier": "com.openwagon.mobile" },
+    "ios": {
+      "bundleIdentifier": "com.openwagon.mobile",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Show your car on the ride map. Dispatch only receives your location if you turn on location sharing."
+      }
+    },
     "android": {
       "package": "com.openwagon.mobile",
-      "versionCode": 3,
+      "versionCode": 4,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive.png",

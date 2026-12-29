@@ -64,7 +64,8 @@ export function createDriverProvider(
       if (
         !Array.isArray(data?.rides) ||
         typeof data.more !== 'boolean' ||
-        data.rides.some((r) => !r || !validID(r.id) || !Number.isFinite(Date.parse(r.pickupAt)))
+        data.rides.some((r) => !r || !validID(r.id) || !Number.isFinite(Date.parse(r.pickupAt)) ||
+          (r.stars !== undefined && (!Number.isInteger(r.stars) || r.stars < 1 || r.stars > 5)))
       )
         throw new RideFailure('invalid')
       return data

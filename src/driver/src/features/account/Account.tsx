@@ -1,29 +1,46 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { AppState, Text, View } from 'react-native'
+import type { Mode } from '../../core/models/connection'
 import type { Profile as Data } from '../../core/models/driver'
 import type { DriverRepository } from '../../core/repositories/driver'
-import { Action, Link, Problem, Sheet } from '../../core/ui/controls'
-import { styles } from '../../core/ui/styles'
+import { Link } from '../../core/ui/controls'
+import { useStyles } from '../../core/ui/styles'
 import { useRead } from '../../core/ui/useRequest'
 import { History } from './History'
 import { Profile } from './Profile'
 import { useAlerts } from './Push'
+import { Settings, type Destination } from './Settings'
 
 type Props = {
   repository: DriverRepository
   online: boolean
-  mock: boolean
+  mode: Mode
   connected: boolean
   expectedId?: string
   expire: () => void
   refresh: () => void
-  children: (profile: Data | undefined) => ReactNode
+  signOut: () => void
+  examples: ReactNode
+  children: (profile: Data | undefined, settings: () => void, updates?: ReactNode) => ReactNode
 }
-export function Account({ repository, online, mock, connected, expectedId, expire, refresh, children }: Props) {
-  const [panel, open] = useState<'history' | 'profile'>()
+export function Account({
+  repository,
+  online,
+  mode,
+  connected,
+  expectedId,
+  expire,
+  refresh,
+  signOut,
+  examples,
+  children,
+}: Props) {
+  const styles = useStyles()
+  const [settings, display] = useState(false)
+  const [panel, open] = useState<Destination>()
   const [notice, show] = useState('')
   const native = !!repository.notifications.platform
-  const profile = useRead(repository.profile, expire, !!panel || online || native)
+  const profile = useRead(repository.profile, expire, settings || online || native)
   const { value } = profile
   const mismatch = !!(expectedId && value && value.id !== expectedId)
   useEffect(() => {
@@ -32,68 +49,83 @@ export function Account({ repository, online, mock, connected, expectedId, expir
   const alerts = useAlerts({ repository, driverId: mismatch ? undefined : value?.id, expire, refresh })
   const close = () => open(undefined)
   const reload = profile.refresh
-  // Preserve the last valid profile for navigation and native notifications.
-  // Retry failed initial reads when the shift regains its connection.
   useEffect(() => {
-    if (!panel && connected && !value) reload()
-  }, [connected, value, panel, reload])
+    if (!settings && connected && !value) reload()
+  }, [connected, value, settings, reload])
   useEffect(() => {
-    if (value || panel || (!online && !native)) return
+    if (value || settings || (!online && !native)) return
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') reload()
     })
     return () => listener.remove()
-  }, [value, online, panel, native, reload])
-  const select = (next: 'profile' | 'history') => {
-    show('')
-    open(next)
-    reload()
-  }
+  }, [value, online, settings, native, reload])
+
   if (mismatch) return null
+  const updates = alerts.notice && (
+    <View style={[styles.notice, { margin: 12 }]}>
+      <Text style={styles.text}>New dispatch update. Check your rides.</Text>
+      <Link label="Dismiss" onPress={alerts.dismiss} />
+    </View>
+  )
   return (
     <>
-      <View style={[styles.line, { justifyContent: 'space-between', marginTop: 8 }]}>
-        <Link label="My profile" onPress={() => select('profile')} />
-        <Link label="Ride history" onPress={() => select('history')} />
-      </View>
-      {!!notice && (
-        <Text style={styles.tag} accessibilityLiveRegion="polite">
-          {notice}
-        </Text>
+      {children(
+        value,
+        () => {
+          show('')
+          display(true)
+          reload()
+        },
+        updates,
       )}
-      {alerts.notice && (
-        <View style={styles.notice}>
-          <Text style={styles.text}>New dispatch update. Check your rides.</Text>
-          <Link label="Dismiss" onPress={alerts.dismiss} />
-        </View>
+      {settings && (
+        <Settings
+          mode={mode}
+          profile={value}
+          signOut={signOut}
+          status={notice}
+          error={profile.error}
+          close={() => display(false)}
+          open={(next) => {
+            show('')
+            open(next)
+          }}
+          reload={reload}
+          examples={examples}
+        >
+          {panel &&
+            value &&
+            (panel === 'history' || panel === 'ratings' ? (
+              <History
+                repository={repository}
+                driverId={value.id}
+                expire={expire}
+                close={close}
+                ratings={panel === 'ratings'}
+              />
+            ) : (
+              <Profile
+                section={panel}
+                repository={repository}
+                profile={value}
+                mock={__DEV__ && mode === 'mock'}
+                expire={expire}
+                alerts={alerts}
+                online={online}
+                close={close}
+                reload={() => {
+                  close()
+                  reload()
+                }}
+                saved={(data) => {
+                  profile.set(data)
+                  show(panel === 'profile' ? 'Profile saved' : 'Preferences saved')
+                  close()
+                }}
+              />
+            ))}
+        </Settings>
       )}
-      {!!panel &&
-        (!value || profile.busy || !!profile.error ? (
-          <Sheet title={panel === 'profile' ? 'My profile' : 'Ride history'} onClose={close}>
-            {profile.busy && <Text style={styles.text}>Loading…</Text>}
-            <Problem message={profile.error} />
-            {!!profile.error && <Action label="Retry" onPress={reload} />}
-          </Sheet>
-        ) : panel === 'history' ? (
-          <History repository={repository} driverId={value.id} expire={expire} close={close} />
-        ) : (
-          <Profile
-            repository={repository}
-            profile={value}
-            mock={mock}
-            expire={expire}
-            alerts={alerts}
-            online={online}
-            close={close}
-            reload={reload}
-            saved={(data) => {
-              profile.set(data)
-              show('Profile saved')
-              close()
-            }}
-          />
-        ))}
-      {children(value)}
     </>
   )
 }

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "src" / "driver"
 PRIVATE = Path.home() / ".local/share/waygon"
 KEYS = PRIVATE / "android"
+MAPS = KEYS / "maps.key"
 FIREBASE = PRIVATE / "firebase/google-services.json"
 OUTPUT = ROOT / "output/release"
 NAME = "waygon-driver.apk"
@@ -52,6 +53,8 @@ def source():
                 digest.update(hashlib.sha256(path.read_bytes()).digest())
     digest.update(hashlib.sha256(Path(__file__).read_bytes()).digest())
     digest.update(hashlib.sha256(FIREBASE.read_bytes()).digest())
+    if MAPS.exists():
+        digest.update(hashlib.sha256(MAPS.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -72,7 +75,10 @@ def tools():
 
 
 def validate_private():
-    for path in (KEYS / "driver.pass", KEYS / "driver.p12", FIREBASE):
+    inputs = [KEYS / "driver.pass", KEYS / "driver.p12", FIREBASE]
+    if MAPS.exists() or MAPS.is_symlink():
+        inputs.append(MAPS)
+    for path in inputs:
         require(path.is_file() and not path.is_symlink() and not path.stat().st_mode & 0o077,
                 "Missing or insecure private build input " + path.name + ". See src/driver/README.md.")
     data = json.loads(FIREBASE.read_text())
@@ -104,6 +110,14 @@ def verify(apk, sdk):
             "Missing network or notification permissions.")
     with zipfile.ZipFile(apk) as file:
         bundle = file.read("assets/index.android.bundle")
+        manifest = file.read("AndroidManifest.xml")
+        maps_entry = "com.google.android.geo.API_KEY"
+        require(any(maps_entry.encode(codec) in manifest for codec in ("utf-8", "utf-16-le")) == MAPS.exists(),
+                "Android Maps SDK configuration changed. Rebuild with the intended mobile configuration.")
+        if MAPS.exists():
+            key = MAPS.read_text().strip()
+            require(any(key.encode(codec) in manifest for codec in ("utf-8", "utf-16-le")) and
+                    key.encode() not in bundle, "Check the native Android Maps SDK configuration.")
         require(all(s in bundle for s in (b"https://api.waygon.dev", b"https://auth.waygon.dev", b"/api/driver/work")),
                 "The release must use the production sign-in and driver API.")
         require(b"WaygonSignIn" in bundle, "Missing private sign-in in the Driver bundle.")
@@ -142,6 +156,8 @@ def build(sdk):
         subprocess.run(["npm", "ci", "--prefer-offline", "--no-fund", "--no-audit"],
                        cwd=project, env=environment, check=True)
         environment["NODE_ENV"] = "production"
+        if MAPS.exists():
+            environment["WAYGON_MAPS_ANDROID"] = str(MAPS)
         subprocess.run(["node_modules/.bin/expo", "prebuild", "-p", "android", "--no-install"],
                        cwd=project, env=environment, check=True)
         android = project / "android"
