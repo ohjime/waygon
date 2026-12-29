@@ -1,4 +1,5 @@
 import { serviceFor } from '../../core/models/customer.ts'
+import { linkedPin } from '../../core/models/places.ts'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
 import { useState } from 'react'
 import type { Booking, Point, Stop } from '../../core/models/rides.ts'
@@ -90,6 +91,38 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
         )}
       </div>
     </>
+  )
+}
+
+function DriverLabels({ booking, change }: Props) {
+  const ids = booking.landmarkIds
+  if (!ids?.length) return null
+  function field(name: string, id: string | undefined, address: string | undefined, edit: (value: string) => void) {
+    if (!id || !ids?.includes(id)) return null
+    return (
+      <label className="ow-book-field" key={name}>
+        {name} label for driver
+        <input
+          maxLength={300}
+          placeholder="Optional name or entrance"
+          value={address === linkedPin ? '' : address ?? ''}
+          onChange={(e) => edit(e.target.value.trimStart() || linkedPin)}
+        />
+      </label>
+    )
+  }
+  return (
+    <details className="ow-driver-labels">
+      <summary>Driver location labels</summary>
+      <p>Use a familiar name for offline directions and exports. The map pin stays the same.</p>
+      {field('Pickup', booking.pickupPlaceId, booking.pickup, (pickup) => change({ pickup }))}
+      {booking.stops?.map((stop, i, stops) =>
+        field('Stop ' + (i + 1), stop.placeId, stop.address, (address) =>
+          change({ stops: stops.map((s, j) => i === j ? { ...s, address } : s) }),
+        ),
+      )}
+      {field('Destination', booking.destinationPlaceId, booking.destination, (destination) => change({ destination }))}
+    </details>
   )
 }
 
@@ -248,6 +281,7 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
           </>
         )}
       </div>
+      <DriverLabels booking={booking} change={change} />
       {!saved && (
         <div className="ow-route-actions">
           <button

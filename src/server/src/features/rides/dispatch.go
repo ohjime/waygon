@@ -34,10 +34,17 @@ const pending = `SELECT n.ride_id,n.created_at FROM ride_notices n JOIN rides cu
  AND NOT EXISTS (SELECT 1 FROM ride_notices t WHERE t.driver_id=n.driver_id
  AND t.ride_id=n.ride_id AND t.version>n.version)`
 
+// Expose only linked endpoints that need a live place label. Older bookings
+// lack landmarkIds and kept a short search without a comma for a landmark.
+// Neither civic addresses nor free text should trigger a Places request.
 const boardSQL = `WITH pending AS (` + pending + `)
  SELECT r.id,r.version,r.pickup_at,r.progress,r.billing,coalesce(r.fare->>'account',''),coalesce((r.fare#>>'{charges,total}')::int,0),coalesce(r.fare ? 'pendingEstimate',false),r.source,
  concat_ws(' ',r.booking#>>'{guest,firstName}',r.booking#>>'{guest,lastName}'),
  r.booking->>'passengers',r.booking->>'pickup',COALESCE(r.booking->>'destination',''),
+ CASE WHEN r.booking ? 'pickupPlaceId' AND COALESCE((r.booking->'landmarkIds') ? (r.booking->>'pickupPlaceId'),strpos(r.booking->>'pickup',',')=0)
+   THEN r.booking->>'pickupPlaceId' ELSE '' END,
+ CASE WHEN r.booking ? 'destinationPlaceId' AND COALESCE((r.booking->'landmarkIds') ? (r.booking->>'destinationPlaceId'),strpos(r.booking->>'destination',',')=0)
+   THEN r.booking->>'destinationPlaceId' ELSE '' END,
  r.booking->>'service',r.booking->>'payment',COALESCE(d.id::text,''),COALESCE(nullif(trim(concat_ws(' ',m.profile->>'name',m.profile->>'lastName')),''),d.name,''),
  EXISTS (SELECT 1 FROM pending p WHERE p.ride_id=r.id)
  FROM rides r LEFT JOIN ride_drivers d ON d.id=r.driver_id LEFT JOIN fleet_members m ON m.id=d.id
@@ -122,7 +129,8 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 		}
 		var r RideRow
 		if err := rows.Scan(&r.ID, &r.Version, &r.PickupAt, &r.Progress, &r.Billing, &r.Account, &r.Total, &r.PendingEstimate, &r.Source, &r.Passenger,
-			&r.Passengers, &r.Pickup, &r.Destination, &r.Service, &r.Payment, &r.DriverID, &r.DriverName, &r.Pending); err != nil {
+			&r.Passengers, &r.Pickup, &r.Destination, &r.PickupLandmarkID, &r.DestinationLandmarkID,
+			&r.Service, &r.Payment, &r.DriverID, &r.DriverName, &r.Pending); err != nil {
 			return nil, unavailable()
 		}
 		r.PickupAt = r.PickupAt.In(fleetTime)

@@ -1,5 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
-import type { Board } from '../../core/models/rides.ts'
+import type { Board, RideRow } from '../../core/models/rides.ts'
+import type { Routing } from '../../core/repositories/operations.ts'
+import { useDesk } from '../../core/ui/desk.tsx'
+import mapsLogo from '../../core/ui/google-maps.svg'
 import { rowStatus, rowStatusKey } from './format.ts'
 import {
   clampWidth,
@@ -12,14 +15,22 @@ import {
 } from './columns.ts'
 
 type Preview = { name: ColumnName; width: number }
+export type RowAddresses = { version: number; pickup?: string; destination?: string }
 type TableData = {
   board: Board | null
+  addresses: ReadonlyMap<string, RowAddresses>
   selected?: string
   onOpen: (id: string) => void
 }
 
+function landmarkId(row: RideRow, column: ColumnName) {
+  if (column === 'Pick-Up') return row.pickupLandmarkId
+  if (column === 'Drop-Off') return row.destinationLandmarkId
+}
+
 export function RideTable({
   board,
+  addresses,
   selected,
   onOpen,
   columnView,
@@ -36,6 +47,7 @@ export function RideTable({
   filtered: boolean
   reset: () => void
 }) {
+  const { routing } = useDesk()
   const viewport = useRef<HTMLDivElement>(null)
   const end = useRef<HTMLDivElement>(null)
   const { layout, width, change } = columnView
@@ -71,6 +83,9 @@ export function RideTable({
             {visible.map((name) => (
               <th key={name} scope="col" aria-label={name}>
                 {name}
+                {routing && (name === 'Pick-Up' || name === 'Drop-Off') && board?.rows.some(row => landmarkId(row, name)) && (
+                  <img className="ow-column-attribution" src={mapsLogo} alt="Google Maps" />
+                )}
                 <ResizeHandle
                   name={name}
                   width={size(name)}
@@ -81,7 +96,7 @@ export function RideTable({
             ))}
           </tr>
         </thead>
-        <RideRows board={board} visible={visible} selected={selected} onOpen={onOpen} />
+        <RideRows board={board} addresses={addresses} visible={visible} selected={selected} onOpen={onOpen} />
       </table>
       {!board?.rows.length && !failed && (
         <div className="ow-empty" role="status">
@@ -104,10 +119,12 @@ export function RideTable({
 // Pointer moves only update the column tracks and header, even after paging in many rides.
 const RideRows = memo(function RideRows({
   board,
+  addresses,
   visible,
   selected,
   onOpen,
 }: TableData & { visible: ColumnName[] }) {
+  const { routing } = useDesk()
   const offline = new Set(board?.drivers.filter((d) => !d.online).map((d) => d.id))
   return (
     <tbody>
@@ -120,6 +137,17 @@ const RideRows = memo(function RideRows({
         >
           {visible.map((name) => {
             const value = columns[name][1](row)
+            const id = landmarkId(row, name)
+            if (routing && id) {
+              const recent = addresses.get(row.id)
+              const saved = recent?.version === row.version ? recent : undefined
+              const label = name === 'Pick-Up' ? saved?.pickup : saved?.destination
+              return label ? (
+                <td key={name} data-column={name} title={label}>{label}</td>
+              ) : (
+                <LandmarkCell key={name + id} column={name} id={id} maps={routing} fallback={value} />
+              )
+            }
             const isOffline = name === 'Driver' && row.billing === 'open' && offline.has(row.driverId)
             const pending = name === 'Driver' && row.pending
             const title = [value, isOffline && 'Driver offline', pending && 'Awaiting driver app receipt']
@@ -154,6 +182,47 @@ const RideRows = memo(function RideRows({
     </tbody>
   )
 })
+
+// A board may contain many pages. Resolve a linked place only if its cell
+// stays on screen. Scrolling past rows and periodic board reads are free.
+function LandmarkCell({ column, id, maps, fallback }: {
+  column: ColumnName
+  id: string
+  maps: Routing
+  fallback: string
+}) {
+  const ref = useRef<HTMLTableCellElement>(null)
+  const [result, set] = useState<{ maps: Routing; label?: string }>()
+  useEffect(() => {
+    const cell = ref.current
+    if (!cell) return
+    let delay: ReturnType<typeof setTimeout>
+    let release: (() => void) | undefined
+    let visible = false
+    function refresh() {
+      clearTimeout(delay)
+      if (release || !visible || document.hidden) return
+      delay = setTimeout(() => {
+        observer.disconnect()
+        release = maps.showLandmark(id, label => set({ maps, label }))
+      }, 200)
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting
+      refresh()
+    })
+    observer.observe(cell)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', refresh)
+      clearTimeout(delay)
+      release?.()
+    }
+  }, [maps, id])
+  const address = result?.maps === maps ? result.label || fallback : 'Loading place…'
+  return <td ref={ref} data-column={column} title={address}>{address}</td>
+}
 
 function ResizeHandle({
   name,

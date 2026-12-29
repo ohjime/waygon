@@ -415,6 +415,12 @@
   font-weight: 700;
   border-bottom: 1px solid #d6d6d6;
 }
+.ow-column-attribution {
+  height: 16px;
+  width: auto;
+  margin-left: 10px;
+  vertical-align: middle;
+}
 .ow-resize {
   position: absolute;
   inset: 0 0 0 auto;

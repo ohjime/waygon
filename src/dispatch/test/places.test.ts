@@ -59,11 +59,13 @@ test('only the selected prediction requests details and repeated lookups share w
   const tokens = new Set<unknown>()
   let predictions = 0,
     details = 0
+  const requests: string[][] = []
   const place = {
     location: { toJSON: () => ({ lat: 53.5, lng: -113.5 }) },
+    formattedAddress: '123 Cedar Avenue, Edmonton, AB, Canada',
     async fetchFields({ fields }: { fields: string[] }) {
       details++
-      assert.deepEqual(fields, ['location'])
+      requests.push(fields)
     },
   }
   const library = {
@@ -101,11 +103,15 @@ test('only the selected prediction requests details and repeated lookups share w
   assert.equal(tokens.size, 1)
   assert.equal(predictions, 0)
   assert.equal(details, 0)
+  assert.deepEqual(s.stop, { placeId: 'example', address: 'Saved map pin' })
+  assert.equal((await search('Clinic'))[0].stop.address, 'Clinic')
   s.choose()
   assert.equal(maps.label('example'), 'Clinic, Cedar Avenue, Edmonton, AB, Canada')
   await Promise.all([maps.point('example'), maps.landmark('example')])
   assert.equal(predictions, 1)
   assert.equal(details, 1)
+  assert.deepEqual(requests, [['location', 'formattedAddress']])
+  assert.equal(maps.label('example'), 'Clinic, 123 Cedar Avenue, Edmonton, AB, Canada')
   assert.deepEqual(
     (await maps.points(['example', 'other'])).map((p) => [p.placeId, p.latitude, p.longitude]),
     [['example', 53.5, -113.5]],
@@ -115,6 +121,34 @@ test('only the selected prediction requests details and repeated lookups share w
   maps.clearPlaces()
   assert.equal(maps.label('example'), undefined)
   assert.deepEqual(await maps.points(['example']), [])
+})
+
+test('visible cells and an open booking share a single live lookup and ignore unmounted readers', async () => {
+  const requests: string[][] = []
+  const library = {
+    Place: class {
+      displayName = 'Sample Hall'
+      formattedAddress = '123 Sample Road, Edmonton, AB, Canada'
+      location = { toJSON: () => ({ lat: 53.5, lng: -113.5 }) }
+      async fetchFields({ fields }: { fields: string[] }) {
+        requests.push(fields)
+      }
+    },
+  }
+  const maps = googlePlaces(async () => library as unknown as google.maps.PlacesLibrary, { lat: 53, lng: -113 })
+  const labels: (string | undefined)[] = []
+  const leave = maps.showLandmark('hall', (label) => labels.push(label))
+  const close = maps.showLandmark('hall', (label) => labels.push(label))
+  leave()
+  const label = await maps.landmark('hall')
+  assert.equal(label, 'Sample Hall, 123 Sample Road, Edmonton, AB, Canada')
+  assert.deepEqual(labels, [label])
+  assert.deepEqual(requests, [['location', 'displayName', 'formattedAddress']])
+  assert.equal((await maps.points(['hall'])).length, 1)
+  maps.clearPlaces()
+  assert.equal(maps.label('hall'), label)
+  close()
+  assert.equal(maps.label('hall'), undefined)
 })
 
 test('a restored itinerary clears dirty state and dropped links cannot follow a replacement address', () => {

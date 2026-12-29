@@ -137,15 +137,17 @@ type RideRow struct {
 	Total           int    `json:"total"`
 	Source          string `json:"source"`
 	RideState
-	Passenger   string `json:"passenger"`
-	Passengers  int    `json:"passengers"`
-	Pickup      string `json:"pickup"`
-	Destination string `json:"destination"`
-	Service     string `json:"service"`
-	Payment     string `json:"payment"`
-	DriverID    string `json:"driverId"`
-	DriverName  string `json:"driverName"`
-	Pending     bool   `json:"pending" doc:"The driver app has not yet acknowledged this change."`
+	Passenger             string `json:"passenger"`
+	Passengers            int    `json:"passengers"`
+	Pickup                string `json:"pickup"`
+	Destination           string `json:"destination"`
+	PickupLandmarkID      string `json:"pickupLandmarkId,omitempty" doc:"Selected place ID for a pickup whose live name and address need resolving."`
+	DestinationLandmarkID string `json:"destinationLandmarkId,omitempty" doc:"Selected place ID for a destination whose live name and address need resolving."`
+	Service               string `json:"service"`
+	Payment               string `json:"payment"`
+	DriverID              string `json:"driverId"`
+	DriverName            string `json:"driverName"`
+	Pending               bool   `json:"pending" doc:"The driver app has not yet acknowledged this change."`
 }
 
 type Location struct {

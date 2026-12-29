@@ -29,6 +29,9 @@ func TestTripPlacesRoundTrip(t *testing.T) {
 		t.Fatal("duplicate trip")
 	}
 	got := admin.details(t, id)
+	if row := admin.board(t, map[string]string{"query": id}).Rows[0]; row.PickupLandmarkID != "place_A" || row.DestinationLandmarkID != "" {
+		t.Fatal("board must distinguish the linked landmark from a street address")
+	}
 	if len(got.PlacePoints) != 3 || got.PlacePoints[0].Point != req.PlacePoints[1].Point || got.Booking.PickupPoint != nil || got.Booking.Stops[0].Point != nil || got.Booking.DestinationPoint != nil || !reflect.DeepEqual(got.Booking.LandmarkIDs, req.Booking.LandmarkIDs) {
 		t.Fatal("lost place metadata or used it for pricing")
 	}
@@ -74,6 +77,37 @@ func TestTripPlacesRoundTrip(t *testing.T) {
 			t.Fatal("expired cache not removed")
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestBoardLandmarkReferences(t *testing.T) {
+	db := testDatabase(t)
+	admin := account(t, db, "dispatch")
+	req := guestBooking("")
+	req.Booking.Pickup = "West edmon"
+	req.Booking.Destination = "north g"
+	req.Booking.PickupPlaceID = "west_id"
+	req.Booking.DestinationPlaceID = "north_id"
+	id := admin.book(t, req)
+	row := func() rides.RideRow { return admin.board(t, map[string]string{"query": id}).Rows[0] }
+	if r := row(); r.PickupLandmarkID != "west_id" || r.DestinationLandmarkID != "north_id" {
+		t.Fatal("missing legacy place IDs on the board")
+	}
+	edit := rides.UpdateRide{Revision: revision(1), Booking: req.Booking}
+	edit.Booking.Pickup = "44 Sample Street, Edmonton, AB"
+	edit.Booking.Destination = "South door, loading bay"
+	edit.Booking.LandmarkIDs = []string{"north_id"}
+	admin.call(t, "PUT", dispatchPath+"/"+id, edit, 200)
+	if r := row(); r.PickupLandmarkID != "" || r.DestinationLandmarkID != "north_id" {
+		t.Fatal("explicit linked place must override text heuristics")
+	}
+	edit.Revision = revision(2)
+	edit.Booking.Destination = "Custom entrance"
+	edit.Booking.DestinationPlaceID = ""
+	edit.Booking.LandmarkIDs = nil
+	admin.call(t, "PUT", dispatchPath+"/"+id, edit, 200)
+	if r := row(); r.PickupLandmarkID != "" || r.DestinationLandmarkID != "" || r.Destination != "Custom entrance" {
+		t.Fatal("do not look up civic addresses or free text")
 	}
 }
 

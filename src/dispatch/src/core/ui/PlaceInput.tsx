@@ -23,7 +23,7 @@ export function usePlaceLabel(maps: Routing | undefined, id?: string) {
   const [result, set] = useState<{ maps: Routing; id: string; label?: string }>()
   const [attempt, retry] = useState(0)
   useEffect(() => {
-    if (!maps || !id || maps.label(id)) return
+    if (!maps || !id) return
     let current = true
     void maps.landmark(id).then((label) => {
       if (current) set({ maps, id, label })

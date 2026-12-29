@@ -1,9 +1,9 @@
 /// <reference types="google.maps" />
-import type { PlaceText } from '../models/places.ts'
+import { linkedPin, type PlaceText } from '../models/places.ts'
 import type { PlacePoint } from '../models/rides.ts'
 
 type Places = () => Promise<google.maps.PlacesLibrary>
-type Selection = { label?: string; point?: PlacePoint; pending?: Promise<void> }
+type Selection = { label?: string; point?: PlacePoint; pending?: Promise<void>; readers: number }
 
 function predictionText(p: google.maps.places.PlacePrediction) {
   const label = p.text.text.trim()
@@ -23,23 +23,30 @@ function predictionText(p: google.maps.places.PlacePrediction) {
   }
 }
 
-// Bound to the open trip. Only IDs, selected civic addresses and expiring
-// points cross the wire. Re-read landmark names from Places when reopening.
+// Reuse a live place while it is on the board or in the open trip. Never
+// persist the provider's business directory or query an unlinked address.
 export function googlePlaces(library: Places, center: google.maps.LatLngLiteral) {
   const selected = new Map<string, Selection>()
-  function resolve(id: string, landmark: boolean, prediction?: google.maps.places.PlacePrediction) {
-    const entry: Selection = selected.get(id) ?? {}
-    if (prediction) entry.label = predictionText(prediction).label
+  const displayed = new Map<string, Selection>()
+  function resolve(id: string, landmark: boolean, prediction?: google.maps.places.PlacePrediction, row = false) {
+    const entry: Selection = selected.get(id) ?? displayed.get(id) ?? { readers: 0 }
+    if (row) displayed.set(id, entry)
+    else selected.set(id, entry)
+    if (prediction) entry.label ??= predictionText(prediction).label
     if (entry.pending || (entry.point && (!landmark || entry.label))) return entry
-    selected.set(id, entry)
     const fetch = async () => {
       const place = prediction ? prediction.toPlace() : new (await library()).Place({ id })
-      const fields = landmark && !entry.label ? ['location', 'displayName', 'formattedAddress'] : ['location']
+      // An autocomplete business result may only include the street name.
+      // Get the numbered address in the same call as its coordinates.
+      const fields = !landmark ? ['location'] : prediction
+        ? ['location', 'formattedAddress']
+        : ['location', 'displayName', 'formattedAddress']
       await place.fetchFields({ fields })
-      if (!entry.label && landmark) {
-        const name = place.displayName?.trim()
+      if (landmark) {
+        const name = prediction?.mainText?.text.trim() || place.displayName?.trim() || prediction?.text.text.split(',')[0].trim()
         const address = place.formattedAddress?.trim()
-        entry.label = name && address && !address.startsWith(name) ? name + ', ' + address : address || name
+        if (address) entry.label = name && !address.startsWith(name) ? name + ', ' + address : address
+        else entry.label ??= name
       }
       const location = place.location?.toJSON()
       if (location && Number.isFinite(location.lat) && Number.isFinite(location.lng)) {
@@ -67,7 +74,22 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
 
   return {
     clearPlaces: () => selected.clear(),
-    label: (id: string) => selected.get(id)?.label,
+    label: (id: string) => selected.get(id)?.label ?? displayed.get(id)?.label,
+    // All visible occurrences of an ID share one request, including return
+    // trips. Releasing the last cell drops its reference, even after failure.
+    showLandmark(id: string, show: (label?: string) => void) {
+      const entry = displayed.get(id) ?? resolve(id, true, undefined, true)
+      entry.readers++
+      let active = true
+      void Promise.resolve(entry.pending).then(() => {
+        if (active) show(entry.label)
+      })
+      return () => {
+        active = false
+        entry.readers--
+        if (!entry.readers) displayed.delete(id)
+      }
+    },
     async landmark(id: string) {
       const entry = resolve(id, true)
       await entry.pending
@@ -105,11 +127,15 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
               /^(?:#|unit\s+|suite\s+)?\d/i.test(parts.label) &&
               !p.types.includes('establishment'))
           const landmark = !civic || parts.label.length > 300
+          // Keep a complete name supplied by dispatch for offline use. A
+          // partial query is neither an address nor a fleet location name.
+          const typed = input.trim()
+          const ownName = typed.localeCompare(parts.main.text.trim(), 'en', { sensitivity: 'accent' }) === 0
           return [
             {
               ...parts,
               landmark,
-              stop: { placeId: p.placeId, address: landmark ? input : parts.label },
+              stop: { placeId: p.placeId, address: !landmark ? parts.label : ownName ? typed : linkedPin },
               choose: () => resolve(p.placeId, landmark, p),
             },
           ]

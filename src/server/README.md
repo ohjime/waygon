@@ -40,7 +40,9 @@ Dispatch can send `routeEstimate` beside `booking` when creating or updating a r
 
 ## Reservation locations and permissions
 
-`POST /api/dispatch/rides` and `GET` / `PUT /api/dispatch/rides/{id}` support optional `placePoints` alongside `booking`. Pickup, stop and destination place IDs remain in the booking. Its optional `landmarkIds` identifies which of those IDs need a fresh name and address in Dispatch. For landmarks, only the dispatcher's own label persists. [Google's Places rules](https://developers.google.com/maps/documentation/places/web-service/policies) describe the trip-specific street address exception.
+`POST /api/dispatch/rides` and `GET` / `PUT /api/dispatch/rides/{id}` support optional `placePoints` alongside `booking`. Pickup, stop and destination place IDs remain in the booking. Its optional `landmarkIds` identifies which of those IDs need a fresh name and address in Dispatch. For landmarks, the dispatcher can specify a label for offline use and exports. A partial search is discarded. [Google's Places rules](https://developers.google.com/maps/documentation/places/web-service/policies) describe the trip-specific street address exception.
+
+`POST /api/dispatch/rides/search` returns optional `pickupLandmarkId` and `destinationLandmarkId` for these linked businesses. For older rides without `landmarkIds`, Dispatch recognizes a linked location with a short label that lacks a comma. Imported coordinates, civic addresses and free text need no business lookup.
 
 [Place points](src/features/rides/places.go) are disposable. A single transaction removes detached points and upserts selected coordinates with their original fetch times. Reads skip entries aged 28 days or more. The server purges them at startup and hourly. A copied point retains its age. The unlogged table can be rebuilt from place IDs after a database recovery. Keep its data out of backups and exports. These points never supply zone tests, permanent route pins or audit fields. See [Google Maps service terms, sections 1 and 15](https://cloud.google.com/maps-platform/terms/maps-service-terms).
 

@@ -15,7 +15,7 @@ import { AccountMenu } from './AccountMenu.tsx'
 import { Controls, Roster, Sidebar, Popup, narrowScreen } from './Controls.tsx'
 import { allRides, mergeSearch, newDraft, repeatBooking } from './format.ts'
 import { columnWidth, loadLayout, saveLayout, type ColumnView } from './columns.ts'
-import { RideTable } from './RideTable.tsx'
+import { RideTable, type RowAddresses } from './RideTable.tsx'
 import { Reservation } from './Reservation.tsx'
 import type { Guard, NextStep, SavedAction } from './useSave.ts'
 import { useBoard } from './useBoard.ts'
@@ -38,7 +38,6 @@ type Props = {
   onExpired: () => void
 }
 type Success = { action: SavedAction; ride: Revision }
-type RowAddresses = { version: number; pickup?: string; destination?: string }
 
 export function Rides({
   repository,
@@ -181,24 +180,8 @@ export function Rides({
   // Loading or failing to load Google must never opt the fleet into the
   // development provider. Wait for the fleet preference before loading an SDK.
   const localMaps = references?.settings.useLocalMaps === true
-  // Retain selected labels on this board only, for the revision just saved.
-  // Never fetch every row from Google or write display labels into the booking.
+  // The just-saved selection can display immediately, before the next board read.
   useLayoutEffect(() => setAddresses(new Map()), [route, localMaps, routing])
-  const displayBoard =
-    !localMaps && board && addresses.size
-      ? {
-          ...board,
-          rows: board.rows.map((row) => {
-            const entry = addresses.get(row.id)
-            if (entry?.version !== row.version) return row
-            return {
-              ...row,
-              pickup: entry.pickup ?? row.pickup,
-              destination: entry.destination ?? row.destination,
-            }
-          }),
-        }
-      : board
   const desk: Desk = {
     page,
     localMaps,
@@ -384,7 +367,8 @@ export function Rides({
             <Controls value={filters} search={filterRides} drivers={drivers} columnView={columnView} />
             <RideTable
               key={JSON.stringify(filters)}
-              board={displayBoard}
+              board={board}
+              addresses={addresses}
               loading={pending}
               failed={error}
               columnView={columnView}

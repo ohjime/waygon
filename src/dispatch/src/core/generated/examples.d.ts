@@ -2574,6 +2574,8 @@ export interface components {
             /** @enum {string} */
             billing: "open" | "closed" | "void";
             destination: string;
+            /** @description Selected place ID for a destination whose live name and address need resolving. */
+            destinationLandmarkId?: string;
             driverId: string;
             driverName: string;
             id: string;
@@ -2588,6 +2590,8 @@ export interface components {
             pickup: string;
             /** Format: date-time */
             pickupAt: string;
+            /** @description Selected place ID for a pickup whose live name and address need resolving. */
+            pickupLandmarkId?: string;
             /** @enum {string} */
             progress: "scheduled" | "en_route" | "arrived" | "in_progress" | "completed" | "canceled";
             service: string;

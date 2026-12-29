@@ -106,6 +106,8 @@ export type RideWrite = Draft & { routeEstimate?: DrivingEstimate; allowPendingF
 export type Revision = { id: string; version: number }
 type Ride = Revision & { pickupAt: string; progress: Progress; billing: Billing; driverId: string }
 export type RideRow = Ride & {
+  pickupLandmarkId?: string
+  destinationLandmarkId?: string
   pendingEstimate?: boolean
   driverName: string
   pickup: string

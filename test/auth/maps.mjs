@@ -21,6 +21,14 @@ export function fakeMaps() {
         await new Promise((resolve) => { window.finishLookup = resolve })
         return { suggestions: [] }
       }
+      if (input === 'West edmon') {
+        return { suggestions: [{ placePrediction: {
+          placeId: 'POI_west', types: ['establishment'],
+          mainText: { text: 'West Edmonton Mall' },
+          text: { text: 'West Edmonton Mall, Sample Avenue, Edmonton, AB' },
+          toPlace() { return new Place({id: this.placeId}) },
+        } }] }
+      }
       if (input === 'North Ga' || input === '7027') {
         const matches = input === 'North Ga'
           ? ['Northgate Centre', 'Sample Clinic at Northgate', 'The North Gate', 'Northgate Plaza', 'Centre Northgate West']
@@ -91,6 +99,12 @@ export function fakeMaps() {
       if (this.id === 'POI_0') {
         this.displayName = 'Northgate Centre'
         this.formattedAddress = '137 Avenue NorthWest, Edmonton, AB, Canada'
+      }
+      if (this.id === 'POI_west') {
+        this.displayName = 'West Edmonton Mall'
+        this.formattedAddress = '125 Sample Avenue, Edmonton, AB, Canada'
+        this.location = { toJSON: () => ({ lat: 53.52, lng: -113.61 }) }
+        return
       }
       this.location = { toJSON: () => ({ lat: 53.55, lng: -113.49 }) }
     }
@@ -660,6 +674,7 @@ async function checkSavedPlaces(page, base, pickup) {
   assert(ride.fare.routePriced && !ride.reviewFare && !ride.fare.pendingEstimate)
   assert.equal(ride.events.length, 1)
   assert.equal(ride.booking.pickupPlaceId, 'POI_0')
+  assert.equal(ride.booking.pickup, 'Saved map pin')
   assert.deepEqual(ride.booking.landmarkIds, ['POI_0'])
   assert.equal(ride.booking.destinationPlaceId, 'place_c')
   assert.equal(ride.booking.stops[0].placeId, 'place_b')
@@ -670,6 +685,9 @@ async function checkSavedPlaces(page, base, pickup) {
   assert(!JSON.stringify(ride.events).includes('Northgate Centre'))
   await page.reload()
   await page.getByLabel('Search rides').fill(id)
+  const row = page.getByRole('row').filter({hasText:id})
+  await row.getByText(selected, {exact:true}).waitFor()
+  assert.equal(await row.locator('[data-column="Pick-Up"]').getAttribute('title'), selected)
   await page.getByRole('button', {name:id, exact:true}).click()
   const sheet = page.getByRole('dialog', {name:'Reservation',exact:true})
   const field = sheet.getByRole('combobox', {name:'Pickup Location *',exact:true})
@@ -716,6 +734,43 @@ async function checkSavedPlaces(page, base, pickup) {
   const recovered = await read()
   assert(!recovered.fare.pendingEstimate && !recovered.reviewFare)
   assert.equal(recovered.fare.charges.total, 2888)
+  // Pick two businesses, including a prediction without the street number.
+  // A saved driver label must never detach the destination from its place.
+  await page.getByRole('button', {name:id, exact:true}).click()
+  await field.fill('West edmon')
+  await sheet.getByRole('option', {name:/West Edmonton Mall/}).first().click()
+  const west = 'West Edmonton Mall, 125 Sample Avenue, Edmonton, AB, Canada'
+  assert.equal(await field.inputValue(), west)
+  const destination = sheet.getByRole('combobox', {name:'Destination',exact:true})
+  await destination.fill('North Ga')
+  await sheet.getByRole('listbox').getByRole('option').first().click()
+  assert.equal(await destination.inputValue(), selected)
+  await sheet.getByText('Driver location labels',{exact:true}).click()
+  await sheet.getByLabel('Destination label for driver').fill('Main entrance by the flagpole')
+  await update.click()
+  await sheet.waitFor({state:'detached'})
+  const updated = await read()
+  assert.equal(updated.booking.pickup, 'Saved map pin')
+  assert.equal(updated.booking.destination, 'Main entrance by the flagpole')
+  assert.equal(updated.booking.pickupPlaceId, 'POI_west')
+  assert.equal(updated.booking.destinationPlaceId, 'POI_0')
+  assert.deepEqual(updated.booking.landmarkIds, ['POI_0','POI_west'])
+  assert.deepEqual(updated.placePoints.map(p => [p.placeId,p.latitude,p.longitude]).sort(), [
+    ['POI_0',53.55,-113.49], ['POI_west',53.52,-113.61], ['place_b',53.55,-113.49],
+  ])
+  await page.reload()
+  await page.getByLabel('Search rides').fill(id)
+  await row.getByText(west,{exact:true}).waitFor()
+  await row.getByText(selected,{exact:true}).waitFor()
+  assert.equal(await row.locator('[data-column="Pick-Up"]').getAttribute('title'), west)
+  assert.equal(await row.locator('[data-column="Drop-Off"]').getAttribute('title'), selected)
+  await page.getByRole('button', {name:id,exact:true}).click()
+  await sheet.locator('.ow-route-pin').nth(2).waitFor({state:'attached'})
+  assert.equal(await field.inputValue(), west)
+  assert.equal(await destination.inputValue(), selected)
+  assert(await update.isDisabled())
+  await sheet.getByRole('button', {name:'Close',exact:true}).last().click()
+  await sheet.waitFor({state:'detached'})
   console.log('Anonymous quotes, automatic driving estimates, early submit, route edits and pending fare recovery passed.')
 }
 

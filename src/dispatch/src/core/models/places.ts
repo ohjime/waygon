@@ -3,6 +3,10 @@ import type { Booking } from './rides.ts'
 export type TextMatch = { startOffset: number; endOffset: number }
 export type PlaceText = { text: string; matches?: readonly TextMatch[] }
 
+// A pin has its own durable ID. Never turn an unfinished search into an
+// instruction for the driver when the provider's live name is unavailable.
+export const linkedPin = 'Saved map pin'
+
 export function placeIds(b: Booking): string[] {
   const ids = [b.pickupPlaceId, ...(b.stops ?? []).map((s) => s.placeId), b.destinationPlaceId]
   return [...new Set(ids.filter((id): id is string => !!id))]

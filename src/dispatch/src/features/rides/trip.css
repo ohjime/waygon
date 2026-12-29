@@ -10,6 +10,18 @@
   color: var(--quiet);
   font-size: 11px;
 }
+.ow-driver-labels {
+  margin: 5px 0 9px;
+  font-size: 12px;
+}
+.ow-driver-labels summary {
+  color: var(--link);
+  cursor: pointer;
+}
+.ow-driver-labels p {
+  margin: 6px 0;
+  color: var(--quiet);
+}
 .ow-book-grid .ow-route-actions .desk-link {
   font-size: 11px;
 }

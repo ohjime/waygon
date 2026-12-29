@@ -5104,6 +5104,10 @@
           "destination": {
             "type": "string"
           },
+          "destinationLandmarkId": {
+            "description": "Selected place ID for a destination whose live name and address need resolving.",
+            "type": "string"
+          },
           "driverId": {
             "type": "string"
           },
@@ -5136,6 +5140,10 @@
           },
           "pickupAt": {
             "format": "date-time",
+            "type": "string"
+          },
+          "pickupLandmarkId": {
+            "description": "Selected place ID for a pickup whose live name and address need resolving.",
             "type": "string"
           },
           "progress": {
