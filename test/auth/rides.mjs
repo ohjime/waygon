@@ -58,6 +58,12 @@ export async function previewFixtures(context) {
     }
   })
   const directory = directoryFixtures(drivers)
+  const van = directory.find(v => v.kind === 'vehicle')
+  directory.push({ ...van, id: 'V12', data: {
+    ...van.data, name: 'Van 12', plate: 'TEST-12', reference: 'Unit 112', driverId: undefined,
+  } })
+  const settings = previewSettings(true)
+  settings.billing.commission = { enabled: true, subtotal: 4200, waiting: 3000, tolls: 0, tips: 10000, adjustment: 0 }
   const members = [
     { id: 'D12', role: 'driver', version: 1, pending: true, username: 'sample-D12',
       profile: { name: 'Driver', lastName: 'D12', reference: 'D12', email: 'D12@example.test' } },
@@ -122,12 +128,27 @@ export async function previewFixtures(context) {
       return route.fulfill({json:{service,source:service,rates,distanceMeters,durationMinutes,passengers,surcharges:[],
         charges:{subtotal,tax,total:subtotal+tax,discount:0,waiting:0,tolls:0,surcharges:0,tip:0}}})
     }
+    if (path.startsWith('/api/dispatch/drivers/')) {
+      const [, , , , id, tab] = path.split('/')
+      const member = members.find(m => m.role === 'driver' && m.id === id)
+      if (!member) return route.fulfill({status:404,json:{}})
+      if (tab === 'ratings') return route.fulfill({json:{count:2,average:4.5,items:[
+        {rideId:'RES-OW1006',stars:5,comment:'On time and helpful.',at:'2026-12-23T21:35:00Z'},
+        {rideId:'RES-OW1013',stars:4,comment:'',at:'2026-12-18T17:35:00Z'},
+      ]}})
+      if (tab==='history') return route.fulfill({json:{zone:'America/Edmonton',rides:[],online:[]}})
+      const selected=directory.find(v=>v.kind==='vehicle'&&v.data.driverId===id)
+      return route.fulfill({json:{...member,photo:'',vehicleId:selected?.id??'',details:{
+        city:'Edmonton',state:'AB',number:'Unit '+id,employment:'Employee',fullTime:true,
+        documents:[{type:'Commercial licence',number:'SAMPLE-'+id,expires:'2028-10-21'}],
+      }}})
+    }
     if(path==='/api/dispatch/members')return route.fulfill({json:{members}})
     if (path === '/api/dispatch/requests') return route.fulfill({ json: { requests: [] } })
     if (path === '/api/dispatch/uploads') return route.fulfill({ json: {
       batches: [{ at: '2026-12-23T18:05:00Z', author: 'Dispatcher', ids: records.slice(0, 4).map(r => r.id) }],
     } })
-    if (path === '/api/dispatch/settings') return route.fulfill({ json: previewSettings(true) })
+    if (path === '/api/dispatch/settings') return route.fulfill({ json: settings })
     if (path === '/api/dispatch/directory') return route.fulfill({ json: { records: directory } })
     if (path === '/api/dispatch/billing/processor') return route.fulfill({ json: { enabled: false } })
     if (path === '/api/dispatch/connections') {
@@ -139,12 +160,29 @@ export async function previewFixtures(context) {
     }
     if (path === '/api/dispatch/billing/search') return route.fulfill({ json: ledgerFixture(req.postDataJSON()) })
     if(path==='/api/dispatch/pricing')return route.fulfill({json:{rules:[service,group,coupon,...zones]}})
+    if(path==='/api/dispatch/reports/weekly'){
+      const amounts=[
+        [31525,68350,72140,42450,88400,93500,54600],
+        [26750,51625,81200,68350,57500,79325,48000],
+        [22000,52450,65000,47125,63500,75400,32000],
+        [44125,78000,95300,65250,77600,63300,33200],
+        [30000,74350,85500,66100,69250,81500,31700],
+        [21400,70000,69300,45000,62300,87600,22000],
+      ]
+      const date=d=>new Date(Date.UTC(2026,11,20+d)).toISOString().slice(0,10)
+      const weeks=amounts.map((daily,i)=>({
+        from:date(-i*7),to:date(6-i*7),daily,billed:daily.reduce((a,b)=>a+b,0),
+        completed:[94,83,79,96,88,81][i],canceled:8-i,riderCanceled:0,
+        dispatchCanceled:7-i,driverCanceled:1,automaticCanceled:0,newCustomers:11+i,returningCustomers:42-i,
+      }))
+      return route.fulfill({json:{zone:'America/Edmonton',weeks}})
+    }
     if (path.startsWith('/api/dispatch/reports')) {
       const run = {
         id: 'weekly-1', author: 'Dispatcher', at: '2026-12-23T18:05:00Z', kind: 'weekly',
         from: '2026-12-07', to: '2026-12-20', zone: 'America/Edmonton',
       }
-      if (path === '/api/dispatch/reports') return route.fulfill({ json: { runs: [run] } })
+      if (path === '/api/dispatch/reports') return route.fulfill({ json: { runs: [{...run,id:'driver-1',kind:'drivers'},{...run,id:'trips-1',kind:'trips'},run] } })
       return route.fulfill({ json: { ...run, lines: ['2026-12-07', '2026-12-14'].map((label, i) => ({
         label, rides: 10+i, completed: 9+i, canceled: 1, passengers: 13+i, billed: 21000+1500*i,
         settled: 21000+1500*i, tax: 1000+70*i, disputed: 0, lost: 0, commission: 0, paidOut: 0,
@@ -174,7 +212,21 @@ export async function captureRides(page, capture) {
     Object.fromEntries(rows.map(row => [row.dataset.status, getComputedStyle(row).backgroundColor])),
   )
   assert.deepEqual(Object.keys(colors).sort(), [...previewStatuses].sort())
-  assert.equal(new Set(Object.values(colors)).size, previewStatuses.length)
+  const statusColor = {
+    assigned:'rgb(229, 251, 229)',unassigned:'rgb(255, 255, 255)',en_route:'rgb(255, 255, 226)',
+    arrived:'rgb(255, 239, 209)',in_progress:'rgb(255, 231, 226)',completed:'rgb(223, 242, 251)',canceled:'rgb(237, 235, 230)',
+  }
+  assert.deepEqual(colors,statusColor)
+  for(const status of previewStatuses){
+    const row=table(page).locator('tbody tr[data-status="'+status+'"]').first()
+    await row.click()
+    const selector=dialog(page).getByLabel('Reservation status')
+    assert.equal(await selector.evaluate(el=>getComputedStyle(el).backgroundColor),statusColor[status==='unassigned'?'assigned':status],status)
+    assert.equal(await row.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(0, 83, 128)')
+    await page.keyboard.press('Escape')
+    await dialog(page).waitFor({state:'detached'})
+  }
+  await page.mouse.move(310,10)
   const nav = page.locator('.ow-sidebar')
   await page.evaluate(() => document.fonts.ready)
   assert.equal((await nav.boundingBox()).width, 200)
@@ -219,9 +271,34 @@ export async function captureRides(page, capture) {
   for (const [width, height, suffix] of [[1316, 915, ''], [390, 844, '-phone']]) {
     await page.setViewportSize({ width, height })
     await button(page, 'New Booking').click()
-    await page.getByRole('dialog', { name: 'New Booking' }).waitFor()
+    const draft = page.getByRole('dialog', { name: 'New Booking' })
+    await draft.waitFor()
     await capture(page, 'booking' + suffix, width, height)
+    assert.equal(await draft.getByText(/Preview driving route|Manual estimate|Edit measurements/).count(), 0)
+    assert.equal(await draft.locator('canvas,.street-map,.ow-route-pin').count(), 0)
+    const external = draft.getByLabel('External Trip ID', { exact: true })
+    const positions = await Promise.all([draft.getByLabel('Pickup Date/Time *'), external, draft.getByLabel('Pickup Location *')].map(async field => (await field.boundingBox()).y))
+    assert(positions[0] < positions[1] && positions[1] < positions[2])
+    await external.fill('SAMPLE-DRAFT')
+    const discard = page.getByRole('dialog', { name: 'Discard booking draft?' })
+    await button(draft, 'Close new booking').click()
+    await discard.waitFor()
+    await capture(page, 'booking-unsaved' + suffix, width, height)
+    await button(discard, 'Keep editing').click()
+    assert.equal(await external.inputValue(), 'SAMPLE-DRAFT')
+    if (width > 1000) {
+      await page.mouse.click(width - 20, 180)
+      await button(discard, 'Close').click()
+      assert.equal(await external.inputValue(), 'SAMPLE-DRAFT')
+    }
     await page.keyboard.press('Escape')
+    await discard.waitFor()
+    await page.keyboard.press('Escape')
+    await discard.waitFor({ state: 'detached' })
+    assert.equal(await external.inputValue(), 'SAMPLE-DRAFT')
+    await button(draft, 'Cancel').click()
+    await button(discard, 'Discard draft').click()
+    await draft.waitFor({ state: 'detached' })
     const reading = page.waitForResponse(r => r.url().endsWith('/api/dispatch/route') && r.ok())
     await button(page, 'RES-OW1002').click()
     const sheet = dialog(page)
@@ -319,6 +396,12 @@ export async function captureRides(page, capture) {
     r.fulfill({ json: { ...previewSettings(true), dispatchOnly: true } }),
   )
   await staff.setViewportSize({ width: 1316, height: 915 })
+  await staff.goto(new URL('/#/drivers', page.url()).href)
+  await button(staff, 'Driver D1').click()
+  const driverSheet = staff.getByRole('dialog', { name: 'Driver: Driver D1' })
+  await button(driverSheet, 'Commissions').click()
+  await driverSheet.getByText('Commissions are disabled.').waitFor()
+  await button(driverSheet, 'Cancel').click()
   await staff.goto(new URL('/#/customers', page.url()).href)
   await button(staff, 'Passenger P1').click()
   const customer = staff.getByRole('dialog', { name: 'Edit Customer' })
@@ -363,12 +446,55 @@ export async function captureRides(page, capture) {
   await page.setViewportSize({width:1280,height:820})
   await go('pricing/serviceLevels/van')
   await page.getByRole('form',{name:'Service level settings'}).waitFor()
-  await capture(page,'service-wide',1920,968)
-  await capture(page,'service-level',1280,820)
+  const editor=page.getByRole('form',{name:'Service level settings'})
+  const zone=editor.getByRole('combobox',{name:'Zone',exact:true})
+  await zone.selectOption('z1')
+  await editor.locator('.street-map[aria-busy="false"]').waitFor()
+  for(const width of [1580,1280,1024,992,991,900,768,390,320]){
+    await page.setViewportSize({width,height:844})
+    const price=await editor.getByText('Pricing (CAD)',{exact:true}).boundingBox()
+    const coverage=await editor.getByText('Coverage Zone',{exact:true}).boundingBox()
+    const map=await editor.locator('.pricing-map').boundingBox()
+    assert.equal(map.height,300)
+    assert.equal(Math.abs(price.y-coverage.y)<2,width>=992,'pricing columns at '+width)
+    assert.equal(coverage.x>price.x,width>=992,'coverage beside rates at '+width)
+    assert.ok(await editor.locator('.price-body').evaluate(n=>n.scrollWidth<=n.clientWidth),'service overflow '+width)
+  }
+  await page.mouse.move(1, 1)
+  for (const [name, width, height] of [['service-wide', 1920, 968], ['service-level', 1280, 820], ['service-level-phone', 390, 844]]) {
+    // Resizing changes the map bounds. Wait for the new roads before capture.
+    await Promise.all([roads(), page.setViewportSize({ width, height })])
+    await editor.locator('.street-map[aria-busy="false"]').waitFor()
+    await capture(page, name, width, height)
+  }
+  await zone.scrollIntoViewIfNeeded()
+  await capture(page,'service-zone-phone',390,844)
+  await button(page,'Rates').last().click()
+  await editor.getByRole('combobox',{name:'Rate Group',exact:true}).selectOption('regional')
+  for(const width of [320,390,760,991,992,1280]){
+    await page.setViewportSize({width,height:844})
+    const rates=editor.locator('.service-rates .desk-table-scroll')
+    assert(await rates.evaluate(el=>el.scrollWidth<=el.clientWidth),'service rates table at '+width)
+  }
+  await capture(page,'service-rates-phone',390,844)
+  await capture(page,'service-rates',1280,820)
   await button(page,'Vehicles').last().click()
   await page.getByText('Vehicle Requirements',{exact:true}).waitFor()
+  for(const width of [320,390,760,991,992,1280]){
+    await page.setViewportSize({width,height:844})
+    const [types,requirements]=await editor.locator('.service-vehicles section').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect()))
+    assert.equal(requirements.x>types.x,width>=992,'vehicle columns at '+width)
+    assert(await editor.locator('.price-body').evaluate(el=>el.scrollWidth<=el.clientWidth),'vehicle requirements at '+width)
+  }
   await capture(page,'service-vehicles',1280,820)
   await capture(page,'service-vehicles-phone',390,844)
+  await button(page,'Basic').click()
+  assert.equal(await zone.inputValue(),'z1')
+  await zone.selectOption('')
+  // Discard local fixture changes before leaving the pricing page.
+  page.once('dialog', d=>d.accept())
+  await button(page,'‹ Back').click()
+  await editor.waitFor({state:'detached'})
   await page.setViewportSize({width:1280,height:820})
   await go('pricing/rateGroups/regional/rates')
   await button(page,'Central pickup').waitFor()
@@ -393,11 +519,37 @@ export async function captureRides(page, capture) {
   await capture(page,'coupon',1000,820)
   await go('reports')
   await button(page,'View Report History').waitFor()
+  await page.getByRole('article').nth(5).waitFor()
+  assert.equal(await page.locator('.report-chart svg').count(),6)
+  assert.equal(await page.locator('.report-chart circle').count(),42)
+  assert.deepEqual(await page.getByLabel('Report type').locator('option').allTextContents(),['Ride Summary','Driver Summary'])
   await capture(page,'reports',1180,815)
+  const chart = page.locator('.report-chart').first()
+  const pointer = chart.locator('rect')
+  const caption = chart.locator('figcaption')
+  await pointer.nth(3).click()
+  assert.equal(await caption.innerText(),'December 23, 2026 · $424.50')
+  await pointer.nth(4).hover()
+  assert.equal(await caption.innerText(),'December 24, 2026 · $884.00')
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await caption.innerText(),'December 25, 2026 · $935.00')
+  await page.keyboard.press('Escape')
+  assert.equal(await caption.innerText(),'Daily Revenue')
+  await page.mouse.move(24,10)
   await capture(page,'reports-phone',390,844)
+  await pointer.nth(1).tap()
+  assert.equal(await caption.innerText(),'December 21, 2026 · $683.50')
   await page.setViewportSize({width:1316,height:915})
   await button(page, 'View Report History').click()
-  await page.getByLabel('Saved reports').getByRole('button', { name: /Weekly/ }).click()
+  const history = page.getByRole('dialog',{name:'Report History'})
+  await history.getByRole('button',{name:/View Weekly/}).waitFor()
+  await capture(page,'report-history',1316,915)
+  for (const width of [1280,768,751,675,641,390,320]) {
+    await page.setViewportSize({width,height:844})
+    assert(await history.locator('.desk-table-scroll').evaluate(n=>n.scrollWidth<=n.clientWidth),'history download visible at '+width)
+  }
+  await capture(page,'report-history-phone',390,844)
+  await history.getByRole('button',{name:/View Weekly/}).click()
   await page.getByText('Completed / booked').waitFor()
   await capture(page, 'report-details', 1316, 915)
   await capture(page, 'report-details-phone', 390, 844)
@@ -411,8 +563,8 @@ export async function captureRides(page, capture) {
     await page.setViewportSize({width,height})
     const marker = page.locator('.map-desk [data-vehicle="available"]').first()
     await marker.click()
-    const profile = page.getByRole('dialog', { name: 'Edit Driver' })
-    await assertSheet(profile)
+    const profile = page.getByRole('dialog', { name: /^Driver: / })
+    await assertSheet(profile,780)
     await profile.locator('.street-map[aria-busy="false"]').waitFor()
     await capture(page, 'map-driver' + suffix, width, height)
     await button(profile,'Details').click()
@@ -474,6 +626,23 @@ async function checkMobileNavigation(page) {
   const expand = button(sidebar, 'Expand')
   const collapse = button(sidebar, 'Collapse')
   await collapse.waitFor()
+  const checkBillingHover = async () => {
+    const current = button(sidebar, 'Unsettled')
+    const other = button(sidebar, 'Settled')
+    await page.mouse.move(310, 12)
+    const background = item => item.evaluate(n => getComputedStyle(n).backgroundColor)
+    const colors = [await background(current), await background(other)]
+    await other.hover()
+    colors.push(await background(other))
+    await current.hover()
+    colors.push(await background(current))
+    assert.equal(new Set(colors).size, 4, 'Both selected and unselected billing pages have distinct hover colors')
+  }
+  await button(sidebar, 'Billing').click()
+  await button(sidebar, 'Unsettled').click()
+  await checkBillingHover()
+  await button(sidebar, 'Rides').click()
+  await button(sidebar, 'All').click()
   await page.setViewportSize({ width: 390, height: 844 })
   await expand.waitFor()
   const rail = await sidebar.boundingBox()
@@ -525,6 +694,7 @@ async function checkMobileNavigation(page) {
     assert.ok(box.y>=0&&box.y+box.height<=844)
     await flyout.getByRole('button').first().click()
     await flyout.waitFor()
+    if (group === 'Billing') await checkBillingHover()
     assert.equal((await sidebar.boundingBox()).width,rail.width)
     await title.click()
     await flyout.waitFor({state:'hidden'})
@@ -555,6 +725,45 @@ export async function checkRides(context, base) {
   assert.equal(await booking.getByText('Booking Agent').count(), 0)
   assert.equal((await booking.locator('footer').boundingBox()).height, 42)
   await page.keyboard.press('Escape')
+  await booking.waitFor({ state: 'detached' })
+  // Hash navigation and native reload use the browser's leave-page dialogs.
+  // Cancel both and verify that only an explicit discard releases the guard.
+  await newBooking.click()
+  const pickupDraft = booking.getByLabel('Pickup Location *', { exact: true })
+  await pickupDraft.fill('Test Plaza')
+  const current = page.url()
+  for (const target of ['confirm', 'beforeunload']) {
+    const prompt = page.waitForEvent('dialog')
+    await page.evaluate((type) => {
+      setTimeout(() => {
+        if (type === 'confirm') location.hash = '#/reports'
+        else location.reload()
+      }, 0)
+    }, target)
+    const native = await prompt
+    await native.dismiss()
+    assert.equal(native.type(), target)
+    await page.waitForURL(current)
+    assert.equal(await pickupDraft.inputValue(), 'Test Plaza')
+  }
+  await button(booking, 'Close new booking').click()
+  await button(page.getByRole('dialog', { name: 'Discard booking draft?' }), 'Discard draft').click()
+  await booking.waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), true)
+  // An incomplete search or time edit lives in its control until selection.
+  for (const [field, text] of [['Search existing passengers', 'Sam'], ['Pickup minute', '71']]) {
+    await newBooking.click()
+    assert.equal(await pickupDraft.inputValue(), '')
+    const entry = booking.getByLabel(field, { exact: true })
+    await entry.fill(text)
+    await page.mouse.click(1200, 200)
+    const prompt = page.getByRole('dialog', { name: 'Discard booking draft?' })
+    await button(prompt, 'Keep editing').click()
+    assert.equal(await entry.inputValue(), text)
+    await button(booking, 'Close new booking').click()
+    await button(prompt, 'Discard draft').click()
+    await booking.waitFor({ state: 'detached' })
+  }
   const details = dialog(page)
   await openDrawer(rows.nth(1), details, 'right')
   await page.emulateMedia({ reducedMotion: 'reduce' })

@@ -115,6 +115,11 @@ CREATE TABLE IF NOT EXISTS ride_ratings(
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(ride_id,by_driver)
 );
+-- Keep feedback attached to the rated driver through later dispatch corrections.
+-- Older records carried only a trip ID. Capture the existing assignment once.
+ALTER TABLE ride_ratings ADD COLUMN IF NOT EXISTS driver_id uuid REFERENCES ride_drivers;
+UPDATE ride_ratings a SET driver_id=r.driver_id FROM rides r WHERE r.id=a.ride_id AND a.driver_id IS NULL;
+CREATE INDEX IF NOT EXISTS ratings_by_driver ON ride_ratings(driver_id,created_at DESC,ride_id) WHERE NOT by_driver;
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS stops_done integer NOT NULL DEFAULT 0;
 
 
@@ -145,3 +150,34 @@ CREATE UNLOGGED TABLE IF NOT EXISTS ride_place_points (
     PRIMARY KEY (ride_id, place_id)
 );
 CREATE INDEX IF NOT EXISTS ride_place_expiry ON ride_place_points(fetched_at);
+
+-- One interval per shift. Ordinary heartbeats have no history write. A
+-- missing sign-out expires at the same 45-second boundary as live dispatch.
+CREATE TABLE IF NOT EXISTS driver_shifts (
+ driver_id uuid NOT NULL REFERENCES ride_drivers,
+ started_at timestamptz NOT NULL,
+ ended_at timestamptz,
+ PRIMARY KEY (driver_id,started_at),
+ CHECK (ended_at IS NULL OR ended_at>=started_at)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS driver_shift_open ON driver_shifts(driver_id) WHERE ended_at IS NULL;
+INSERT INTO driver_shifts(driver_id,started_at)
+ SELECT id,last_seen FROM ride_drivers WHERE last_seen>now()-interval '45 seconds'
+ ON CONFLICT DO NOTHING;
+CREATE OR REPLACE FUNCTION track_driver_shift() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF OLD.last_seen IS NOT NULL THEN
+    UPDATE driver_shifts SET ended_at=greatest(started_at,least(clock_timestamp(),OLD.last_seen+interval '45 seconds'))
+      WHERE driver_id=NEW.id AND ended_at IS NULL;
+ END IF;
+ IF NEW.last_seen IS NOT NULL THEN
+    INSERT INTO driver_shifts(driver_id,started_at) VALUES(NEW.id,NEW.last_seen);
+ END IF;
+ RETURN NULL;
+END;
+$$;
+CREATE OR REPLACE TRIGGER record_driver_shift AFTER UPDATE OF last_seen ON ride_drivers
+ FOR EACH ROW WHEN (
+  (OLD.last_seen IS NULL AND NEW.last_seen IS NOT NULL) OR
+  (OLD.last_seen IS NOT NULL AND (NEW.last_seen IS NULL OR NEW.last_seen >= OLD.last_seen+interval '45 seconds'))
+ ) EXECUTE FUNCTION track_driver_shift();

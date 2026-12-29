@@ -144,7 +144,7 @@ export async function assertSheet(sheet, width = 855) {
   const [vw, vh] = layout.viewport
   assert.deepEqual(layout, {
     side: 'right', right: vw, top: 0,
-    width: width === 855 ? Math.min(vw, 1248, Math.max(width, Math.round(vw * 0.65))) : Math.min(width, vw),
+    width: width === 855 || width===780 ? Math.min(vw, 1248, Math.max(width, Math.round(vw * 0.65))) : Math.min(width, vw),
     height: vh,
     viewport: [vw, vh], header: 0, footer: vh, clipped: false, tabsAboveFields:true,
   }, await sheet.getAttribute('aria-label'))
@@ -175,6 +175,7 @@ async function checkRestrictedDirectory(context, api) {
     const settings = await (await r.fetch()).json()
     await r.fulfill({ json: { ...settings, dispatchOnly:true } })
   })
+  await page.route(api + 'drivers/D1', r=>r.fulfill({json:{...members[0],details:{},vehicleId:'V1',photo:''}}))
   await page.route(api + 'members', r => r.fulfill({json:{members}}))
   await page.route(api + 'directory', r => r.fulfill({json:{records}}))
   await page.route(api + 'billing/processor?*', r => r.fulfill({json:{
@@ -210,16 +211,22 @@ async function checkRestrictedDirectory(context, api) {
       assert(await list.locator('.desk-table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth), label + ' table overflow at ' + width)
     }
     if (label === 'Driver') {
-      assert.equal(await createButton(list, label).count(),0)
+      assert.equal(await createButton(list, label).count(),1)
       await list.getByRole('combobox', {name:'Driver status filter'}).selectOption('suspended')
       assert.equal(await list.locator('tbody tr').count(),1)
       assert.equal(await button(list,'Driver D1').count(),0)
       await list.getByRole('combobox', {name:'Driver status filter'}).selectOption('all')
       await list.locator('tbody td').nth(1).click()
-      const sheet = dialog(page,'Driver')
+      const sheet = dialog(page,'Driver: Driver D1')
+      assert(await sheet.getByLabel('First Name',{exact:true}).isEditable())
+      assert(await sheet.getByRole('combobox',{name:'Vehicle',exact:true}).isEnabled())
+      await sheet.getByLabel('First Name',{exact:true}).fill('Edited')
+      assert(await button(sheet,'Save').isEnabled())
       await button(sheet,'Details').click()
-      assert(await sheet.getByLabel('Keycloak username').isDisabled())
+      assert(await sheet.getByLabel('Keycloak username').evaluate(n=>n.readOnly))
       await page.keyboard.press('Escape')
+      await button(page,'Discard').click()
+      await sheet.waitFor({state:'detached'})
     }
   }
   await goto('customers')
@@ -250,6 +257,8 @@ async function checkRestrictedDirectory(context, api) {
   assert(await booking.getByLabel('First Name *',{exact:true}).evaluate(el => el.readOnly))
   assert(await booking.getByLabel('Customer\'s Notes').isEditable())
   await page.keyboard.press('Escape')
+  await button(dialog(page, 'Discard booking draft?'), 'Discard draft').click()
+  await booking.waitFor({state:'detached'})
   await page.close()
   assert.deepEqual(requests,[])
 }
@@ -402,9 +411,10 @@ export async function captureSheets(page, capture) {
     await createButton(page, label).click()
     await show('Add ' + label, stem + '-create')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
-    await openDrawer(button(page, example), dialog(page, 'Edit ' + label), 'right')
+    const heading=label==='Driver'?'Driver: '+example:'Edit '+label
+    await openDrawer(button(page, example), dialog(page, heading), 'right')
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    const sheet = dialog(page, 'Edit ' + label)
+    const sheet = dialog(page, heading)
     if (label === 'Customer') {
       await button(sheet, 'Billing').click()
       await sheet.getByText(/Stripe is off/).waitFor()
@@ -417,15 +427,43 @@ export async function captureSheets(page, capture) {
       await button(sheet, 'Details').click()
       assert.ok(await sheet.getByLabel('Keycloak username').evaluate(el => el.readOnly))
       await capture(page, 'driver-access', 1316, 915)
+      await button(sheet,'Commissions').click()
+      const useFleet = sheet.getByLabel('Use fleet commission rates')
+      const subtotal = sheet.getByLabel('Subtotal (%)', {exact:true})
+      assert(await useFleet.isChecked())
+      assert(await subtotal.isDisabled())
+      assert.equal(await subtotal.inputValue(), '42.00')
+      await useFleet.uncheck()
+      await subtotal.fill('35.50')
+      await button(sheet,'Public Profile').click()
+      await button(sheet,'Commissions').click()
+      assert.equal(await subtotal.inputValue(), '35.50')
+      await capture(page,'driver-commissions',1316,915)
+      await capture(page,'driver-commissions-phone',390,844)
+      await useFleet.check()
+      assert.equal(await subtotal.inputValue(), '42.00')
+      assert(await button(sheet,'Save').isDisabled())
+      await button(sheet,'Ratings').click()
+      await sheet.getByText(/4.5 out of 5/).waitFor()
+      await capture(page,'driver-ratings',1316,915)
+      await capture(page,'driver-ratings-phone',390,844)
+      await button(sheet,'Reports').click()
+      assert.equal(await button(sheet,'Download (CSV)').count(),2)
+      await capture(page,'driver-reports',1316,915)
+      await capture(page,'driver-reports-phone',390,844)
+      await page.setViewportSize({width:1316,height:915})
       await button(sheet, 'Public Profile').click()
       await sheet.locator('.street-map[aria-busy="false"] [data-vehicle="available"]').waitFor()
       await sheet.getByText('TEST-1', { exact: true }).waitFor()
+      const available = sheet.getByRole('combobox', { name: 'Add a vehicle', exact: true })
+      assert(await available.isEnabled())
+      assert(await sheet.getByRole('combobox', { name: 'Vehicle', exact: true }).isDisabled())
       await page.setViewportSize({ width: 1920, height: 968 })
-      await assertSheet(sheet)
+      await assertSheet(sheet,780)
       await capture(page, 'driver-wide', 1920, 968)
       await page.setViewportSize({ width: 1316, height: 915 })
     }
-    await show('Edit ' + label, stem + '-details')
+    await show(heading, stem + '-details',label==='Driver'?s=>assertSheet(s,780):assertSheet)
     if (label === 'Account') await checkAccountTabs(page, capture)
     if (label === 'Driver' || label === 'Customer') {
       await button(page, example).click()

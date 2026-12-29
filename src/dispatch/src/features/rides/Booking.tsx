@@ -1,15 +1,17 @@
 import { useRef, useState } from 'react'
 import { serviceFor } from '../../core/models/customer.ts'
-import { patchBooking, type BookingPatch } from './format.ts'
+import { patchBooking, sameDraft, type BookingPatch } from './format.ts'
 import type { Draft } from '../../core/models/rides.ts'
 import { Assignment, Contact, Payment, Pickup, ServiceFields } from './Fields.tsx'
+import { DrivingSummary } from './DrivingSummary.tsx'
+import { RoutePins } from './RouteMap.tsx'
 import { Popup } from './Controls.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { useTripRoute } from './useTripRoute.ts'
 import { Override, Quote, Surcharges, validForQuote } from './Pricing.tsx'
 import { useSave, type DrawerProps } from './useSave.ts'
 
-export function Booking(props: DrawerProps & { initial: Draft }) {
+export function Booking(props: DrawerProps & { initial: Draft; prefilled: boolean }) {
   const { initial, drivers, close, repository, handleError, saving } = props
   const form = useRef<HTMLFormElement>(null)
   const [formKey, clearForm] = useState(0)
@@ -19,11 +21,34 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
   const [reset, setReset] = useState(false)
   const { booking, driverId } = draft
   const route = useTripRoute(booking, draft.placePoints)
-  const { save, uncertain, error, clearError } = useSave(props, draft !== initial, route)
+  // Copied rides, return trips and bookings started from a profile already
+  // contain data. A partial number or search can also live outside Draft.
+  const [pendingInput, setPendingInput] = useState(false)
+  const dirty = props.prefilled || pendingInput || !sameDraft(draft, initial)
+  const { save, uncertain, error, clearError } = useSave(props, dirty, route)
   const change = (patch: BookingPatch) =>
     setDraft((current) => ({ ...current, booking: patchBooking(current.booking, patch) }))
-  const { references } = useDesk()
+  const [pins, showPins] = useState(false)
+  const { references, retryMaps } = useDesk()
   const level = serviceFor(booking, references?.services)
+  const rates = booking.rates ?? level?.data.rates
+  const groupId = references?.accounts.find((a) => a.id === booking.accountId)?.data.rateGroupId
+  const groups =
+    references?.rules.filter(
+      (r) =>
+        r.kind === 'group' &&
+        !r.archived &&
+        (r.id === level?.data.rateGroupId || r.id === groupId || r.data.serviceId === level?.id),
+    ) ?? []
+  const zonePins =
+    !!level?.data.coverageZone ||
+    groups.some((g) => g.data.zoneRates?.length || g.data.pickupZone || g.data.destinationZone)
+  const metered =
+    !!booking.hourly ||
+    groups.some(
+      (g) => g.data.rates?.mode === 'custom' || g.data.zoneRates?.some((z) => z.rates.mode === 'custom'),
+    ) ||
+    (rates?.mode === 'custom' && !!(rates.distance || rates.duration))
   const fields = { booking, change }
 
   return (
@@ -34,6 +59,15 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
         className="ow-book-scroll"
         id="booking"
         autoComplete="off"
+        onChange={(e) => {
+          const field = e.target
+          if (field instanceof HTMLInputElement && (field.type === 'search' || field.type === 'number')) {
+            const search = e.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')
+            setPendingInput(
+              Boolean(search?.value.trim() || e.currentTarget.querySelector('input[type="number"]:invalid')),
+            )
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault()
           setOptions(false)
@@ -51,7 +85,16 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
             <Contact {...fields} repository={repository} handleError={handleError} />
           </div>
           <div className="ow-book-pickup">
-            <Pickup {...fields} route={route} />
+            <Pickup {...fields} />
+            <DrivingSummary booking={booking} route={route} metered={metered} />
+            {route.result?.route?.warnings.map((message, i) => (
+              <small key={i}>{message}</small>
+            ))}
+            {retryMaps && (
+              <button type="button" className="desk-link" onClick={retryMaps}>
+                Address search unavailable · Retry
+              </button>
+            )}
           </div>
           <div className="ow-book-service">
             <div className="ow-book-modes">
@@ -97,6 +140,17 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
       )}
       {options && !saving && !uncertain && (
         <div className="ow-action-menu">
+          {zonePins && (
+            <button
+              type="button"
+              onClick={() => {
+                setOptions(false)
+                showPins(true)
+              }}
+            >
+              Set zone pins
+            </button>
+          )}
           <button type="submit" form="booking" value="copy">
             Book &amp; Copy
           </button>
@@ -171,6 +225,17 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
           ⌃
         </button>
       </footer>
+      {pins && (
+        <Popup title="Set zone pins" close={() => showPins(false)}>
+          <p>Choose a stop and click its position to check zone pricing.</p>
+          <RoutePins {...fields} trip={route} />
+          <div className="ow-popup-actions">
+            <button type="button" onClick={() => showPins(false)}>
+              Done
+            </button>
+          </div>
+        </Popup>
+      )}
       {reset && (
         <Popup title="Clear this booking?" close={() => setReset(false)}>
           <p>All unsaved booking fields will be cleared.</p>
@@ -179,6 +244,7 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
             <button
               onClick={() => {
                 setDraft(initial)
+                setPendingInput(false)
                 clearForm((n) => n + 1)
                 setReset(false)
                 clearError()

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { assertCentered, assertSheet, checkDirectorySheets, openDrawer } from './sheets.mjs'
 import { checkMaps } from './maps.mjs'
 import {
@@ -134,6 +135,64 @@ async function checkProcessor(p, api, goto) {
   )
 }
 
+// The mobile flow has finished a shift on this disposable fleet. Assign
+// from the driver, reopen the record, then confirm the inverse vehicle link.
+async function checkDriverEntry(p, api, goto) {
+  const createVehicle = async (suffix) => {
+    const reply = await p.context().request.put(api + 'directory', { data: {
+      requestId: randomUUID(), version: 0, archived: false, kind: 'vehicle',
+      data: {name:'Sample Van ' + suffix, make:'Example', model:'Shuttle', year:2025,
+        plate:'TEST-' + suffix, status:'active', capacity:6, vehicleType:'Van', features:['WAV']},
+    } })
+    assert.equal(reply.status(), 200)
+    return (await reply.json()).id
+  }
+  const first = await createVehicle('A')
+  const second = await createVehicle('B')
+  await goto('drivers')
+  await p.reload()
+  const list = p.locator('.directory-list')
+  const row = list.locator('tbody tr').first()
+  const profile = dialog(p, /^Driver: /)
+  const vehicle = profile.getByRole('combobox', {name:'Vehicle',exact:true})
+  await row.locator('td').nth(1).click()
+  await vehicle.selectOption(first)
+  await profile.getByRole('combobox',{name:'Add a vehicle',exact:true}).selectOption(second)
+  assert.equal(await vehicle.inputValue(), first)
+  await profile.getByLabel('City',{exact:true}).fill('Sample City')
+  const image = await p.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = c.height = 8
+    c.getContext('2d').fillRect(0,0,8,8)
+    return c.toDataURL().split(',')[1]
+  })
+  await profile.getByLabel('Driver photo',{exact:true}).setInputFiles({
+    name:'sample.png',mimeType:'image/png',buffer:Buffer.from(image,'base64'),
+  })
+  await button(profile,'Remove Photo').waitFor()
+  const saved = await act(p, api + 'members', 'PUT', () => button(profile,'Save').click())
+  await profile.waitFor({state:'detached'})
+  await p.reload()
+  await row.locator('.directory-photo img.loaded').waitFor()
+  await row.locator('td').nth(1).click()
+  assert.equal(await vehicle.inputValue(), first)
+  assert.equal(await profile.getByLabel('City',{exact:true}).inputValue(), 'Sample City')
+  await button(profile,'Remove Sample Van B').waitFor()
+  await button(profile,'Reports').click()
+  for (const [label,prefix] of [['Ride History','driver-rides-'],['Online History','driver-online-']]) {
+    const file = p.waitForEvent('download')
+    await button(profile.getByRole('region',{name:label}), 'Download (CSV)').click()
+    assert((await file).suggestedFilename().startsWith(prefix))
+  }
+  await button(profile,'Cancel').click()
+  await goto('vehicles')
+  await button(list,'Sample Van A').click()
+  const sheet = dialog(p, 'Edit Vehicle')
+  assert.equal(await sheet.getByRole('combobox',{name:'Assigned driver'}).inputValue(),saved.id)
+  await button(sheet,'Cancel').click()
+  console.log('Saved driver details, photo, primary and additional vehicles, inverse link and both driver CSVs passed.')
+}
+
 async function checkPricing(p, api, goto) {
   const path = api + 'pricing'
   await goto('pricing/zones')
@@ -177,6 +236,25 @@ async function checkPricing(p, api, goto) {
   await button(p, 'Edit Shape 1').waitFor()
   assert.ok((await canvas.boundingBox()).height > 250)
   await button(p, 'Back').click()
+  await p.setViewportSize({ width: 1280, height: 820 })
+  await goto('pricing/serviceLevels')
+  await button(p, 'Standard shuttle').click()
+  const service = p.getByRole('form', { name: 'Service level settings' })
+  const coverage = service.getByRole('combobox', { name: 'Zone', exact: true })
+  const map = service.locator('.service-coverage .zone-map')
+  await coverage.selectOption(zone.id)
+  await map.waitFor()
+  const fares = await service.locator('.service-fares').boundingBox()
+  assert((await map.boundingBox()).x > fares.x + fares.width)
+  await act(p, path, 'PUT', () => button(service, 'Save').click())
+  await p.reload()
+  await map.waitFor()
+  assert.equal(await coverage.inputValue(), zone.id)
+  await p.setViewportSize({ width: 390, height: 844 })
+  const narrow = await service.locator('.service-fares').boundingBox()
+  assert((await map.boundingBox()).y > narrow.y + narrow.height)
+  await coverage.selectOption('')
+  await act(p, path, 'PUT', () => button(service, 'Save').click())
   await p.setViewportSize({ width: 1280, height: 820 })
   await goto('pricing/rateGroups')
   await button(p, 'New').click()
@@ -458,6 +536,25 @@ export async function checkPlatform(context, base) {
   await goto('billing/settled')
   await button(p.locator('.desk-page'), id).waitFor()
   await goto('reports')
+  await p.getByRole('article').nth(5).waitFor()
+  const latest = p.getByRole('article').first()
+  const [start,end] = await latest.locator('time').evaluateAll(nodes => nodes.map(n => n.dateTime))
+  const files = []
+  for (const [name, kind, header] of [
+    ['Weekly Report (CSV)', 'trips', 'Ride Summary'],
+    ['Driver Revenue Report (CSV)', 'drivers', 'Driver Summary'],
+  ]) {
+    const downloaded = p.waitForEvent('download')
+    await act(p, api + 'reports', 'POST', () => button(latest, name).click())
+    const file = await downloaded
+    assert.equal(file.suggestedFilename(), 'report-' + kind + '-' + start + '-' + end + '.csv')
+    const contents = await readFile(await file.path(), 'utf8')
+    assert(contents.includes(header) && contents.includes('Billed'))
+    if (kind === 'trips') assert(contents.includes('Pickup (') && contents.includes('Status'))
+    else assert(contents.includes('Driver ID'))
+    files.push(contents)
+    await latest.waitFor()
+  }
   await p.route(api + 'reports/*', (route) => route.fulfill({ status: 503, json: {} }), { times: 1 })
   const reportDownload = p.waitForEvent('download')
   await act(p, api + 'reports', 'POST', () => button(p, 'Custom Report (CSV)').click())
@@ -465,7 +562,16 @@ export async function checkPlatform(context, base) {
   await p.getByRole('table', { name: 'Report results' }).waitFor()
   assert.match((await reportDownload).suggestedFilename(), /^report-trips-.*\.csv$/)
   await button(p, 'View Report History').click()
-  await p.getByRole('complementary', { name: 'Saved reports' }).waitFor()
+  const history = p.getByRole('complementary', { name: 'Saved reports' })
+  await history.waitFor()
+  const saved = history.getByRole('row').filter({hasText:'Driver Summary'}).filter({hasText:start}).first()
+  const again = p.waitForEvent('download')
+  await button(saved, 'Download CSV').click()
+  assert.equal(await readFile(await (await again).path(), 'utf8'), files[1])
+  await saved.getByRole('button', {name:/View Driver Summary/}).click()
+  await history.waitFor({state:'detached'})
+  await p.getByRole('table', {name:'Report results'}).waitFor()
+  await checkDriverEntry(p, api, goto)
   assert.deepEqual(errors, [])
   assert.deepEqual([...network], [])
   await p.close()

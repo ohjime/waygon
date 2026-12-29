@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danielgtaylor/huma/v2"
 	"github.com/ohjime/waygon/src/server/src/core"
 )
 
@@ -208,6 +207,14 @@ func (s service) saveEntry(ctx context.Context, in *struct{ Body DirectoryChange
 	}
 	return core.Write(ctx, s.Store, "directory."+b.Kind, b.RequestID, b, func(tx *sql.Tx) (core.Saved, error) {
 		var saved core.Saved
+		var old string
+		if b.Kind == "vehicle" {
+			var err error
+			old, err = b.lockVehicleOwners(ctx, tx)
+			if err != nil {
+				return saved, err
+			}
+		}
 		if err := b.validate(ctx, tx); err != nil {
 			return saved, err
 		}
@@ -221,19 +228,8 @@ func (s service) saveEntry(ctx context.Context, in *struct{ Body DirectoryChange
 		if err := row.Scan(&saved.ID, &saved.Version); err != nil {
 			return saved, core.WriteError(err)
 		}
-		if b.Kind == "vehicle" && b.ID != "" {
-			var busy bool
-			if tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM ride_drivers WHERE vehicle_id=$1 AND last_seen>now()-interval '45 seconds')`, b.ID).Scan(&busy) != nil {
-				return saved, core.Unavailable()
-			}
-			if busy {
-				return saved, huma.Error409Conflict("Take the driver offline before changing an in-use vehicle.")
-			}
-			if b.Archived || b.Data.Status != "active" {
-				if _, err := tx.ExecContext(ctx, `UPDATE ride_drivers SET vehicle_id=NULL WHERE vehicle_id=$1`, b.ID); err != nil {
-					return saved, core.Unavailable()
-				}
-			}
+		if b.Kind == "vehicle" {
+			return saved, b.syncVehicle(ctx, tx, old, saved.ID)
 		}
 		return saved, nil
 	})

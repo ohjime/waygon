@@ -64,3 +64,9 @@ ALTER TABLE ride_drivers ADD COLUMN IF NOT EXISTS forced_offline boolean NOT NUL
 ALTER TABLE ride_drivers ADD COLUMN IF NOT EXISTS vehicle_id uuid REFERENCES directory;
 ALTER TABLE fleet_members ADD COLUMN IF NOT EXISTS preferences jsonb NOT NULL DEFAULT '{}';
 CREATE INDEX IF NOT EXISTS driver_vehicle ON ride_drivers(vehicle_id);
+
+-- Keep private fields and image bytes out of the roster. Fetch photos on demand.
+ALTER TABLE fleet_members ADD COLUMN IF NOT EXISTS driver_details jsonb NOT NULL DEFAULT '{}';
+ALTER TABLE fleet_members ADD COLUMN IF NOT EXISTS driver_photo text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS directory_driver ON directory ((data->>'driverId'))
+ WHERE kind='vehicle' AND NOT archived;

@@ -1,55 +1,25 @@
 import { serviceFor } from '../../core/models/customer.ts'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
-import { useState, type ReactNode } from 'react'
-import type { Booking, Point } from '../../core/models/rides.ts'
+import { useState } from 'react'
+import type { Booking, Point, Stop } from '../../core/models/rides.ts'
+import type { Routing } from '../../core/repositories/operations.ts'
 import type { TripRouteData } from './useTripRoute.ts'
-import { DrivingSummary } from './DrivingSummary.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { PlaceInput } from '../../core/ui/PlaceInput.tsx'
-import { Numeric } from '../../core/ui/Forms.tsx'
 import { Icon } from './Icons.tsx'
 import { MapStatus } from '../../core/ui/GoogleMap.tsx'
-import { GooglePins, GoogleRoute } from './GoogleRoute.tsx'
+import { GoogleCanvas, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 import './trip.css'
 
 type Props = { booking: Booking; change: (patch: Partial<Booking>) => void }
 
-export function TripMetrics({ booking, change }: Props) {
-  return (
-    <div className="ow-res-pair ow-metrics">
-      <Numeric
-        label="Distance (km)"
-        scale={1000}
-        max={9999999}
-        value={booking.distanceMeters}
-        required={false}
-        set={(distanceMeters) => change({ distanceMeters })}
-        clear={() => change({ distanceMeters: undefined })}
-      />
-      <Numeric
-        label="Duration (min)"
-        max={10080}
-        value={booking.durationMinutes}
-        required={false}
-        set={(durationMinutes) => change({ durationMinutes })}
-        clear={() => change({ durationMinutes: undefined })}
-      />
-    </div>
-  )
+function GooglePins({ maps, stops, pick }: { maps: Routing; stops: Stop[]; pick?: (point: Point) => void }) {
+  const { result } = useGoogleRoute(maps, stops, 'pins')
+  return <GoogleCanvas maps={maps} data={result?.drawing} pick={pick} />
 }
 
-export function MapPreview({
-  booking,
-  change,
-  detail,
-  trip,
-}: {
-  detail: boolean
-  trip: TripRouteData
-  booking: Booking
-  change?: Props['change']
-}) {
+export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteData }) {
   const { stops, local } = trip
   const { routing, localMaps } = useDesk()
   const { key, ready, route, error } = local
@@ -69,85 +39,62 @@ export function MapPreview({
   )
   const pin = stops[choose]?.address ? choose : -1
   function place(point: Point) {
-    if (!change) return
-    if (pin === 0) change({ pickupPoint: point, pickupPlaceId: undefined })
-    else if (pin === stops.length - 1) change({ destinationPoint: point, destinationPlaceId: undefined })
+    const update = (patch: Partial<Booking>) =>
+      change({ distanceMeters: undefined, durationMinutes: undefined, ...patch })
+    if (pin === 0) update({ pickupPoint: point, pickupPlaceId: undefined })
+    else if (pin === stops.length - 1) update({ destinationPoint: point, destinationPlaceId: undefined })
     else if (pin > 0)
-      change({
+      update({
         stops: booking.stops?.map((s, i) => (i === pin - 1 ? { ...s, point, placeId: undefined } : s)),
       })
     select(-1)
   }
-  const [expanded, expand] = useState(false)
-  const shown = expanded || detail || !!pins.length || pin >= 0
   return (
     <>
-      <div className="ow-route-actions">
-        <button
-          type="button"
-          className="desk-link"
-          aria-expanded={shown}
-          onClick={() => expand(!expanded)}
-          hidden={detail || !!pins.length || pin >= 0}
-        >
-          Map &amp; distance
-        </button>
-        {change && stops.some((s) => s.address.trim()) && (
-          <select aria-label="Set a pin on map" value={pin} onChange={(e) => select(Number(e.target.value))}>
-            <option value={-1}>Set a pin…</option>
-            {stops.map(
-              (s, i) =>
-                s.address.trim() && (
-                  <option key={i} value={i}>
-                    {i === 0 ? 'Pickup' : i === stops.length - 1 ? 'Destination' : 'Stop ' + i}
-                  </option>
-                ),
-            )}
-          </select>
+      {stops.some((s) => s.address.trim()) && (
+        <select aria-label="Set a pin on map" value={pin} onChange={(e) => select(Number(e.target.value))}>
+          <option value={-1}>Set a pin…</option>
+          {stops.map(
+            (s, i) =>
+              s.address.trim() && (
+                <option key={i} value={i}>
+                  {i === 0 ? 'Pickup' : i === stops.length - 1 ? 'Destination' : 'Stop ' + i}
+                </option>
+              ),
+          )}
+        </select>
+      )}
+      <div className="ow-res-map">
+        {routing ? (
+          <GooglePins maps={routing} stops={stops} pick={pin >= 0 ? place : undefined} />
+        ) : localMaps ? (
+          <StreetMap
+            compact
+            label="Reservation map"
+            route={route?.points}
+            pins={pins}
+            reset={key}
+            caption={
+              pin >= 0
+                ? 'Click to place this pin'
+                : !pins.length
+                  ? 'No pins selected'
+                  : ready && !route && !error
+                    ? 'Estimating…'
+                    : undefined
+            }
+            onMapClick={pin >= 0 ? place : undefined}
+          />
+        ) : (
+          <MapStatus label="Trip pins" />
         )}
       </div>
-      {shown && (
-        <>
-          <div className="ow-res-map">
-            {routing ? (
-              <GooglePins maps={routing} stops={stops} pick={pin >= 0 ? place : undefined} />
-            ) : localMaps ? (
-              <StreetMap
-                compact
-                label="Reservation map"
-                route={route?.points}
-                pins={pins}
-                reset={key}
-                caption={
-                  pin >= 0
-                    ? 'Click to place this pin'
-                    : !pins.length
-                      ? 'No pins selected'
-                      : ready && !route && !error
-                        ? 'Estimating…'
-                        : undefined
-                }
-                onMapClick={pin >= 0 ? place : undefined}
-              />
-            ) : (
-              <MapStatus label="Trip pins" />
-            )}
-          </div>
-        </>
-      )}
     </>
   )
 }
 
-export function TripRoute({
-  booking,
-  change,
-  saved,
-  route,
-  children,
-}: { route: TripRouteData; saved?: Booking; children: ReactNode } & Props) {
-  const { references, routing, localMaps, retryMaps } = useDesk()
-  const [editPins, showPins] = useState(false)
+export function TripRoute({ booking, change, saved }: Props & { saved?: Booking }) {
+  const { references, routing, localMaps } = useDesk()
   const stops = booking.stops ?? []
   const keys = useRowKeys(stops)
   function update(patch: Partial<Booking>, landmark?: string) {
@@ -168,24 +115,6 @@ export function TripRoute({
     })
   }
   const service = serviceFor(booking, references?.services)
-  const rates = booking.rates ?? service?.data.rates
-  const groupId = references?.accounts.find((a) => a.id === booking.accountId)?.data.rateGroupId
-  const groups =
-    references?.rules.filter(
-      (r) =>
-        r.kind === 'group' &&
-        !r.archived &&
-        (r.id === service?.data.rateGroupId || r.id === groupId || r.data.serviceId === service?.id),
-    ) ?? []
-  const zonePins =
-    !!service?.data.coverageZone ||
-    groups.some((g) => g.data.zoneRates?.length || g.data.pickupZone || g.data.destinationZone)
-  const metered =
-    !!booking.hourly ||
-    groups.some(
-      (g) => g.data.rates?.mode === 'custom' || g.data.zoneRates?.some((z) => z.rates.mode === 'custom'),
-    ) ||
-    (rates?.mode === 'custom' && !!(rates.distance || rates.duration))
   return (
     <>
       <div className={saved ? 'ow-res-address' : undefined}>
@@ -319,73 +248,22 @@ export function TripRoute({
           </>
         )}
       </div>
-      {children}
       {!saved && (
-        <>
-          <div className="ow-route-actions">
-            <button
-              className="desk-link"
-              type="button"
-              disabled={stops.length >= 12}
-              onClick={() => update({ stops: [...stops, { address: '' }] })}
-            >
-              + Add stop
-            </button>
-            {booking.destination && (
-              <button className="desk-link" type="button" onClick={swap}>
-                ⇅ Swap
-              </button>
-            )}
-          </div>
-          {zonePins && routing && (
-            <button
-              className="desk-link"
-              type="button"
-              aria-expanded={editPins}
-              onClick={() => showPins(!editPins)}
-            >
-              {editPins ? 'Hide zone pins' : 'Set zone pins'}
+        <div className="ow-route-actions">
+          <button
+            className="desk-link"
+            type="button"
+            disabled={stops.length >= 12}
+            onClick={() => update({ stops: [...stops, { address: '' }] })}
+          >
+            + Add stop
+          </button>
+          {booking.destination && (
+            <button className="desk-link" type="button" onClick={swap}>
+              ⇅ Swap
             </button>
           )}
-          {zonePins && (!booking.pickupPoint || (booking.destination && !booking.destinationPoint)) && (
-            <p className="ow-assignment-status">Place a pin at each address to check zone pricing.</p>
-          )}
-          <DrivingSummary booking={booking} route={route} metered={metered} />
-          {localMaps || (routing && zonePins && editPins) ? (
-            <MapPreview
-              booking={booking}
-              detail={!!routing}
-              trip={route}
-              change={(patch) =>
-                Object.keys(patch).some((k) => k.endsWith('Point') || k === 'stops')
-                  ? update(patch)
-                  : change(patch)
-              }
-            />
-          ) : (
-            <>
-              {routing && route.linked && <GoogleRoute maps={routing} route={route} />}
-              {retryMaps && (
-                <button type="button" className="desk-link" onClick={retryMaps}>
-                  Map unavailable · Retry
-                </button>
-              )}
-            </>
-          )}
-          {(metered || localMaps || booking.distanceMeters != null || booking.durationMinutes != null) && (
-            <details
-              className="ow-manual-route"
-              onInvalidCapture={(e) => {
-                e.currentTarget.open = true
-              }}
-            >
-              <summary>
-                {booking.distanceMeters || booking.durationMinutes ? 'Edit measurements' : 'Manual estimate'}
-              </summary>
-              <TripMetrics booking={booking} change={change} />
-            </details>
-          )}
-        </>
+        </div>
       )}
     </>
   )

@@ -179,6 +179,12 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
 	// Never issue a SELECT * projection over a driver boundary. The driver
 	// receives actionable assigned rides and a smaller, separate open-job shape.
 	if out.Online {
+		if settings.Permissions.ViewCommission {
+			settings.Billing.Commission, err = core.DriverCommission(ctx, tx, out.DriverID, settings.Billing.Commission)
+			if err != nil {
+				return nil, err
+			}
+		}
 		mine, err := tx.QueryContext(ctx, `SELECT id,version,pickup_at,progress,billing,
    booking->>'pickup',booking->>'service',booking->>'passengers',
    concat_ws(' ',booking#>>'{guest,firstName}',booking#>>'{guest,lastName}'),

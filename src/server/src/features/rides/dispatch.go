@@ -36,9 +36,9 @@ const boardSQL = `WITH pending AS (` + pending + `)
  SELECT r.id,r.version,r.pickup_at,r.progress,r.billing,coalesce(r.fare->>'account',''),coalesce((r.fare#>>'{charges,total}')::int,0),coalesce(r.fare ? 'pendingEstimate',false),r.source,
  concat_ws(' ',r.booking#>>'{guest,firstName}',r.booking#>>'{guest,lastName}'),
  r.booking->>'passengers',r.booking->>'pickup',COALESCE(r.booking->>'destination',''),
- r.booking->>'service',r.booking->>'payment',COALESCE(d.id::text,''),COALESCE(d.name,''),
+ r.booking->>'service',r.booking->>'payment',COALESCE(d.id::text,''),COALESCE(nullif(trim(concat_ws(' ',m.profile->>'name',m.profile->>'lastName')),''),d.name,''),
  EXISTS (SELECT 1 FROM pending p WHERE p.ride_id=r.id)
- FROM rides r LEFT JOIN ride_drivers d ON d.id=r.driver_id
+ FROM rides r LEFT JOIN ride_drivers d ON d.id=r.driver_id LEFT JOIN fleet_members m ON m.id=d.id
  WHERE r.archived=($1='deleted') AND CASE $1::text
  WHEN 'deleted' THEN true
  WHEN 'all' THEN (r.progress!='canceled' OR $6='void')
@@ -48,7 +48,7 @@ const boardSQL = `WITH pending AS (` + pending + `)
  WHEN 'active' THEN r.progress IN ('en_route','arrived','in_progress')
  ELSE r.progress=$1 END
  AND ($2='' OR strpos(lower(concat_ws(' ',r.id,r.booking#>>'{guest,firstName}',r.booking#>>'{guest,lastName}',
- r.booking#>>'{guest,phone}',r.booking->>'pickup',r.booking->>'destination',r.booking->>'externalTripId',r.fare->>'account',r.booking->>'service',d.name)),lower($2))>0)
+ r.booking#>>'{guest,phone}',r.booking->>'pickup',r.booking->>'destination',r.booking->>'externalTripId',r.fare->>'account',r.booking->>'service',d.name,m.profile->>'name',m.profile->>'lastName')),lower($2))>0)
  AND ($3::timestamptz IS NULL OR (r.pickup_at >= $3 AND r.pickup_at < $4))
  AND ($5='' OR d.id::text=$5)
  AND ($6='all' OR r.billing=$6)
@@ -105,7 +105,9 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 
 	roster, err := tx.QueryContext(ctx, `SELECT d.id,coalesce(NULLIF(trim(concat_ws(' ',f.profile->>'name',f.profile->>'lastName')),''),d.name),`+isOnline+`,d.position,d.last_position,
  d.presence_version,coalesce(v.data->>'name',''),EXISTS(SELECT 1 FROM rides WHERE driver_id=d.id AND progress IN ('en_route','arrived','in_progress'))
- FROM ride_drivers d JOIN fleet_members f ON f.id=d.id LEFT JOIN directory v ON v.id=d.vehicle_id WHERE NOT f.disabled ORDER BY lower(d.name),d.id`)
+ FROM ride_drivers d JOIN fleet_members f ON f.id=d.id LEFT JOIN directory v
+ ON v.id::text=coalesce(CASE WHEN d.last_seen>now()-interval '45 seconds' THEN d.vehicle_id::text END,f.preferences->>'vehicleId')
+ AND v.kind='vehicle' AND NOT v.archived AND v.data->>'status'='active' WHERE NOT f.disabled ORDER BY lower(d.name),d.id`)
 	if err != nil {
 		return nil, unavailable()
 	}

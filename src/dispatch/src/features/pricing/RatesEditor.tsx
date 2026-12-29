@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
 import { emptyRates } from '../../core/models/rates.ts'
 import type { Rule } from '../../core/repositories/operations.ts'
@@ -17,7 +18,12 @@ function minutes(text: string) {
   return hh * 60 + mm
 }
 
-export function RatesEditor({ data, change, single = false }: Edit & { single?: boolean }) {
+export function RatesEditor({
+  data,
+  change,
+  single = false,
+  children,
+}: Edit & { single?: boolean; children?: ReactNode }) {
   const r = data.rates ?? emptyRates
   const set = (patch: Partial<Rates>) => change({ rates: { ...r, ...patch } })
   const fees = data.fees ?? []
@@ -32,7 +38,7 @@ export function RatesEditor({ data, change, single = false }: Edit & { single?: 
   return (
     <>
       <h3>Pricing (CAD)</h3>
-      <div className="desk-grid">
+      <div className="desk-grid fare-rates">
         <Field label="Pricing">
           <select value={r.mode} onChange={(e) => set({ mode: e.target.value as Rates['mode'] })}>
             <option value="flat">Flat Rate</option>
@@ -48,39 +54,47 @@ export function RatesEditor({ data, change, single = false }: Edit & { single?: 
         {timed && (
           <>
             <Numeric label="Minimum fare" value={r.minimum} scale={100} set={(minimum) => set({ minimum })} />
+            <div className="fare-unit">
+              {' '}
+              <Numeric
+                label={'Per ' + (r.unit || 'km')}
+                scale={100}
+                value={r.distance}
+                set={(distance) => set({ distance })}
+              />{' '}
+              <Field label="Distance unit">
+                <select
+                  value={r.unit || 'km'}
+                  onChange={(e) => set({ unit: e.target.value as Rates['unit'] })}
+                >
+                  <option value="km">Kilometre</option>
+                  <option value="mile">Mile</option>
+                </select>
+              </Field>
+            </div>
+            <div className="fare-unit">
+              {' '}
+              <Numeric
+                label="Per time unit"
+                value={r.duration}
+                set={(duration) => set({ duration })}
+                scale={100}
+              />{' '}
+              <Field label="Time unit">
+                <select value={r.interval || 1} onChange={(e) => set({ interval: Number(e.target.value) })}>
+                  {[1, 15, 30, 60].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? 'Minute' : n + ' minutes'}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
             <Numeric
               label="Per additional passenger"
               value={r.extraPassenger}
               scale={100}
               set={(extraPassenger) => set({ extraPassenger })}
-            />
-            <Field label="Distance unit">
-              <select value={r.unit || 'km'} onChange={(e) => set({ unit: e.target.value as Rates['unit'] })}>
-                <option value="km">Kilometre</option>
-                <option value="mile">Mile</option>
-              </select>
-            </Field>
-            <Numeric
-              label={'Per ' + (r.unit || 'km')}
-              scale={100}
-              value={r.distance}
-              set={(distance) => set({ distance })}
-            />
-            <Field label="Time unit">
-              <select value={r.interval || 1} onChange={(e) => set({ interval: Number(e.target.value) })}>
-                {[1, 15, 30, 60].map((n) => (
-                  <option key={n} value={n}>
-                    {n === 1 ? 'Minute' : n + ' minutes'}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Numeric
-              label="Per time unit"
-              value={r.duration}
-              set={(duration) => set({ duration })}
-              scale={100}
-              hint="Prorated by the minute"
             />
           </>
         )}
@@ -94,6 +108,7 @@ export function RatesEditor({ data, change, single = false }: Edit & { single?: 
         <Numeric label="Tax (%)" value={r.tax} set={(tax) => set({ tax })} scale={100} max={10000} />
         <Numeric label="Default tip (%)" value={r.tip} set={(tip) => set({ tip })} scale={100} max={10000} />
       </div>
+      {children}
       {!single && (
         <>
           <h3>Surcharges</h3>

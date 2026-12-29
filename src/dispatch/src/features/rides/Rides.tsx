@@ -23,7 +23,9 @@ import './booking.css'
 import './reservation.css'
 import './interactions.css'
 
-type Panel = { kind: 'booking'; draft: Draft } | { kind: 'trip'; id: string; messages?: boolean }
+type Panel =
+  | { kind: 'booking'; draft: Draft; prefilled: boolean }
+  | { kind: 'trip'; id: string; messages?: boolean }
 type Props = {
   route: string
   boardSearch?: Search
@@ -159,8 +161,9 @@ export function Rides({
     const services = references?.services ?? []
     return serviceDefaults(newDraft(board.fleetNow), services.find((r) => !r.data.corporate) ?? services[0])
   }
-  function book(draft = newBooking()) {
-    if (draft) setPanel({ kind: 'booking', draft })
+  function book(input?: Draft) {
+    const draft = input ?? newBooking()
+    if (draft) setPanel({ kind: 'booking', draft, prefilled: !!input })
   }
   // Loading or failing to load Google must never opt the fleet into the
   // development provider. Wait for the fleet preference before loading an SDK.
@@ -429,7 +432,7 @@ export function Rides({
             busy={saving}
           >
             {panel.kind === 'booking' ? (
-              <Booking {...drawerProps} initial={panel.draft} />
+              <Booking {...drawerProps} initial={panel.draft} prefilled={panel.prefilled} />
             ) : (
               <Reservation
                 form={reservationForm}
@@ -449,7 +452,7 @@ export function Rides({
                 ? 'Close without confirmation?'
                 : unsaved
                   ? 'Unsaved changes'
-                  : 'Discard changes?'
+                  : 'Discard booking draft?'
             }
             close={() => setDiscard(false)}
           >
@@ -460,14 +463,14 @@ export function Rides({
                   ? 'This trip changed while you were editing. Go back to review it or discard your edits.'
                   : unsaved
                     ? 'Would you like to update this reservation before closing?'
-                    : 'Your unsaved changes will be lost.'}
+                    : 'This booking hasn’t been saved. Discarding the draft will clear its trip details.'}
             </p>
             <div className="ow-popup-actions">
               <button onClick={() => setDiscard(false)}>
                 {unsaved || guard === 'uncertain' ? 'Go back' : 'Keep editing'}
               </button>
               <button className="ow-danger" onClick={dismiss}>
-                {guard === 'uncertain' ? 'Close anyway' : 'Discard changes'}
+                {guard === 'uncertain' ? 'Close anyway' : unsaved ? 'Discard changes' : 'Discard draft'}
               </button>
               {unsaved && guard === 'dirty' && (
                 <button type="button" onClick={updateBeforeClose}>

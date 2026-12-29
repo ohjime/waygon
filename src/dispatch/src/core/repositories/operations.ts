@@ -15,6 +15,10 @@ export type PaymentLink = Data<'checkout'>
 export type MessageOptions = Omit<Parameters<Provider['notifyGuest']>[1], 'requestId'>
 export type Settings = Data<'settings'> & { branding?: Data<'branding'> }
 export type Entry = Data<'directory'>['records'][number]
+export type DriverRecord = Data<'driverRecord'>
+export type DriverDetails = DriverRecord['details']
+type DriverEdits = Pick<Parameters<Provider['saveMember']>[0], 'details' | 'photo' | 'vehicles'>
+export type WeeklyReports = Data<'weeklyReports'>
 export type Member = Data<'team'>['members'][number]
 export type PostalArea = Data<'postal'>
 export type Rule = Data<'catalog'>['rules'][number]
@@ -113,10 +117,23 @@ export function createOperationsRepository(provider: Provider) {
       if (!self || (self.profile.name === self.username && !self.profile.lastName)) return null
       return nameOf(self.profile).trim() || null
     },
+    membership: (requestId: string, account: Entry, customer: Entry, remove: boolean) =>
+      provider.membership({
+        requestId,
+        accountId: account.id,
+        accountVersion: account.version,
+        customerId: customer.id,
+        customerVersion: customer.version,
+        remove,
+      }),
+    driverRecord: provider.driverRecord,
+    driverRatings: provider.driverRatings,
+    driverHistory: provider.driverHistory,
     members: async () => (await provider.team()).members,
-    saveMember: (requestId: string, m: Member) =>
+    saveMember: (requestId: string, m: Member, edits?: DriverEdits) =>
       provider.saveMember({
         requestId,
+        ...edits,
         role: m.role,
         dispatchOnly: m.role === 'admin' ? !!m.dispatchOnly : undefined,
         profile: m.profile,
@@ -191,6 +208,7 @@ export function createOperationsRepository(provider: Provider) {
       provider.invoice({ requestId, charges: charges.map(({ id, version }) => ({ id, version })) }),
     payInvoice: (requestId: string, i: Invoice, reference: string) =>
       provider.payInvoice({ requestId, id: i.id, version: i.version, reference }),
+    weeklyReports: provider.weeklyReports,
     reports: async () => (await provider.reports()).runs,
     report: provider.report,
     generate: (requestId: string, kind: ReportType, from: string, to: string) =>

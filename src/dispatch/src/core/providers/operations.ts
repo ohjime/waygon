@@ -34,6 +34,15 @@ export function createOperationsProvider(
     saveSettings: (body: Schema['UpdateSettings']) => decode(api.PUT('/api/dispatch/settings', { body })),
     directory: () => decode(api.GET('/api/dispatch/directory')),
     saveEntry: (body: Schema['DirectoryChange']) => decode(api.PUT('/api/dispatch/directory', { body })),
+    membership: (body: Schema['MembershipChange']) =>
+      decode(api.PUT('/api/dispatch/directory/membership', { body })),
+    driverRecord: (id: string) => decode(api.GET('/api/dispatch/drivers/{id}', { params: path(id) })),
+    driverRatings: (id: string, offset: number) =>
+      decode(api.GET('/api/dispatch/drivers/{id}/ratings', { params: { ...path(id), query: { offset } } })),
+    driverHistory: (id: string, kind: 'rides' | 'online', from: string, to: string) =>
+      decode(
+        api.GET('/api/dispatch/drivers/{id}/history', { params: { ...path(id), query: { kind, from, to } } }),
+      ),
     team: () => decode(api.GET('/api/dispatch/members')),
     saveMember: (body: Schema['MemberChange']) => decode(api.PUT('/api/dispatch/members', { body })),
     offline: (body: Schema['StopShift']) => decode(api.POST('/api/dispatch/members/offline', { body })),
@@ -54,6 +63,7 @@ export function createOperationsProvider(
     invoice: (body: Schema['InvoiceRequest']) => decode(api.POST('/api/dispatch/invoices', { body })),
     payInvoice: (body: Schema['InvoicePayment']) =>
       decode(api.POST('/api/dispatch/invoices/settle', { body })),
+    weeklyReports: () => decode(api.GET('/api/dispatch/reports/weekly')),
     reports: () => decode(api.GET('/api/dispatch/reports')),
     report: (id: string) => decode(api.GET('/api/dispatch/reports/{id}', { params: path(id) })),
     generate: (body: Schema['ReportRequest']) => decode(api.POST('/api/dispatch/reports', { body })),

@@ -5,7 +5,7 @@ import type { Routing } from '../repositories/operations.ts'
 import { GoogleMap } from './GoogleMap.tsx'
 
 type Preview = Awaited<ReturnType<Routing['route']>>
-type Drawing = Pick<Preview, 'draw'>
+type Drawing = Pick<Awaited<ReturnType<Routing['pins']>>, 'draw'>
 type Result = { key: string; maps: Routing; drawing?: Drawing; route?: Preview; failed?: boolean }
 type Chart = ReturnType<Awaited<ReturnType<Routing['tripMap']>>>
 
@@ -14,7 +14,7 @@ type Chart = ReturnType<Awaited<ReturnType<Routing['tripMap']>>>
 export function useGoogleRoute(
   maps: Routing | undefined,
   stops: Stop[],
-  directions = true,
+  mode: 'map' | 'estimate' | 'pins' = 'map',
   cached?: PlacePoint[],
 ) {
   const positions = JSON.stringify(stops.map(stopLocation))
@@ -25,7 +25,7 @@ export function useGoogleRoute(
     }),
   )
   const [attempt, retry] = useState(0)
-  const key = [directions, attempt, positions].join(':')
+  const key = [mode, attempt, positions].join(':')
   const [shown, set] = useState<Result>()
   const result = shown?.key === key && shown.maps === maps ? shown : undefined
   useEffect(() => {
@@ -40,17 +40,18 @@ export function useGoogleRoute(
     }
     const deadline = setTimeout(() => finish({ maps, key, failed: true }), 10_000)
     const timer = setTimeout(async () => {
-      const complete = directions && locations.every((p) => p !== null)
+      const complete = mode !== 'pins' && locations.every((p) => p !== null)
       if (complete) {
         try {
-          const route = await maps.route(locations)
-          finish({ maps, key, drawing: route, route })
+          const route = await maps.route(locations, mode)
+          finish({ maps, key, drawing: route.draw ? route : undefined, route })
           return
         } catch {
           // A directions outage should leave the linked stops visible.
           if (!active) return
         }
       }
+      if (mode === 'estimate') return finish({ maps, key, failed: true })
       try {
         const drawing = await maps.pins(JSON.parse(pins) as (RouteLocation | null)[])
         finish({ maps, key, drawing, failed: complete || drawing.incomplete })
@@ -63,7 +64,7 @@ export function useGoogleRoute(
       clearTimeout(timer)
       clearTimeout(deadline)
     }
-  }, [maps, directions, key, positions, pins])
+  }, [maps, mode, key, positions, pins])
   return { result, retry: () => retry((n) => n + 1) }
 }
 

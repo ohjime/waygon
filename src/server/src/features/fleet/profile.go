@@ -94,12 +94,17 @@ func (s service) saveProfile(ctx context.Context, in *struct{ Body UpdateProfile
 		p := b.Preferences
 		// Match presence's member → vehicle lock order. Recheck after acquiring
 		// the member lock in case an in-flight heartbeat has just committed.
-		var selected string
-		err := tx.QueryRowContext(ctx, `SELECT coalesce(preferences->>'vehicleId','') FROM fleet_members
+		var selected, first, last, phone string
+		var locked bool
+		err := tx.QueryRowContext(ctx, `SELECT coalesce(preferences->>'vehicleId',''),
+		 coalesce((driver_details->>'lockProfile')::boolean,false),coalesce(nullif(profile->>'name',''),username),coalesce(profile->>'lastName',''),coalesce(profile->>'phone','') FROM fleet_members
             WHERE role='driver' AND subject=$1 AND NOT disabled AND version=$2 AND id::text=$3 FOR UPDATE`,
-			core.Current(ctx).Subject, b.Version, b.ID).Scan(&selected)
+			core.Current(ctx).Subject, b.Version, b.ID).Scan(&selected, &locked, &first, &last, &phone)
 		if err != nil {
 			return out, core.WriteError(err)
+		}
+		if locked && (b.FirstName != first || b.LastName != last || b.Phone != phone) {
+			return out, core.Invalid("Ask Dispatch to update your contact information.")
 		}
 		if p.EmailAlerts {
 			var email string

@@ -42,6 +42,7 @@ func Register(api huma.API, mux *http.ServeMux, store core.Store, providers core
 	huma.Post(api, base+"invoices", s.invoice)
 	huma.Post(api, base+"invoices/settle", s.pay)
 	huma.Get(api, base+"reports", s.reports)
+	huma.Get(api, base+"reports/weekly", s.weeklyReports)
 	huma.Post(api, base+"reports", s.generate)
 	huma.Get(api, base+"reports/{id}", s.report)
 }
@@ -92,7 +93,11 @@ func Record(ctx context.Context, tx *sql.Tx, in core.ChargeRecord, policy core.B
 		} else if in.AccountID == "" && in.Payment == "Invoice" {
 			return core.Invalid("This ride has no invoice account.")
 		}
-		commission = policy.Commission.Estimate(in.Fare.Charges)
+		rates, err := core.DriverCommission(ctx, tx, in.DriverID, policy.Commission)
+		if err != nil {
+			return err
+		}
+		commission = rates.Estimate(in.Fare.Charges)
 	}
 	charges, _ := json.Marshal(in.Fare.Charges)
 	adjustments, _ := json.Marshal(in.Adjustments)

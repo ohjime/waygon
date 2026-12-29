@@ -18,6 +18,11 @@ type ReportRequest struct {
 	To   string `json:"to" maxLength:"10"`
 }
 type ReportLine struct {
+	Pickup     string `json:"pickup,omitempty"`
+	Driver     string `json:"driver,omitempty"`
+	DriverID   string `json:"driverId,omitempty"`
+	Service    string `json:"service,omitempty"`
+	Status     string `json:"status,omitempty"`
 	Label      string `json:"label"`
 	Rides      int    `json:"rides"`
 	Passengers int    `json:"passengers"`
@@ -61,6 +66,7 @@ func (s service) generate(ctx context.Context, in *struct{ Body ReportRequest })
 		if err != nil {
 			return saved, err
 		}
+		// A corrected assignment changes the trip, never the owner of a posted commission.
 		rows, err := tx.QueryContext(ctx, `WITH totals AS (
     SELECT CASE $1::text
     WHEN 'trips' THEN r.id
@@ -70,17 +76,24 @@ func (s service) generate(ctx context.Context, in *struct{ Body ReportRequest })
     WHEN 'accounts' THEN coalesce(nullif(r.fare->>'account',''),'Retail')
     WHEN 'services' THEN r.booking->>'service'
     WHEN 'methods' THEN coalesce(l.method,r.booking->>'payment')
-    ELSE coalesce(d.name,'Unassigned') END AS label,
+    ELSE coalesce(nullif(trim(concat_ws(' ',m.profile->>'name',m.profile->>'lastName')),''),d.name,'Unassigned') END AS label,
+    CASE WHEN $1='drivers' THEN d.id END AS identity_key,
+    CASE WHEN $1='trips' THEN to_char(r.pickup_at AT TIME ZONE $4,'YYYY-MM-DD HH24:MI') END AS pickup_local,
+    CASE WHEN $1='trips' THEN coalesce(nullif(trim(concat_ws(' ',m.profile->>'name',m.profile->>'lastName')),''),d.name,'Unassigned') END AS driver_name,
+    CASE WHEN $1='trips' THEN r.booking->>'service' END AS service,
     r.progress,(r.booking->>'passengers')::int AS passengers,coalesce((l.charges->>'total')::int,0) AS total,
     (l.charges->>'tax')::int AS tax,l.settled_at,l.commission,l.payout_at,x.status,x.amount
-    FROM rides r LEFT JOIN ride_drivers d ON d.id=r.driver_id
-    LEFT JOIN ledger l ON l.ride_id=r.id LEFT JOIN disputes x ON x.ride_id=r.id
+    FROM rides r LEFT JOIN ledger l ON l.ride_id=r.id
+    LEFT JOIN ride_drivers d ON d.id=CASE WHEN $1='drivers' AND l.ride_id IS NOT NULL THEN l.driver_id ELSE r.driver_id END
+    LEFT JOIN fleet_members m ON m.id=d.id LEFT JOIN disputes x ON x.ride_id=r.id
     WHERE r.pickup_at>=($2::date::timestamp AT TIME ZONE $4)
     AND r.pickup_at<(($3::date+1)::timestamp AT TIME ZONE $4))
    SELECT label,count(*),sum(passengers),count(*) FILTER (WHERE progress='completed'),count(*) FILTER (WHERE progress='canceled'),
     sum(total),coalesce(sum(total) FILTER (WHERE settled_at IS NOT NULL),0),coalesce(sum(amount) FILTER (WHERE status='open'),0),
-    coalesce(sum(amount) FILTER (WHERE status='lost'),0),coalesce(sum(commission),0),coalesce(sum(commission) FILTER (WHERE payout_at IS NOT NULL),0),coalesce(sum(tax),0)
-   FROM totals GROUP BY label ORDER BY label`, b.Kind, b.From, b.To, cfg.ReportZone)
+    coalesce(sum(amount) FILTER (WHERE status='lost'),0),coalesce(sum(commission),0),coalesce(sum(commission) FILTER (WHERE payout_at IS NOT NULL),0),coalesce(sum(tax),0),
+    coalesce(max(pickup_local),''),coalesce(max(driver_name),''),coalesce(max(service),''),CASE WHEN $1='trips' THEN max(progress) ELSE '' END,
+    coalesce(identity_key::text,'')
+   FROM totals GROUP BY label,identity_key ORDER BY max(pickup_local),label,identity_key`, b.Kind, b.From, b.To, cfg.ReportZone)
 		if err != nil {
 			return saved, core.Unavailable()
 		}
@@ -88,7 +101,7 @@ func (s service) generate(ctx context.Context, in *struct{ Body ReportRequest })
 		lines := []ReportLine{}
 		for rows.Next() {
 			var r ReportLine
-			if rows.Scan(&r.Label, &r.Rides, &r.Passengers, &r.Completed, &r.Canceled, &r.Billed, &r.Settled, &r.Disputed, &r.Lost, &r.Commission, &r.PaidOut, &r.Tax) != nil {
+			if rows.Scan(&r.Label, &r.Rides, &r.Passengers, &r.Completed, &r.Canceled, &r.Billed, &r.Settled, &r.Disputed, &r.Lost, &r.Commission, &r.PaidOut, &r.Tax, &r.Pickup, &r.Driver, &r.Service, &r.Status, &r.DriverID) != nil {
 				return saved, core.Unavailable()
 			}
 			lines = append(lines, r)

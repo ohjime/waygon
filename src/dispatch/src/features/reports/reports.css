@@ -1,13 +1,21 @@
-.report-form {
+.report-form,
+.report-weekly {
+  --link: #337ab7;
+  font:
+    400 14px/1.43 Roboto,
+    Arial,
+    sans-serif;
   text-align: center;
-  padding: 25px 15px 12px;
-  font: 14px/1.4 Arial;
-  color: #444;
+  color: #333;
+}
+.report-form {
+  padding: 25px 15px 0;
+  border-bottom: 1px solid #ddd;
 }
 .report-form fieldset {
   display: flex;
   justify-content: center;
-  gap: 12px 15px;
+  gap: 4px;
   align-items: center;
   flex-wrap: wrap;
   border: 0;
@@ -15,104 +23,370 @@
   padding: 0;
   margin: 0;
 }
+.report-form fieldset label {
+  width: 184px;
+}
 .ow-rides .report-form fieldset :is(input[type='date'], select) {
-  font-size: 14px;
+  font:
+    400 14px/1.4 Roboto,
+    Arial,
+    sans-serif;
   height: 34px;
   border-radius: 4px;
-  border-color: #ccc;
+  border: 1px solid #ccc;
+  color: #555;
+}
+.ow-rides .report-form input[type='date'] {
+  width: 100%;
 }
 .ow-rides .report-form fieldset select {
-  background: #f1f1f1;
-}
-.report-form label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  font-size: 13px;
+  color: #333;
+  background: linear-gradient(white, #f5f5f5);
 }
 .ow-rides .report-form .report-generate {
   background: #337ab7;
-  font: 14px Arial;
+  font:
+    400 13px/1.4 Roboto,
+    Arial,
+    sans-serif;
+  border: 1px solid #2e6da4;
   border-radius: 4px;
-  padding: 9px 15px;
+  padding: 6px 16px;
   color: white;
   min-height: 34px;
 }
-.report-presets {
+.ow-rides .report-form .report-generate:hover {
+  background: #286090;
+}
+.ow-rides .report-form .report-history {
+  display: inline-flex;
+  margin: 0 auto;
+  font-size: 13px;
+  color: #337ab7;
+  padding: 10px 16px;
+  min-height: 39px;
+}
+.report-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 400px minmax(0, 1fr);
+  align-items: center;
+  gap: 0;
+  padding: 27px 0 25px;
+  max-width: 1180px;
+  margin: 0 auto;
+  min-height: 298px;
+}
+.weekly-revenue {
+  justify-self: end;
+  text-align: left;
+  width: min(195px, 100%);
+  font-size: 13px;
+  padding: 0 12px;
+}
+.weekly-revenue strong {
+  font-size: clamp(27px, 2.75vw, 35px);
+  font-weight: 400;
+  color: #0072ae;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.weekly-revenue p {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.weekly-revenue small {
+  display: block;
+  margin-top: 12px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #666;
+}
+.report-chart {
+  width: 100%;
+  margin: 0;
+}
+.report-chart svg {
+  width: 100%;
+  display: block;
+  font:
+    12px Roboto,
+    Arial,
+    sans-serif;
+  fill: #666;
+  overflow: visible;
+}
+.report-chart svg:focus-visible {
+  outline: 2px solid #337ab7;
+  outline-offset: 2px;
+}
+.report-chart figcaption {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 36px;
+  padding-top: 5px;
+  font-size: 12px;
+}
+.report-chart figcaption::before {
+  content: '';
+  display: inline-block;
+  width: 22px;
+  height: 4px;
+  background: #0072ae;
+  margin-right: 7px;
+}
+.report-overview dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  text-align: left;
+}
+.report-overview dt {
+  font-size: 10px;
+  line-height: 1.15;
+  text-transform: uppercase;
+  color: #777;
+}
+.report-overview dd {
+  font-size: 18px;
+  line-height: 1.3;
+  margin: 0;
+  color: #0072ae;
+}
+.report-weekly article {
+  border-bottom: 1px solid #ddd;
+}
+.report-weekly footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
   flex-wrap: wrap;
-  gap: 5px 15px;
-  color: var(--quiet);
-  margin: 10px 0 18px;
+  padding-bottom: 7px;
+  gap: 0 6px;
+  font-size: 12px;
 }
-.ow-rides .report-form .report-history {
-  font-size: 14px;
+.ow-rides .report-weekly footer .desk-link {
   color: #337ab7;
+  font-size: 12px;
+  min-height: 19px;
+  padding: 0;
 }
-.report-wide {
-  display: flex;
-  flex: 1;
-  min-height: 260px;
-}
-.report-weekly {
-  text-align: center;
-  margin-top: 16px;
-}
-.report-weekly h2 {
-  font-size: 24px;
-  margin-bottom: 16px;
-  color: #444;
-}
-.report-weekly p {
-  color: var(--quiet);
-}
-.report-weekly button {
-  display: block;
-  margin: 8px auto;
-}
-@media (max-width: 540px) {
-  .report-form {
-    padding: 14px 8px;
-  }
-  .report-form fieldset {
-    gap: 5px 10px;
-  }
-  .report-form label {
-    flex: 1 1 120px;
-    flex-direction: column;
-    align-items: stretch;
-    font-size: 12px;
-    gap: 4px;
-  }
-  .report-form .report-generate {
-    flex: 1;
-  }
-}
-.desk-rail.report-rail > aside button {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  border-bottom: 1px solid var(--rule);
-}
-.report-rail > aside small {
-  color: var(--quiet);
-  font-size: 11px;
+.report-legend {
+  font-size: 12px;
+  color: #666;
+  margin: 20px auto 68px;
+  padding-inline: 18px;
 }
 .report-lines {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
-  flex: 1;
-  overflow: auto;
+  min-height: 300px;
 }
-@media (max-width: 820px) {
-  .report-rail {
-    min-height: 450px;
+.report-lines > .desk-link {
+  align-self: flex-start;
+  margin: 8px 14px;
+}
+.report-export,
+.report-form + .desk-problem {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #f6f7fb;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 16px;
+}
+.desk-sheet-reports {
+  --drawer-width: clamp(780px, round(65vw, 1px), 1248px);
+}
+.ow-drawer.desk-sheet-reports > .ow-dialog-head {
+  min-height: 52px;
+  background: #f6f7fb;
+}
+.ow-drawer.desk-sheet-reports > .ow-dialog-head h2 {
+  font:
+    300 17px/1.2 Roboto,
+    Arial,
+    sans-serif;
+  color: #333;
+}
+.desk-sheet-reports aside {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.desk-sheet-reports .desk-table :is(td, th) {
+  padding-inline: 6px;
+  font-size: 12px;
+  border-right: 1px solid #ddd;
+  border-bottom: 1px solid #ddd;
+  height: 30px;
+  color: #333;
+}
+.desk-sheet-reports .desk-table th {
+  height: 28px;
+  background: #f6f7fb;
+}
+.desk-sheet-reports .desk-table th button {
+  height: 27px;
+}
+.report-ready {
+  color: #297331;
+}
+@media (max-width: 1050px) {
+  .report-overview {
+    grid-template-columns: minmax(185px, 1fr) minmax(300px, 400px) minmax(135px, 1fr);
+    padding-inline: 10px;
   }
-  .report-rail > aside button {
-    min-width: max-content;
+  .weekly-revenue strong {
+    font-size: 26px;
+  }
+}
+@media (max-width: 880px) {
+  .report-overview {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding: 22px 12px 8px;
+    gap: 8px 10px;
+  }
+  .weekly-revenue {
+    justify-self: center;
+    width: auto;
+    padding: 0;
+    text-align: center;
+  }
+  .weekly-revenue strong {
+    font-size: 28px;
+  }
+  .report-chart {
+    grid-column: 1/-1;
+    grid-row: 2;
+    max-width: 400px;
+    justify-self: center;
+  }
+  .report-overview dl {
+    justify-self: center;
+    gap: 4px;
+  }
+  .report-overview dl > div {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .report-overview dt {
+    font-size: 10px;
+  }
+  .report-overview dd {
+    font-size: 16px;
+  }
+}
+@media (max-width: 640px) {
+  .report-form {
+    padding: 14px 10px 0;
+  }
+  .report-form fieldset {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .report-form fieldset label,
+  .report-form fieldset :is(input, select, button) {
+    min-width: 0;
+    width: 100%;
+  }
+  .ow-rides .report-form .report-generate {
+    padding-inline: 4px;
+  }
+  .weekly-revenue {
+    font-size: 12px;
+  }
+  .report-weekly footer {
+    padding-inline: 10px;
+    gap: 0 14px;
+  }
+  .ow-rides .report-weekly footer .desk-link {
+    min-height: 34px;
+  }
+  .report-weekly footer span {
+    display: none;
+  }
+  .report-lines .desk-toolbar {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 760px) {
+  /* Keep each saved report and its download in view together. */
+  .desk-sheet-reports .desk-table,
+  .desk-sheet-reports .desk-table tbody {
+    display: block;
+  }
+  .desk-sheet-reports .desk-table thead:not(:focus-within) {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .desk-sheet-reports .desk-table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .desk-sheet-reports .desk-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 9px 12px;
+    gap: 4px;
+    border-bottom: 1px solid #ddd;
+  }
+  .desk-sheet-reports .desk-table td {
+    padding: 0;
+    height: auto;
+    border: 0;
+    max-width: 100%;
+    color: #666;
+  }
+  .desk-sheet-reports .desk-table td:nth-child(2) {
+    grid-area: 1 / 1;
+    font-weight: 500;
+    font-size: 14px;
+    color: #333;
+  }
+  .desk-sheet-reports .desk-table td:nth-child(3) {
+    grid-area: 2 / 1;
+    color: #333;
+  }
+  .desk-sheet-reports .desk-table td:first-child {
+    grid-area: 3 / 1;
+  }
+  .desk-sheet-reports .desk-table td:nth-child(4) {
+    grid-area: 4 / 1;
+  }
+  .desk-sheet-reports .desk-table td:nth-child(5) {
+    grid-area: 1 / 2;
+    text-align: right;
+  }
+  .desk-sheet-reports .desk-table td:last-child {
+    grid-area: 2 / 2 / 5;
+    align-self: end;
+  }
+  .desk-sheet-reports .desk-table td:last-child button {
+    min-height: 40px;
+  }
+}
+@media (max-width: 365px) {
+  .report-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .report-chart {
+    grid-row: auto;
+  }
+  .weekly-revenue strong {
+    font-size: 26px;
   }
 }

@@ -6,9 +6,9 @@ import { useState } from 'react'
 import { withAccount, withCustomer } from '../../core/models/customer.ts'
 import { match, nameOf, when } from '../../core/models/display.ts'
 import type { Entry } from '../../core/repositories/operations.ts'
-import { useDesk, useWrite } from '../../core/ui/desk.tsx'
+import { useDesk, useWrite, useData } from '../../core/ui/desk.tsx'
 import { Editor, Field, Input, Note, Numeric, Toggle } from '../../core/ui/Forms.tsx'
-import { Confirm } from '../../core/ui/Status.tsx'
+import { Confirm, LoadError } from '../../core/ui/Status.tsx'
 import type { Column } from '../../core/ui/Table.tsx'
 import { DirectoryList, Initial, ListStatus, Photo, type ListFilter } from './DirectoryList.tsx'
 
@@ -256,7 +256,7 @@ export function Directory({ kind }: { kind: Kind }) {
 }
 
 function EntryEditor({ original, close }: { original: Entry; close: () => void }) {
-  const { operations, references, board } = useDesk()
+  const { operations, references } = useDesk()
   const [d, set] = useState(original.data)
   const [confirm, ask] = useState(false)
   const task = useWrite()
@@ -283,12 +283,7 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
         danger={!adding}
         notice={adding ? 'Member added.' : 'Member removed.'}
         blocked={blocked}
-        save={(key) =>
-          operations.saveEntry(key, {
-            ...person,
-            data: { ...person.data, accountId: adding ? id : undefined },
-          })
-        }
+        save={(key) => operations.membership(key, original, person, !adding)}
       >
         <p>
           {adding ? 'Add ' : 'Remove '}
@@ -368,22 +363,7 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
               <Input label="Model" required maxLength={64} value={d.model} set={text('model')} />
               <Numeric label="Year" min={1900} max={2100} value={d.year} set={(year) => update({ year })} />
               <Input label="Plate" required maxLength={24} value={d.plate} set={text('plate')} />
-              <Field label="Assigned driver" wide>
-                <select
-                  value={d.driverId ?? ''}
-                  onChange={(e) => update({ driverId: e.target.value || undefined })}
-                >
-                  <option value="">Unassigned</option>
-                  {d.driverId && !board?.drivers.some((v) => v.id === d.driverId) && (
-                    <option value={d.driverId}>Unavailable driver</option>
-                  )}
-                  {board?.drivers.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <AssignedDriver current={d.driverId} change={(driverId) => update({ driverId })} />
             </div>
             <div className="desk-stack">
               <h3>Vehicle Attributes</h3>
@@ -442,6 +422,35 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
     <>
       {editor}
       {confirmation}
+    </>
+  )
+}
+
+function AssignedDriver({ current, change }: { current?: string; change: (id?: string) => void }) {
+  const { operations } = useDesk()
+  const { value, error, retry } = useData(operations.members, false)
+  const drivers = value?.filter((m) => m.role === 'driver' && !m.disabled)
+  return (
+    <>
+      <Field label="Assigned driver" wide>
+        <select
+          disabled={!drivers}
+          value={current ?? ''}
+          onChange={(e) => change(e.target.value || undefined)}
+        >
+          <option value="">Unassigned</option>
+          {current && !drivers?.some((d) => d.id === current) && (
+            <option value={current}>Unavailable driver</option>
+          )}
+          {drivers?.map((d) => (
+            <option key={d.id} value={d.id}>
+              {nameOf(d.profile)}
+              {d.pending ? ' · Pending' : ''}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <LoadError error={error} retry={retry} />
     </>
   )
 }

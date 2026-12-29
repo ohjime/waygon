@@ -1,0 +1,179 @@
+.price-layout.service {
+  font-family: Roboto, Arial, sans-serif;
+}
+.service .price-title {
+  min-height: 52px;
+  padding: 8px 15px;
+  background: #f6f7fb;
+}
+.service .price-title h2 {
+  font:
+    300 17px/1.2 Roboto,
+    Arial,
+    sans-serif;
+}
+.service .price-content > .desk-tabs {
+  padding-top: 1px;
+  gap: 2px;
+  background: #f6f7fb;
+}
+.service .price-content > .desk-tabs button {
+  font:
+    400 14px/20px Roboto,
+    Arial,
+    sans-serif;
+  padding: 10px 15px;
+  border: 1px solid transparent;
+  border-radius: 4px 4px 0 0;
+  margin-bottom: -1px;
+}
+.service .price-content > .desk-tabs button:hover {
+  background: #eee;
+}
+.service .price-content > .desk-tabs button[aria-pressed='true'] {
+  background: white;
+  color: #555;
+  border-color: #ddd #ddd white;
+}
+.service-editor .price-body {
+  padding-block: 10px 24px;
+}
+.service-editor .price-body > fieldset {
+  max-width: none;
+}
+.service-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px 30px;
+}
+.service-columns > section {
+  min-width: 0;
+}
+.service-editor .service-columns h3 {
+  margin: 20px 0 10px;
+  font:
+    500 16px/18px Roboto,
+    Arial,
+    sans-serif;
+}
+.service-editor .service-columns h3:first-child {
+  margin-top: 0;
+}
+.service-columns .pricing-map {
+  height: 300px;
+}
+.service-editor .service-columns .desk-field,
+.service-editor .service-rates .desk-field {
+  color: #666;
+  font:
+    400 10px/14px Roboto,
+    Arial,
+    sans-serif;
+  gap: 2px;
+}
+.service-columns .desk-field :is(input, select, textarea),
+.service-rates .desk-field select {
+  font:
+    400 14px/20px Roboto,
+    Arial,
+    sans-serif;
+  padding: 6px 10px;
+  color: #555;
+  border-radius: 0;
+}
+.fare-unit {
+  display: contents;
+}
+.service-columns .fare-rates,
+.service-coverage > .desk-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.service-fares .fare-unit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(45%, 160px);
+  gap: 4px;
+}
+.service-columns .desk-toggle {
+  font:
+    400 14px/20px Roboto,
+    Arial,
+    sans-serif;
+  color: #333;
+  padding-block: 3px;
+}
+.service-columns .pricing-fee {
+  border-color: #ddd;
+}
+.service-columns .pricing-fee .desk-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 9px;
+}
+.service-vehicles .desk-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px 10px;
+}
+.service-vehicles .desk-toggle {
+  overflow-wrap: anywhere;
+}
+.service-rates .rate-controls {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ddd;
+}
+.rate-controls > .desk-field {
+  flex: 1 1 220px;
+  max-width: 360px;
+}
+.service-rates .rate-controls details[open] {
+  flex-basis: 100%;
+}
+@media (min-width: 761px) {
+  .price-layout.service {
+    grid-template-columns: minmax(235px, 33.333%) minmax(0, 1fr);
+  }
+}
+@media (min-width: 992px) {
+  .price-layout.service {
+    grid-template-columns: minmax(225px, 25%) minmax(0, 1fr);
+  }
+  .service-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .service-editor .service-rates .desk-table {
+    min-width: 0;
+    table-layout: fixed;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .service-rates .desk-table :is(td, th, button) {
+    font-size: 12px;
+  }
+  .service-rates .desk-table :is(td, th) {
+    padding: 4px;
+  }
+  .service-rates .desk-table th button {
+    max-width: 100%;
+    height: auto;
+    min-height: 30px;
+    white-space: normal;
+  }
+  .service-vehicles .desk-grid {
+    grid-template-columns: repeat(auto-fit, minmax(102px, 1fr));
+  }
+  .service .price-title {
+    gap: 8px;
+  }
+  .service .price-title h2 {
+    flex: 1;
+  }
+  .service .price-footer {
+    padding: 8px 10px;
+  }
+}

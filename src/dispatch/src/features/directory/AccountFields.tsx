@@ -22,7 +22,7 @@ type Props = {
 export function AccountFields({ original, data: d, update, choose }: Props) {
   const { references } = useDesk()
   const { id, archived } = original
-  const canManageMembers = references && !references.settings.dispatchOnly
+  const canManageMembers = !!references
   const [tab, show] = useState<Tab>('company')
   const methods = d.settlementMethods ?? []
   const concierges = d.concierges ?? []

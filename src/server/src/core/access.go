@@ -39,3 +39,17 @@ func AdminWrite(ctx context.Context) func(*sql.Tx) error {
 		return nil
 	}
 }
+
+// DispatchWrite verifies the active web membership inside the transaction,
+// including retries. Only staff administration requires the broader grant.
+func DispatchWrite(ctx context.Context, tx *sql.Tx) error {
+	var ok bool
+	err := tx.QueryRowContext(ctx, "SELECT true FROM fleet_members WHERE role='admin' AND subject=$1 AND NOT disabled FOR SHARE", Current(ctx).Subject).Scan(&ok)
+	if errors.Is(err, sql.ErrNoRows) {
+		return huma.Error403Forbidden("Active dispatch access is required.")
+	}
+	if err != nil {
+		return Unavailable()
+	}
+	return nil
+}

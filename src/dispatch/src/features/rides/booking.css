@@ -41,7 +41,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-.ow-book-grid :is(button, input, textarea, select):where(:not(.ow-google-map *)),
+.ow-book-grid :is(button, input, textarea, select),
 .ow-book-foot button {
   opacity: 1;
   cursor: default;
@@ -179,10 +179,6 @@
   width: 41px;
   border-radius: 0;
   background: linear-gradient(var(--paper), var(--panel));
-}
-.ow-book-pickup > .ow-book-field:nth-last-child(2) {
-  margin-top: -3px;
-  margin-bottom: 13px;
 }
 .ow-book-modes {
   display: flex;

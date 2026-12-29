@@ -154,11 +154,13 @@
   background: #2e7232;
 }
 .ow-nav-list {
+  --nav-hover: var(--deep);
   flex: 1;
   overflow: auto;
   scrollbar-width: thin;
 }
-.ow-sidebar :is(.ow-group, .ow-filter) {
+.ow-nav-list :is(.ow-group, .ow-filter) {
+  --nav-hover: #1377b8;
   background: var(--deep);
 }
 .ow-sidebar .ow-filter {
@@ -166,8 +168,23 @@
   text-transform: none;
   font-weight: 400;
 }
-.ow-sidebar .ow-filter[aria-current] {
+.ow-nav-list button[aria-current='page'] {
+  --nav-hover: #075f9c;
   background: var(--active);
+  box-shadow: inset 4px 0 #9be2ff;
+  font-weight: 500;
+}
+.ow-nav-list button:enabled:is(:active, :focus-visible) {
+  background: var(--nav-hover);
+}
+.ow-nav-list button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: -3px;
+}
+@media (any-hover: hover) {
+  .ow-nav-list button:enabled:hover {
+    background: var(--nav-hover);
+  }
 }
 .ow-sidebar .ow-collapse {
   justify-content: flex-end;
@@ -257,7 +274,7 @@
   box-shadow:0 3px 8px #0002;
   overflow-y:auto;
   max-height:calc(100dvh - 8px);
-  background:#005380;
+  background:var(--deep);
 }
 .ow-rides[data-collapsed='true'] .ow-sidebar .ow-flyout button {
   padding:0 15px;
@@ -266,10 +283,7 @@
   font-size:13px;
   text-transform:none;
   color:#fff;
-  background:#005380;
 }
-.ow-rides[data-collapsed='true'] .ow-sidebar .ow-flyout button:is(:hover,[aria-current]){background:#003654}
-.ow-rides[data-collapsed='true'] .ow-nav-list button[aria-expanded=true]{background:#005380}
 .ow-controls {
   padding: 0 13px 0 8px;
   background: var(--panel);
@@ -351,41 +365,58 @@
   background: var(--panel);
   border-bottom: 1px solid var(--rule);
 }
+/* Scheduled is a single reservation status. Only the board splits it by assignment. */
+.ow-table-window [data-status='unassigned'] {
+  --ride-color: #fff;
+  --ride-hover: #e6e6e6;
+}
+.ow-table-window [data-status='assigned'],
+.ow-res-foot [data-status='scheduled'] {
+  --ride-color: #e5fbe5;
+  --ride-hover: #b9f4b9;
+}
+:is(.ow-table-window, .ow-res-foot) [data-status='en_route'] {
+  --ride-color: #ffffe2;
+  --ride-hover: #ffffaf;
+}
+:is(.ow-table-window, .ow-res-foot) [data-status='arrived'] {
+  --ride-color: #ffefd1;
+  --ride-hover: #ffdd9e;
+}
+:is(.ow-table-window, .ow-res-foot) [data-status='in_progress'] {
+  --ride-color: #ffe7e2;
+  --ride-hover: #ffbdaf;
+}
+:is(.ow-table-window, .ow-res-foot) [data-status='completed'] {
+  --ride-color: #dff2fb;
+  --ride-hover: #b2e0f5;
+}
+:is(.ow-table-window, .ow-res-foot) [data-status='canceled'] {
+  --ride-color: #edebe6;
+  --ride-hover: #d8d3c8;
+}
 .ow-table-window tbody tr {
   cursor: pointer;
-  background: var(--paper);
+  background: var(--ride-color, var(--paper));
   color: var(--ink);
-}
-.ow-table-window tr[data-status='assigned'] {
-  background: #e9f8e7;
-}
-.ow-table-window tr[data-status='unassigned'] {
-  background: #ffe6df;
-}
-.ow-table-window tr[data-status='en_route'] {
-  background: #d7ecff;
-}
-.ow-table-window tr[data-status='arrived'] {
-  background: #ffefbd;
-}
-.ow-table-window tr[data-status='in_progress'] {
-  background: #ede1fc;
-}
-.ow-table-window tr[data-status='completed'] {
-  background: #eef0f2;
-}
-.ow-table-window tr[data-status='canceled'] {
-  background: #facfd9;
 }
 .ow-table-window td {
   border-bottom: 1px solid var(--rule);
 }
-.ow-table-window tbody tr:hover,
-.ow-table-window tr:focus-within {
-  background: var(--tint);
+@media (any-hover: hover) {
+  .ow-table-window tbody tr:hover {
+    background: var(--ride-hover, var(--tint));
+  }
 }
 .ow-table-window tbody tr[data-selected='true'] {
-  background: #cce8ff;
+  background: #005380;
+  color: #fff;
+}
+.ow-table-window tr[data-selected='true'] .ow-pending {
+  color: inherit;
+}
+.ow-table-window tr[data-selected='true'] .ow-offline {
+  border-color: currentColor;
 }
 .ow-table-window td button {
   background: none;

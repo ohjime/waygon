@@ -1685,6 +1685,123 @@
         ],
         "type": "object"
       },
+      "DriverDetails": {
+        "additionalProperties": false,
+        "properties": {
+          "cdl": {
+            "type": "boolean"
+          },
+          "city": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "commission": {
+            "$ref": "#/components/schemas/Commission"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/DriverDocument"
+            },
+            "maxItems": 30,
+            "type": "array"
+          },
+          "employment": {
+            "enum": [
+              "Employee",
+              "Contractor"
+            ],
+            "type": "string"
+          },
+          "fullTime": {
+            "type": "boolean"
+          },
+          "hired": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "lockProfile": {
+            "type": "boolean"
+          },
+          "notes": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "number": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "packages": {
+            "type": "boolean"
+          },
+          "pets": {
+            "type": "boolean"
+          },
+          "postalCode": {
+            "maxLength": 20,
+            "type": "string"
+          },
+          "smoking": {
+            "type": "boolean"
+          },
+          "state": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "supervisor": {
+            "maxLength": 120,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "DriverDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "expires": {
+            "maxLength": 10,
+            "type": "string"
+          },
+          "number": {
+            "maxLength": 80,
+            "type": "string"
+          },
+          "type": {
+            "maxLength": 60,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "DriverHistory": {
+        "additionalProperties": false,
+        "properties": {
+          "online": {
+            "items": {
+              "$ref": "#/components/schemas/OnlineInterval"
+            },
+            "type": "array"
+          },
+          "rides": {
+            "items": {
+              "$ref": "#/components/schemas/HistoryRide"
+            },
+            "type": "array"
+          },
+          "zone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "rides",
+          "online"
+        ],
+        "type": "object"
+      },
       "DriverProfile": {
         "additionalProperties": false,
         "properties": {
@@ -1733,6 +1850,120 @@
           "vehicles",
           "permissions",
           "reminderMinutes",
+          "id",
+          "version"
+        ],
+        "type": "object"
+      },
+      "DriverRating": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "comment": {
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "stars": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rideId",
+          "stars",
+          "comment",
+          "at"
+        ],
+        "type": "object"
+      },
+      "DriverRatings": {
+        "additionalProperties": false,
+        "properties": {
+          "average": {
+            "format": "double",
+            "type": "number"
+          },
+          "count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DriverRating"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "average",
+          "items"
+        ],
+        "type": "object"
+      },
+      "DriverRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "details": {
+            "$ref": "#/components/schemas/DriverDetails"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "dispatchOnly": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "pending": {
+            "type": "boolean"
+          },
+          "photo": {
+            "type": "string"
+          },
+          "photoUrl": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/Contact"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "driver"
+            ],
+            "type": "string"
+          },
+          "self": {
+            "type": "boolean"
+          },
+          "username": {
+            "type": "string"
+          },
+          "vehicleId": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "details",
+          "photo",
+          "vehicleId",
+          "role",
+          "username",
+          "disabled",
+          "pending",
+          "self",
+          "profile",
           "id",
           "version"
         ],
@@ -2368,6 +2599,40 @@
         ],
         "type": "object"
       },
+      "HistoryRide": {
+        "additionalProperties": false,
+        "properties": {
+          "billed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "commission": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pickupAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "rideId": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rideId",
+          "pickupAt",
+          "service",
+          "status",
+          "billed"
+        ],
+        "type": "object"
+      },
       "ImportHistory": {
         "additionalProperties": false,
         "properties": {
@@ -2949,6 +3214,9 @@
           "pending": {
             "type": "boolean"
           },
+          "photoUrl": {
+            "type": "string"
+          },
           "profile": {
             "$ref": "#/components/schemas/Contact"
           },
@@ -2985,6 +3253,9 @@
       "MemberChange": {
         "additionalProperties": false,
         "properties": {
+          "details": {
+            "$ref": "#/components/schemas/DriverDetails"
+          },
           "disabled": {
             "type": "boolean"
           },
@@ -2993,6 +3264,10 @@
           },
           "id": {
             "maxLength": 64,
+            "type": "string"
+          },
+          "photo": {
+            "maxLength": 96000,
             "type": "string"
           },
           "profile": {
@@ -3015,6 +3290,9 @@
             "pattern": "^[A-Za-z0-9@._+-]+$",
             "type": "string"
           },
+          "vehicles": {
+            "$ref": "#/components/schemas/VehicleSelection"
+          },
           "version": {
             "format": "int64",
             "maximum": 2147483646,
@@ -3028,6 +3306,49 @@
           "disabled",
           "profile",
           "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "MembershipChange": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "accountVersion": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "customerId": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "customerVersion": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "remove": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "accountId",
+          "accountVersion",
+          "customerId",
+          "customerVersion",
+          "remove",
           "requestId"
         ],
         "type": "object"
@@ -3327,6 +3648,24 @@
           "purpose",
           "consent",
           "requestId"
+        ],
+        "type": "object"
+      },
+      "OnlineInterval": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end"
         ],
         "type": "object"
       },
@@ -4415,6 +4754,12 @@
             "format": "int64",
             "type": "integer"
           },
+          "driver": {
+            "type": "string"
+          },
+          "driverId": {
+            "type": "string"
+          },
           "label": {
             "type": "string"
           },
@@ -4430,13 +4775,22 @@
             "format": "int64",
             "type": "integer"
           },
+          "pickup": {
+            "type": "string"
+          },
           "rides": {
             "format": "int64",
             "type": "integer"
           },
+          "service": {
+            "type": "string"
+          },
           "settled": {
             "format": "int64",
             "type": "integer"
+          },
+          "status": {
+            "type": "string"
           },
           "tax": {
             "format": "int64",
@@ -5575,6 +5929,52 @@
         ],
         "type": "object"
       },
+      "VehicleLink": {
+        "additionalProperties": false,
+        "properties": {
+          "assigned": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 36,
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "assigned"
+        ],
+        "type": "object"
+      },
+      "VehicleSelection": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleLink"
+            },
+            "maxItems": 100,
+            "type": "array"
+          },
+          "vehicleId": {
+            "maxLength": 36,
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicleId",
+          "changes"
+        ],
+        "type": "object"
+      },
       "VerifyCheckout": {
         "additionalProperties": false,
         "properties": {
@@ -5623,6 +6023,96 @@
           "center",
           "width",
           "height"
+        ],
+        "type": "object"
+      },
+      "Week": {
+        "additionalProperties": false,
+        "properties": {
+          "automaticCanceled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "billed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "canceled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "completed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "daily": {
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 7,
+            "minItems": 7,
+            "type": "array"
+          },
+          "dispatchCanceled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "driverCanceled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "newCustomers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "returningCustomers": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "riderCanceled": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "daily",
+          "billed",
+          "completed",
+          "canceled",
+          "driverCanceled",
+          "dispatchCanceled",
+          "riderCanceled",
+          "automaticCanceled",
+          "newCustomers",
+          "returningCustomers"
+        ],
+        "type": "object"
+      },
+      "WeeklyReports": {
+        "additionalProperties": false,
+        "properties": {
+          "weeks": {
+            "items": {
+              "$ref": "#/components/schemas/Week"
+            },
+            "type": "array"
+          },
+          "zone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "weeks"
         ],
         "type": "object"
       },
@@ -6193,6 +6683,260 @@
         "summary": "Put API dispatch directory"
       }
     },
+    "/api/dispatch/directory/membership": {
+      "put": {
+        "operationId": "put-api-dispatch-directory-membership",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MembershipChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Put API dispatch directory membership"
+      }
+    },
+    "/api/dispatch/drivers/{id}": {
+      "get": {
+        "operationId": "get-api-dispatch-drivers-by-id",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverRecord"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch drivers by ID"
+      }
+    },
+    "/api/dispatch/drivers/{id}/history": {
+      "get": {
+        "operationId": "get-api-dispatch-drivers-by-id-history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "rides",
+                "online"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "maxLength": 10,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "maxLength": 10,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverHistory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch drivers by ID history"
+      }
+    },
+    "/api/dispatch/drivers/{id}/photo": {
+      "get": {
+        "operationId": "get-driver-photo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Driver photo",
+            "headers": {
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a driver profile photo"
+      }
+    },
+    "/api/dispatch/drivers/{id}/ratings": {
+      "get": {
+        "operationId": "get-api-dispatch-drivers-by-id-ratings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "format": "int64",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverRatings"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch drivers by ID ratings"
+      }
+    },
     "/api/dispatch/events": {
       "get": {
         "operationId": "dispatch-events",
@@ -6760,6 +7504,34 @@
           }
         },
         "summary": "Post API dispatch reports"
+      }
+    },
+    "/api/dispatch/reports/weekly": {
+      "get": {
+        "operationId": "get-api-dispatch-reports-weekly",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WeeklyReports"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get API dispatch reports weekly"
       }
     },
     "/api/dispatch/reports/{id}": {

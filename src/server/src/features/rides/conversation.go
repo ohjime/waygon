@@ -98,7 +98,7 @@ func (s *service) thread(ctx context.Context, in *ridePath) (*response[Thread], 
 	if rows.Err() != nil {
 		return nil, unavailable()
 	}
-	ratings, err := tx.QueryContext(ctx, `SELECT by_driver,stars,comment,created_at FROM ride_ratings WHERE ride_id=$1 ORDER BY created_at`, in.ID)
+	ratings, err := tx.QueryContext(ctx, `SELECT by_driver,stars,comment,created_at FROM ride_ratings WHERE ride_id=$1 AND (NOT $2 OR driver_id::text=$3) ORDER BY created_at`, in.ID, mobile, owner)
 	if err != nil {
 		return nil, unavailable()
 	}
@@ -168,8 +168,8 @@ func (s *service) rate(ctx context.Context, in *struct {
 	return core.Write(ctx, s.store(), "rating."+in.ID, b.RequestID, b, func(tx *sql.Tx) (core.Saved, error) {
 		var out core.Saved
 		a := current(ctx)
-		err := tx.QueryRowContext(ctx, `INSERT INTO ride_ratings(ride_id,by_driver,stars,comment)
-   SELECT r.id,$2,$3,$4 FROM rides r JOIN ride_drivers d ON d.id=r.driver_id WHERE r.id=$1 AND r.progress='completed'
+		err := tx.QueryRowContext(ctx, `INSERT INTO ride_ratings(ride_id,driver_id,by_driver,stars,comment)
+   SELECT r.id,d.id,$2,$3,$4 FROM rides r JOIN ride_drivers d ON d.id=r.driver_id WHERE r.id=$1 AND r.progress='completed'
    AND d.id::text=$5 AND (NOT $2 OR (d.subject=$6 AND `+driverVisible+`)) RETURNING ride_id,1`, in.ID, a.Driver, b.Stars, strings.TrimSpace(b.Comment), b.DriverID, a.Subject).Scan(&out.ID, &out.Version)
 		if err != nil {
 			return out, core.WriteError(err)
@@ -211,10 +211,10 @@ func (s *service) history(ctx context.Context, in *struct {
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.pickup_at,r.progress,r.booking->>'service',r.booking->>'payment',
  CASE WHEN $2 THEN coalesce((l.charges->>'total')::int,
    CASE WHEN r.import_data IS NOT NULL AND r.progress='completed' THEN (r.fare#>>'{charges,total}')::int END)
- END,CASE WHEN $3 THEN l.commission END,
+ END,CASE WHEN $3 AND l.driver_id=r.driver_id THEN l.commission END,
  EXISTS(SELECT 1 FROM ride_ratings WHERE ride_id=r.id AND by_driver),a.stars,coalesce(a.comment,'')
  FROM rides r JOIN ride_drivers d ON d.id=r.driver_id LEFT JOIN ledger l ON l.ride_id=r.id AND l.method!='Cancellation'
- LEFT JOIN ride_ratings a ON a.ride_id=r.id AND NOT a.by_driver
+ LEFT JOIN ride_ratings a ON a.ride_id=r.id AND a.driver_id=d.id AND NOT a.by_driver
  WHERE d.subject=$1 AND r.billing IN ('closed','void') AND `+driverVisible+` ORDER BY r.pickup_at DESC,r.id DESC LIMIT 26 OFFSET $4`,
 		current(ctx).Subject, p.ViewPricing, p.ViewPricing && p.ViewCommission, in.Offset)
 	if err != nil {

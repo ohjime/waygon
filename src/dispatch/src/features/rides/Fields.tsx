@@ -4,7 +4,6 @@ import { useEffect, useState, type ComponentProps } from 'react'
 import type { Booking, Driver, Guest } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 import { TripRoute } from './RouteMap.tsx'
-import type { TripRouteData } from './useTripRoute.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import {
   serviceFor,
@@ -42,6 +41,7 @@ function GuestSearch({
   handleError: (e: unknown) => string
 }) {
   const [query, setQuery] = useState('')
+  const [expanded, setExpanded] = useState(false)
   const { references } = useDesk()
   const profiles =
     query.trim().length >= 2
@@ -79,14 +79,15 @@ function GuestSearch({
   return (
     <div
       className="ow-guest-search"
+      onFocus={() => setExpanded(true)}
       onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget)) clear('')
+        if (!e.currentTarget.contains(e.relatedTarget)) setExpanded(false)
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && query) {
+        if (e.key === 'Escape' && expanded && query) {
           e.preventDefault()
           e.stopPropagation()
-          clear('')
+          setExpanded(false)
         }
         if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault()
       }}
@@ -98,9 +99,12 @@ function GuestSearch({
         placeholder="Search for an existing customer here..."
         maxLength={100}
         value={query}
-        onChange={(e) => clear(e.target.value)}
+        onChange={(e) => {
+          setExpanded(true)
+          clear(e.target.value)
+        }}
       />
-      {(message || profiles.length > 0 || matches.length > 0) && (
+      {expanded && (message || profiles.length > 0 || matches.length > 0) && (
         <div className="ow-matches">
           {message && !profiles.length && <p role="status">{message}</p>}
           {profiles.map((profile) => (
@@ -339,12 +343,15 @@ function Clock({ value, change }: { value: string; change: (value: string) => vo
 
 const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
 
-export function Pickup({
-  booking,
-  change,
-  saved,
-  route,
-}: Fields & { route: TripRouteData; saved?: Booking }) {
+export function Pickup({ booking, change, saved }: Fields & { saved?: Booking }) {
+  const externalId = (
+    <Field
+      label="External Trip ID"
+      maxLength={100}
+      value={booking.externalTripId ?? ''}
+      onChange={(e) => change({ externalTripId: e.target.value })}
+    />
+  )
   const [date, time] = booking.pickupLocal.split('T')
   return (
     <>
@@ -381,14 +388,9 @@ export function Pickup({
           <strong>Local timezone:</strong> America/Edmonton
         </div>
       )}
-      <TripRoute route={route} booking={booking} change={change} saved={saved}>
-        <Field
-          label="External Trip Id"
-          maxLength={100}
-          value={booking.externalTripId ?? ''}
-          onChange={(e) => change({ externalTripId: e.target.value })}
-        />
-      </TripRoute>
+      {!saved && externalId}
+      <TripRoute booking={booking} change={change} saved={saved} />
+      {saved && externalId}
     </>
   )
 }
@@ -548,7 +550,7 @@ export function Assignment({
           )}
           {drivers.map((d) => (
             <option key={d.id} value={d.id}>
-              {d.name} · {d.online ? 'Online' : 'Offline'}
+              {[d.name, d.vehicle, d.online ? 'Online' : 'Offline'].filter(Boolean).join(' · ')}
             </option>
           ))}
         </select>

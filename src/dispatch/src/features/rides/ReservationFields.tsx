@@ -9,7 +9,7 @@ import { Contact, Field, Payment } from './Fields.tsx'
 import { Pricing, RateType, Surcharges } from './Pricing.tsx'
 import { Icon } from './Icons.tsx'
 import type { TripRouteData } from './useTripRoute.ts'
-import { MapPreview, TripMetrics } from './RouteMap.tsx'
+import { RoutePins } from './RouteMap.tsx'
 
 type Fields = { booking: Booking; change: (patch: BookingPatch) => void }
 
@@ -139,21 +139,7 @@ export function ReservationPricing({
             </button>
           </div>
         )}
-        {pins && !locked ? (
-          <MapPreview
-            booking={booking}
-            detail
-            trip={route}
-            change={(patch) =>
-              change(
-                Object.keys(patch).some((k) => k.endsWith('Point') || k === 'stops')
-                  ? { distanceMeters: undefined, durationMinutes: undefined, ...patch }
-                  : patch,
-              )
-            }
-          />
-        ) : null}
-        <TripMetrics booking={booking} change={change} />
+        {pins && !locked && <RoutePins booking={booking} trip={route} change={change} />}
       </fieldset>
     </div>
   )

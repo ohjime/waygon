@@ -169,7 +169,7 @@ function Editor({
         <div className="ow-book-grid ow-res-grid">
           <fieldset key={'trip-' + version + '-' + formKey} className="ow-res-trip" disabled={locked}>
             <ReservationContact {...fields} locked={locked} />
-            <Pickup {...fields} saved={ride.booking} route={route} />
+            <Pickup {...fields} saved={ride.booking} />
           </fieldset>
           <ReservationMap route={route} booking={booking} />
           <fieldset key={'service-' + version + '-' + formKey} className="ow-res-service" disabled={locked}>
@@ -363,9 +363,19 @@ function Editor({
             else if (e.target.value === stage) act('progress')
           }}
         >
-          <option value={ride.progress}>{progressLabel(ride.progress)}</option>
-          {stage && !edit && <option value={stage}>{progressLabel(stage)}…</option>}
-          {canCancel && <option value="canceled">Canceled…</option>}
+          <option value={ride.progress} data-status={ride.progress}>
+            {progressLabel(ride.progress)}
+          </option>
+          {stage && !edit && (
+            <option value={stage} data-status={stage}>
+              {progressLabel(stage)}…
+            </option>
+          )}
+          {canCancel && (
+            <option value="canceled" data-status="canceled">
+              Canceled…
+            </option>
+          )}
         </select>
         <button type="button" disabled={saving} onClick={close}>
           <Icon name="close" size={14} />

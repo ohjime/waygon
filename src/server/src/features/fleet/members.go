@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -64,6 +65,7 @@ type Member struct {
 	Pending      bool    `json:"pending"`
 	Self         bool    `json:"self"`
 	Profile      Contact `json:"profile"`
+	PhotoURL     string  `json:"photoUrl,omitempty"`
 }
 
 type Team struct {
@@ -71,7 +73,7 @@ type Team struct {
 }
 
 func (s service) members(ctx context.Context, _ *struct{}) (*core.Response[Team], error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,version,role,username,disabled,subject IS NULL,COALESCE(subject=$1,false),profile,dispatch_only FROM fleet_members
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,version,role,username,disabled,subject IS NULL,COALESCE(subject=$1,false),profile,dispatch_only,octet_length(driver_photo)>0 FROM fleet_members
  WHERE role='driver' OR subject=$1 OR EXISTS (SELECT 1 FROM fleet_members WHERE role='admin' AND subject=$1 AND NOT disabled AND NOT dispatch_only)
  ORDER BY lower(username)`, core.Current(ctx).Subject)
 	if err != nil {
@@ -81,12 +83,16 @@ func (s service) members(ctx context.Context, _ *struct{}) (*core.Response[Team]
 	out := Team{Members: []Member{}}
 	for rows.Next() {
 		var m Member
+		var photo bool
 		var data []byte
-		if rows.Scan(&m.ID, &m.Version, &m.Role, &m.Username, &m.Disabled, &m.Pending, &m.Self, &data, &m.DispatchOnly) != nil || json.Unmarshal(data, &m.Profile) != nil {
+		if rows.Scan(&m.ID, &m.Version, &m.Role, &m.Username, &m.Disabled, &m.Pending, &m.Self, &data, &m.DispatchOnly, &photo) != nil || json.Unmarshal(data, &m.Profile) != nil {
 			return nil, core.Unavailable()
 		}
 		if m.Profile.Name == "" {
 			m.Profile.Name = m.Username
+		}
+		if photo && m.Role == "driver" {
+			m.PhotoURL = "/api/dispatch/drivers/" + m.ID + "/photo?v=" + strconv.Itoa(m.Version)
 		}
 		out.Members = append(out.Members, m)
 	}
@@ -97,6 +103,9 @@ func (s service) members(ctx context.Context, _ *struct{}) (*core.Response[Team]
 }
 
 type MemberChange struct {
+	Details  *DriverDetails    `json:"details,omitempty"`
+	Photo    *string           `json:"photo,omitempty" maxLength:"96000"`
+	Vehicles *VehicleSelection `json:"vehicles,omitempty"`
 	core.Change
 	DispatchOnly *bool   `json:"dispatchOnly,omitempty"`
 	Role         string  `json:"role" enum:"admin,driver"`
@@ -117,10 +126,16 @@ func (s service) saveMember(ctx context.Context, in *struct{ Body MemberChange }
 	if b.Role == "driver" && b.DispatchOnly != nil && *b.DispatchOnly {
 		return nil, core.Invalid("Choose a web role for dispatcher access.")
 	}
+	if b.Role != "driver" && (b.Details != nil || b.Photo != nil || b.Vehicles != nil) {
+		return nil, core.Invalid("Driver details are only available for drivers.")
+	}
 	check := func(tx *sql.Tx) error {
 		// Take the team lock before locking the actor to prevent cross-demotion.
 		if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(7170010)"); err != nil {
 			return core.Unavailable()
+		}
+		if b.Role == "driver" {
+			return core.DispatchWrite(ctx, tx)
 		}
 		return core.AdminWrite(ctx)(tx)
 	}
@@ -132,7 +147,7 @@ func (s service) saveMember(ctx context.Context, in *struct{ Body MemberChange }
 			if err != nil {
 				return saved, core.WriteError(err)
 			}
-			return saved, nil
+			return b.saveDetails(ctx, tx, saved)
 		}
 		err := tx.QueryRowContext(ctx, `UPDATE fleet_members SET preferences=CASE WHEN (profile->>'email') IS DISTINCT FROM ($1::jsonb->>'email') OR $2 THEN preferences-'emailAlerts' ELSE preferences END, profile=$1,disabled=$2,dispatch_only=COALESCE($8,dispatch_only),version=version+1
    WHERE username=$3 AND role=$4 AND id::text=$5 AND version=$6 AND ((NOT $2 AND NOT COALESCE($8,false)) OR subject IS DISTINCT FROM $7)
@@ -159,7 +174,7 @@ func (s service) saveMember(ctx context.Context, in *struct{ Body MemberChange }
 				return saved, core.Unavailable()
 			}
 		}
-		return saved, nil
+		return b.saveDetails(ctx, tx, saved)
 	})
 }
 

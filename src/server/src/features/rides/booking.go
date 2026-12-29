@@ -318,13 +318,19 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	}
 	if c.Driver != "" && !a.historical && (fresh || a.previous != c.Driver) {
 		if len(fare.VehicleTypes)+len(fare.Requirements) > 0 {
+			cfg, err := core.Settings(ctx, tx)
+			if err != nil {
+				return a, err
+			}
 			var ok bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ride_drivers d JOIN fleet_members m ON m.id=d.id
-    JOIN directory v ON v.id::text=coalesce(d.vehicle_id::text,m.preferences->>'vehicleId')
+    JOIN directory v ON v.id::text=coalesce(CASE WHEN d.last_seen>now()-interval '45 seconds' THEN d.vehicle_id::text END,m.preferences->>'vehicleId')
     WHERE d.id=$1 AND v.kind='vehicle' AND NOT v.archived AND v.data->>'status'='active'
+    AND ($5 OR v.data->>'driverId'=m.id::text)
+    AND NOT EXISTS(SELECT FROM ride_drivers other WHERE other.id<>d.id AND other.vehicle_id=v.id AND other.last_seen>now()-interval '45 seconds')
     AND (v.data->>'capacity')::int>=$2
     AND (coalesce(cardinality($3::text[]),0)=0 OR v.data->>'vehicleType'=ANY($3::text[]))
-    AND coalesce(v.data->'features','[]'::jsonb) ?& coalesce($4::text[],'{}'::text[]))`, c.Driver, c.Booking.Passengers, fare.VehicleTypes, fare.Requirements).Scan(&ok); err != nil {
+    AND coalesce(v.data->'features','[]'::jsonb) ?& coalesce($4::text[],'{}'::text[]))`, c.Driver, c.Booking.Passengers, fare.VehicleTypes, fare.Requirements, cfg.Permissions.AnyVehicle).Scan(&ok); err != nil {
 				return a, unavailable()
 			}
 			if !ok {

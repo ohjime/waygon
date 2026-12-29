@@ -1,7 +1,4 @@
 /* Operations share the ride board's rail, header and compact field rhythm. */
-.ow-sidebar .ow-nav-list button[aria-current='page'] {
-  background: var(--active);
-}
 .ow-notice [role='status'] {
   color: white;
 }

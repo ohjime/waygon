@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Export, Table, useTableOrder, type Column } from '../../core/ui/Table.tsx'
 import './list.css'
 
@@ -33,11 +33,21 @@ export function Initial({ name }: { name: string }) {
   )
 }
 
-// Fleet records currently have no photo field. Keep the space and use a
-// neutral silhouette without implying a specific person or vehicle.
-export function Photo({ vehicle = false }: { vehicle?: boolean }) {
+// Keep the silhouette visible until a driver image is available.
+export function Photo({ vehicle = false, src }: { vehicle?: boolean; src?: string }) {
+  const [loaded, ready] = useState('')
   return (
     <span className="directory-photo" aria-hidden="true">
+      {src && (
+        <img
+          key={src}
+          src={src}
+          loading="lazy"
+          alt=""
+          className={loaded === src ? 'loaded' : ''}
+          onLoad={() => ready(src)}
+        />
+      )}
       <svg viewBox="0 0 24 24" width="32" height="32" fill="currentColor">
         {vehicle ? (
           <path

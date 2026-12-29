@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { equipment, vehicleTypes } from '../../core/models/vehicle.ts'
 import type { Rule } from '../../core/repositories/operations.ts'
 import { Problem, useDesk, useWrite } from '../../core/ui/desk.tsx'
@@ -9,6 +9,7 @@ import { RatesEditor, type Edit, type Detail } from './RatesEditor.tsx'
 import { NameDialog, ToggleArchive } from './PriceDialogs.tsx'
 import { GroupSummary, ZoneSelect } from './RateGroups.tsx'
 import { ServiceFields } from './RuleFields.tsx'
+import './service.css'
 
 const tabs = [
   ['basic', 'Basic'],
@@ -20,6 +21,7 @@ export function ServiceEditor({ rule, back }: { rule: Rule; back: () => void }) 
   const { references, operations } = useDesk()
   const task = useWrite()
   const [draft, set] = useState<Rule>()
+  const scroll = useRef<HTMLDivElement>(null)
   const [tab, show] = useState<Tab>('basic')
   const [modal, open] = useState<'rename' | 'delete'>()
   const editing = draft ?? rule
@@ -52,7 +54,14 @@ export function ServiceEditor({ rule, back }: { rule: Rule; back: () => void }) 
           ‹ Back
         </button>
       </div>
-      <Tabs choices={tabs} value={tab} change={show} />
+      <Tabs
+        choices={tabs}
+        value={tab}
+        change={(next) => {
+          show(next)
+          scroll.current?.scrollTo(0, 0)
+        }}
+      />
       <form
         onInvalidCapture={() => show('basic')}
         aria-label="Service level settings"
@@ -67,109 +76,126 @@ export function ServiceEditor({ rule, back }: { rule: Rule; back: () => void }) 
             )
         }}
       >
-        <div className="price-body">
+        <div className="price-body" ref={scroll}>
           <fieldset disabled={task.locked || stale} hidden={tab !== 'basic'}>
-            <RatesEditor data={data} change={change} />
-            <div className="price-section">
-              <Toggle
-                label="Enable hourly quote"
-                value={data.hourlyRate !== undefined}
-                change={(yes) => change({ hourlyRate: yes ? 0 : undefined })}
-              />
-              {data.hourlyRate !== undefined && (
-                <Numeric
-                  label="Hourly rate (CAD)"
-                  min={1}
-                  value={data.hourlyRate}
-                  scale={100}
-                  set={(hourlyRate) => change({ hourlyRate })}
-                  hint="Prorated by the minute in Dispatch. Replaces base, distance and duration rates."
+            <div className="service-columns">
+              <section className="service-fares">
+                <RatesEditor data={data} change={change}>
+                  <div className="price-section">
+                    <Toggle
+                      label="Enable hourly quote"
+                      value={data.hourlyRate !== undefined}
+                      change={(yes) => change({ hourlyRate: yes ? 0 : undefined })}
+                    />
+                    {data.hourlyRate !== undefined && (
+                      <Numeric
+                        label="Hourly rate (CAD)"
+                        min={1}
+                        value={data.hourlyRate}
+                        scale={100}
+                        set={(hourlyRate) => change({ hourlyRate })}
+                        hint="Prorated by the minute in Dispatch. Replaces base, distance and duration rates."
+                      />
+                    )}
+                  </div>
+                </RatesEditor>
+              </section>
+              <section className="service-coverage">
+                <h3>Coverage Zone</h3>
+                <ZoneSelect
+                  label="Zone"
+                  value={data.coverageZone}
+                  change={(coverageZone) => change({ coverageZone })}
                 />
-              )}
+                <small>Only pickups in this zone qualify. Leave empty for unrestricted coverage.</small>
+                <h3>Settings</h3>
+                <div className="desk-grid">
+                  <ServiceFields data={data} change={change} />
+                </div>
+                <Toggle
+                  label="Drivers will enter metered fare"
+                  value={!!data.driverMeter}
+                  change={(driverMeter) => change({ driverMeter })}
+                  hint="Drivers need permission to view and edit pricing. Dispatch can always close the fare."
+                />
+                <Toggle
+                  label="Drivers must enter passenger count"
+                  value={!!data.confirmPassengers}
+                  change={(confirmPassengers) => change({ confirmPassengers })}
+                  hint="A different count needs review by Dispatch."
+                />
+                <RideFields data={data} change={change} />
+              </section>
             </div>
-            <h3>Coverage Zone</h3>
-            <ZoneSelect
-              label="Zone"
-              value={data.coverageZone}
-              change={(coverageZone) => change({ coverageZone })}
-            />
-            <small>Only pickups in this zone qualify. Leave empty for unrestricted coverage.</small>
-            <h3>Settings</h3>
-            <div className="desk-grid">
-              <ServiceFields data={data} change={change} />
-            </div>
-            <Toggle
-              label="Drivers will enter metered fare"
-              value={!!data.driverMeter}
-              change={(driverMeter) => change({ driverMeter })}
-              hint="Drivers need permission to view and edit pricing. Dispatch can always close the fare."
-            />
-            <Toggle
-              label="Drivers must enter passenger count"
-              value={!!data.confirmPassengers}
-              change={(confirmPassengers) => change({ confirmPassengers })}
-              hint="A different count needs review by Dispatch."
-            />
-            <RideFields data={data} change={change} />
           </fieldset>
-          <fieldset disabled={task.locked || stale} hidden={tab !== 'rates'}>
-            <Field label="Rate Group">
-              <select
-                value={data.rateGroupId ?? ''}
-                onChange={(e) => change({ rateGroupId: e.target.value || undefined })}
-              >
-                <option value="">None</option>
-                {groups.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.data.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <details>
-              <summary>Learn about Rate Groups</summary>
-              <p>
-                A group sets one-way prices between zones. A matching company rate takes priority, followed by
-                the service group and the standard fare.
-              </p>
-            </details>
+          <fieldset className="service-rates" disabled={task.locked || stale} hidden={tab !== 'rates'}>
+            <div className="rate-controls">
+              <Field label="Rate Group">
+                <select
+                  value={data.rateGroupId ?? ''}
+                  onChange={(e) => change({ rateGroupId: e.target.value || undefined })}
+                >
+                  <option value="">None</option>
+                  {groups.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.data.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <details>
+                <summary>Learn about Rate Groups</summary>
+                <p>
+                  A group sets one-way prices between zones. A matching company rate takes priority, followed
+                  by the service group and the standard fare.
+                </p>
+              </details>
+            </div>
             {group && <GroupSummary group={group} />}
           </fieldset>
           <fieldset disabled={task.locked || stale} hidden={tab !== 'vehicles'}>
-            <h3>Vehicle Types</h3>
-            <p>Choose all permitted types. Leave clear for any type.</p>
-            <div className="desk-grid">
-              {vehicleTypes.map((v) => (
-                <Toggle
-                  key={v}
-                  label={v}
-                  value={!!data.vehicleTypes?.includes(v)}
-                  change={(yes) =>
-                    change({
-                      vehicleTypes: yes
-                        ? [...(data.vehicleTypes ?? []), v]
-                        : data.vehicleTypes?.filter((t) => t !== v),
-                    })
-                  }
-                />
-              ))}
+            <div className="service-columns service-vehicles">
+              <section>
+                <h3>Vehicle Types</h3>
+                <p>Choose all permitted types. Leave clear for any type.</p>
+                <div className="desk-grid">
+                  {vehicleTypes.map((v) => (
+                    <Toggle
+                      key={v}
+                      label={v}
+                      value={!!data.vehicleTypes?.includes(v)}
+                      change={(yes) =>
+                        change({
+                          vehicleTypes: yes
+                            ? [...(data.vehicleTypes ?? []), v]
+                            : data.vehicleTypes?.filter((t) => t !== v),
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </section>
+              <section>
+                <h3>Vehicle Requirements</h3>
+                <p>Every selected feature is required in the driver's vehicle.</p>
+                <div className="desk-grid">
+                  {equipment.map((v) => (
+                    <Toggle
+                      key={v}
+                      label={v}
+                      value={!!data.requirements?.includes(v)}
+                      change={(yes) =>
+                        change({
+                          requirements: yes
+                            ? [...(data.requirements ?? []), v]
+                            : data.requirements?.filter((t) => t !== v),
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </section>
             </div>
-            <h3>Vehicle Requirements</h3>
-            <p>Every selected feature is required in the driver's vehicle.</p>
-            {equipment.map((v) => (
-              <Toggle
-                key={v}
-                label={v}
-                value={!!data.requirements?.includes(v)}
-                change={(yes) =>
-                  change({
-                    requirements: yes
-                      ? [...(data.requirements ?? []), v]
-                      : data.requirements?.filter((t) => t !== v),
-                  })
-                }
-              />
-            ))}
           </fieldset>
         </div>
         {stale && <p role="alert">This service changed. Cancel this draft and reopen the latest version.</p>}

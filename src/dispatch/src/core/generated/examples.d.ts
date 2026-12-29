@@ -176,6 +176,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dispatch/directory/membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put API dispatch directory membership */
+        put: operations["put-api-dispatch-directory-membership"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/drivers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API dispatch drivers by ID */
+        get: operations["get-api-dispatch-drivers-by-id"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/drivers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API dispatch drivers by ID history */
+        get: operations["get-api-dispatch-drivers-by-id-history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/drivers/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a driver profile photo */
+        get: operations["get-driver-photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/drivers/{id}/ratings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API dispatch drivers by ID ratings */
+        get: operations["get-api-dispatch-drivers-by-id-ratings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dispatch/events": {
         parameters: {
             query?: never;
@@ -394,6 +479,23 @@ export interface paths {
         put?: never;
         /** Post API dispatch reports */
         post: operations["post-api-dispatch-reports"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/reports/weekly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get API dispatch reports weekly */
+        get: operations["get-api-dispatch-reports-weekly"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1521,6 +1623,35 @@ export interface components {
             presenceVersion: number;
             vehicle: string;
         };
+        DriverDetails: {
+            cdl?: boolean;
+            city?: string;
+            commission?: components["schemas"]["Commission"];
+            documents?: components["schemas"]["DriverDocument"][];
+            /** @enum {string} */
+            employment?: "Employee" | "Contractor";
+            fullTime?: boolean;
+            hired?: string;
+            lockProfile?: boolean;
+            notes?: string;
+            number?: string;
+            packages?: boolean;
+            pets?: boolean;
+            postalCode?: string;
+            smoking?: boolean;
+            state?: string;
+            supervisor?: string;
+        };
+        DriverDocument: {
+            expires?: string;
+            number?: string;
+            type: string;
+        };
+        DriverHistory: {
+            online: components["schemas"]["OnlineInterval"][];
+            rides: components["schemas"]["HistoryRide"][];
+            zone: string;
+        };
         DriverProfile: {
             company: string;
             companyPhone: string;
@@ -1532,6 +1663,38 @@ export interface components {
             reminderMinutes: number;
             username: string;
             vehicles: components["schemas"]["FleetVehicle"][];
+            /** Format: int64 */
+            version: number;
+        };
+        DriverRating: {
+            /** Format: date-time */
+            at: string;
+            comment: string;
+            rideId: string;
+            /** Format: int64 */
+            stars: number;
+        };
+        DriverRatings: {
+            /** Format: double */
+            average: number;
+            /** Format: int64 */
+            count: number;
+            items: components["schemas"]["DriverRating"][];
+        };
+        DriverRecord: {
+            details: components["schemas"]["DriverDetails"];
+            disabled: boolean;
+            dispatchOnly?: boolean;
+            id: string;
+            pending: boolean;
+            photo: string;
+            photoUrl?: string;
+            profile: components["schemas"]["Contact"];
+            /** @enum {string} */
+            role: "admin" | "driver";
+            self: boolean;
+            username: string;
+            vehicleId: string;
             /** Format: int64 */
             version: number;
         };
@@ -1723,6 +1886,17 @@ export interface components {
             more: boolean;
             rides: components["schemas"]["PastRide"][];
         };
+        HistoryRide: {
+            /** Format: int64 */
+            billed: number;
+            /** Format: int64 */
+            commission?: number;
+            /** Format: date-time */
+            pickupAt: string;
+            rideId: string;
+            service: string;
+            status: string;
+        };
         ImportHistory: {
             batches: components["schemas"]["Batch"][];
         };
@@ -1880,6 +2054,7 @@ export interface components {
             dispatchOnly?: boolean;
             id: string;
             pending: boolean;
+            photoUrl?: string;
             profile: components["schemas"]["Contact"];
             /** @enum {string} */
             role: "admin" | "driver";
@@ -1889,16 +2064,29 @@ export interface components {
             version: number;
         };
         MemberChange: {
+            details?: components["schemas"]["DriverDetails"];
             disabled: boolean;
             dispatchOnly?: boolean;
             id?: string;
+            photo?: string;
             profile: components["schemas"]["Contact"];
             requestId: string;
             /** @enum {string} */
             role: "admin" | "driver";
             username: string;
+            vehicles?: components["schemas"]["VehicleSelection"];
             /** Format: int64 */
             version: number;
+        };
+        MembershipChange: {
+            accountId: string;
+            /** Format: int64 */
+            accountVersion: number;
+            customerId: string;
+            /** Format: int64 */
+            customerVersion: number;
+            remove: boolean;
+            requestId: string;
         };
         Message: {
             /** Format: date-time */
@@ -1984,6 +2172,12 @@ export interface components {
             settingsVersion: number;
             /** Format: int64 */
             version: number;
+        };
+        OnlineInterval: {
+            /** Format: date-time */
+            end: string;
+            /** Format: date-time */
+            start: string;
         };
         PastRide: {
             comment: string;
@@ -2288,6 +2482,8 @@ export interface components {
             completed: number;
             /** Format: int64 */
             disputed: number;
+            driver?: string;
+            driverId?: string;
             label: string;
             /** Format: int64 */
             lost: number;
@@ -2295,10 +2491,13 @@ export interface components {
             paidOut: number;
             /** Format: int64 */
             passengers: number;
+            pickup?: string;
             /** Format: int64 */
             rides: number;
+            service?: string;
             /** Format: int64 */
             settled: number;
+            status?: string;
             /** Format: int64 */
             tax: number;
         };
@@ -2581,6 +2780,16 @@ export interface components {
             confirm: boolean;
             requestId: string;
         };
+        VehicleLink: {
+            assigned: boolean;
+            id: string;
+            /** Format: int64 */
+            version: number;
+        };
+        VehicleSelection: {
+            changes: components["schemas"]["VehicleLink"][];
+            vehicleId: string;
+        };
         VerifyCheckout: {
             id: string;
             live: boolean;
@@ -2596,6 +2805,33 @@ export interface components {
              * @description Metres across.
              */
             width: number;
+        };
+        Week: {
+            /** Format: int64 */
+            automaticCanceled: number;
+            /** Format: int64 */
+            billed: number;
+            /** Format: int64 */
+            canceled: number;
+            /** Format: int64 */
+            completed: number;
+            daily: number[];
+            /** Format: int64 */
+            dispatchCanceled: number;
+            /** Format: int64 */
+            driverCanceled: number;
+            from: string;
+            /** Format: int64 */
+            newCustomers: number;
+            /** Format: int64 */
+            returningCustomers: number;
+            /** Format: int64 */
+            riderCanceled: number;
+            to: string;
+        };
+        WeeklyReports: {
+            weeks: components["schemas"]["Week"][];
+            zone: string;
         };
         Widget: {
             enabled: boolean;
@@ -2997,6 +3233,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "put-api-dispatch-directory-membership": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MembershipChange"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-dispatch-drivers-by-id": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriverRecord"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-dispatch-drivers-by-id-history": {
+        parameters: {
+            query: {
+                kind: "rides" | "online";
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriverHistory"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-driver-photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Driver photo */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-dispatch-drivers-by-id-ratings": {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriverRatings"];
                 };
             };
             /** @description Error */
@@ -3497,6 +3898,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "get-api-dispatch-reports-weekly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeeklyReports"];
                 };
             };
             /** @description Error */

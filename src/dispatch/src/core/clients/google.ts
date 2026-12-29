@@ -67,7 +67,7 @@ export function googleClient(key: string) {
         draw: (chart: TripChart) => chart.draw(points),
       }
     },
-    async route(stops: RouteLocation[]) {
+    async route(stops: RouteLocation[], mode: 'map' | 'estimate') {
       const sdk = await load(key)
       const [{ Route }, { Place }] = await Promise.all([
         sdk.importLibrary('routes'),
@@ -82,29 +82,25 @@ export function googleClient(key: string) {
         intermediates: points.slice(1, -1).map((location) => ({ location })),
         travelMode: 'DRIVING',
         routingPreference: 'TRAFFIC_UNAWARE',
+        // The booking drawer needs numbers only. Saved maps also draw each leg.
         fields: [
-          'path',
-          'distanceMeters',
-          'durationMillis',
-          'viewport',
-          'warnings',
-          // The JS Route class rejects nested leg masks used by the REST API.
-          'legs',
+          'distanceMeters', 'durationMillis', 'warnings',
+          ...(mode === 'map' ? ['path', 'viewport', 'legs'] : []),
         ],
       })
       const route = routes?.[0]
-      if (
-        !route?.path?.length ||
-        !route.viewport ||
-        route.distanceMeters == null ||
-        route.durationMillis == null
-      )
+      if (route?.distanceMeters == null || route.durationMillis == null)
         throw new Error('No route available')
-      const path = route.path
-      return {
+      const estimate = {
         kilometers: route.distanceMeters / 1000,
         minutes: Math.ceil(route.durationMillis / 60000),
         warnings: route.warnings ?? [],
+      }
+      if (mode === 'estimate') return { ...estimate, draw: undefined }
+      const path = route.path
+      if (!path?.length || !route.viewport) throw new Error('No route map available')
+      return {
+        ...estimate,
         draw(chart: TripChart) {
           const legs = route.legs ?? []
           const locations = [

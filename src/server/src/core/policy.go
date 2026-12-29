@@ -140,3 +140,23 @@ func Settings(ctx context.Context, tx *sql.Tx) (FleetSettings, error) {
 	}
 	return out, nil
 }
+
+// DriverCommission reads the same rate for an in-app estimate and ledger
+// close. The fleet switch wins, and closed ledger entries remain snapshots.
+func DriverCommission(ctx context.Context, tx *sql.Tx, driver string, defaults Commission) (Commission, error) {
+	if !defaults.Enabled || driver == "" {
+		return defaults, nil
+	}
+	var data []byte
+	if err := tx.QueryRowContext(ctx, `SELECT driver_details->'commission' FROM fleet_members WHERE id=$1 AND role='driver'`, driver).Scan(&data); err != nil {
+		return Commission{}, Unavailable()
+	}
+	if len(data) == 0 {
+		return defaults, nil
+	}
+	var override Commission
+	if json.Unmarshal(data, &override) != nil {
+		return Commission{}, Unavailable()
+	}
+	return override, nil
+}

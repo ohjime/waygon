@@ -74,7 +74,7 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved = fa
   const { result, retry } = useGoogleRoute(
     routing && (saved || linked) ? routing : undefined,
     stops,
-    true,
+    saved ? 'map' : 'estimate',
     cached,
   )
   const local = useLocalRoute(stops, localMaps)

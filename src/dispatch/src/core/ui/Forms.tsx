@@ -163,7 +163,7 @@ export function PageHead({ title, children, count }: { title: string; children?:
 }
 
 // Record sheets open from the right. Only New Booking uses the left drawer.
-type Sheet = 'compact' | 'wide'
+type Sheet = 'compact' | 'wide' | 'driver' | 'reports'
 
 export function Modal({
   title,

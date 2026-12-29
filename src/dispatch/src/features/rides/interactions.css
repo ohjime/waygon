@@ -37,9 +37,6 @@
   height: 18px;
   transform: rotate(180deg);
 }
-.ow-sidebar .ow-nav-list button:enabled:hover {
-  background: var(--deep);
-}
 .ow-notice button,
 .ow-empty button {
   padding: 0;

@@ -422,32 +422,17 @@
   border-radius: 0;
   white-space: nowrap;
 }
+.ow-res-foot select,
+.ow-res-foot option {
+  background: var(--ride-color, white);
+  color: #555;
+}
 .ow-res-foot select {
   height: 34px;
   width: 125px;
   margin-right: auto;
-  color: #555;
   border-radius: 4px;
-  background: white;
   box-shadow: inset 0 1px 3px #0001;
-}
-.ow-res-foot [data-status='scheduled'] {
-  background: #e3fae4;
-}
-.ow-res-foot [data-status='en_route'] {
-  background: #e1f1ff;
-}
-.ow-res-foot [data-status='arrived'] {
-  background: #fff6c8;
-}
-.ow-res-foot [data-status='in_progress'] {
-  background: #f4e7ff;
-}
-.ow-res-foot [data-status='canceled'] {
-  background: #ffe0e4;
-}
-.ow-res-foot [data-status='completed'] {
-  background: #f3f3f3;
 }
 .ow-res-foot :disabled {
   -webkit-text-fill-color: currentColor;

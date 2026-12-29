@@ -281,9 +281,13 @@ async function checkTouchPlaces(page, base) {
   await page.setViewportSize({ width: 390, height: 740 })
   await choose('Destination', 'Royal Alberta Mu')
   assert.equal(await linked.count(), 3)
-  await button('Preview driving route').waitFor()
+  await page.getByText('8.25 km · ~12 min · Excludes traffic').waitFor()
+  assert.equal(await button('Preview driving route').count(),0)
+  assert.equal(await page.getByText('Manual estimate').count(),0)
+  assert.equal(await page.locator('dialog .ow-route-pin, dialog canvas').count(),0)
   await field('Destination').press('Backspace')
   assert.equal(await linked.count(), 2)
+  await page.getByText('8.25 km · ~12 min · Excludes traffic').waitFor({state:'detached'})
   assert.equal(await button('Preview driving route').count(), 0)
 }
 
@@ -306,7 +310,7 @@ async function checkPlaceRecovery(page, base) {
   await button('New Booking').click()
   const pickup = page.getByLabel('Pickup Location *', { exact: true })
   await pickup.fill('Ed')
-  await button('Map unavailable · Retry').click()
+  await button('Address search unavailable · Retry').click()
   assert.equal(await pickup.inputValue(), 'Ed')
   await pickup.fill('Edm')
   await page.clock.fastForward(500)
@@ -430,8 +434,8 @@ async function checkReservationMap(page, base) {
   await button('Done').click()
   assert.deepEqual(quotes, [[id, 8250, 12]])
   await actions('Pricing & stops')
-  assert.equal(await sheet.getByLabel('Distance (km)').inputValue(), '')
-  assert.equal(await sheet.getByLabel('Duration (min)').inputValue(), '')
+  assert.equal(await sheet.getByLabel('Distance (km)').count(), 0)
+  assert.equal(await sheet.getByLabel('Duration (min)').count(), 0)
   const calls = await page.evaluate(() => window.calls)
   assert.equal(calls.maps, 1)
   assert.equal(calls.routes.length, 1)
@@ -474,6 +478,7 @@ async function checkReservationMap(page, base) {
     assert.equal(await draft.getByLabel('Destination', { exact: true }).inputValue(), reverse ? booking.pickup : booking.destination)
     assert.equal(await draft.getByLabel('Stop 1', { exact: true }).inputValue(), booking.stops[0].address)
     await page.keyboard.press('Escape')
+    await page.getByRole('dialog', {name:'Discard booking draft?'}).getByRole('button', {name:'Discard draft'}).click()
     await draft.waitFor({ state: 'detached' })
   }
 
@@ -758,22 +763,23 @@ export async function checkMaps(context, base) {
   await page.getByText('9.75 km · ~14 min · Excludes traffic').waitFor()
   const routeCalls = await page.evaluate(() => window.calls.routes.length)
   assert(routeCalls >= 2)
-  await button('Preview driving route').click()
-  await page.locator('.ow-route-pin').nth(2).waitFor({ state: 'attached' })
-  assert.deepEqual(await page.locator('.ow-route-pin').allTextContents(), ['A', '1', 'B'])
+  assert.equal(await button('Preview driving route').count(),0)
+  assert.equal(await draft.getByText(/Manual estimate|Edit measurements/).count(),0)
+  assert.equal(await draft.locator('.ow-route-pin,canvas').count(),0)
   const calls = await page.evaluate(() => window.calls)
-  assert.equal(calls.polylines, 1)
+  assert.equal(calls.polylines, 0)
+  assert.equal(calls.maps??0,0)
   assert.deepEqual(calls.countries, ['ca'])
-  assert.equal(calls.routes.length, routeCalls, 'Expanding the map must reuse the route')
+  assert.equal(calls.routes.length, routeCalls)
   const request = calls.routes.at(-1)
-  assert(request.fields.includes('legs'))
+  assert.deepEqual(request.fields,['distanceMeters','durationMillis','warnings'])
   assert.equal(request.origin.id, 'place_a')
   assert.deepEqual(request.intermediates, [{ location: { id: 'place_b' } }])
   assert.equal(request.destination.id, 'place_c')
   assert.equal(request.travelMode, 'DRIVING')
   assert(!JSON.stringify(request).includes('sample street'))
   await pickup.fill('Revised pickup')
-  await page.getByText('Synthetic directions').waitFor({ state: 'detached' })
+  await page.getByText('9.75 km · ~14 min · Excludes traffic').waitFor({ state: 'detached' })
   assert.equal(await button('Preview driving route').count(), 0)
   await pickup.press('Tab')
   await page.evaluate(() => { window.holdRoute = true })
@@ -806,6 +812,15 @@ export async function checkMaps(context, base) {
       profile: { name: 'Driver', lastName: id, reference: id },
     })),
   } }))
+  const resume=Promise.withResolvers()
+  let profileReads=0
+  await fleet.route(base + '/api/dispatch/drivers/*', async r=>{
+    const id=new URL(r.request().url()).pathname.split('/').at(-1)
+    profileReads++
+    await resume.promise
+    return r.fulfill({json:{id,username:'sample-'+id,role:'driver',disabled:false,pending:false,version:1,
+      profile:{name:'Driver',lastName:id,reference:id},details:{},vehicleId:'',photo:''}})
+  })
   await fleet.route(base + '/api/dispatch/rides/search', async (r) => {
     const response = await r.fetch()
     const board = await response.json()
@@ -847,7 +862,7 @@ export async function checkMaps(context, base) {
   }
   await checkCars()
   async function checkProfile(id, local = false) {
-    const profile = fleet.getByRole('dialog', { name: 'Edit Driver', exact: true })
+    const profile = fleet.getByRole('dialog', { name: 'Driver: Driver '+id, exact: true })
     await profile.getByRole('button', { name: 'Public Profile' }).waitFor()
     assert.equal(await profile.getAttribute('data-side'), 'right')
     assert.equal(await profile.getByLabel('Last name').inputValue(), id)
@@ -858,7 +873,21 @@ export async function checkMaps(context, base) {
     await profile.waitFor({state:'detached'})
     assert.equal(new URL(fleet.url()).hash, '#/map')
   }
+  await fleet.emulateMedia({reducedMotion:'no-preference'})
+  await fleet.evaluate(()=>{
+    window.entries=0
+    document.addEventListener('animationstart',e=>{if(e.animationName==='ow-slide-in'&&e.target.matches('dialog'))window.entries++})
+  })
   await marker.click()
+  const loading=fleet.getByRole('dialog',{name:'Driver: Driver D1',exact:true})
+  await loading.getByText('Loading driver…').waitFor()
+  const same=await loading.elementHandle()
+  await loading.evaluate(async el=>Promise.all(el.getAnimations().map(a=>a.finished)))
+  resume.resolve()
+  await loading.getByRole('button',{name:'Public Profile'}).waitFor()
+  assert(await same.evaluate(el=>el.isConnected && el===document.querySelector('dialog[open]')))
+  assert.equal(await fleet.evaluate(()=>window.entries),1)
+  assert.equal(profileReads,1)
   await checkProfile('D1')
   await checkRoadMap(fleet)
   await fleet.getByRole('button', { name: 'View rides' }).waitFor()
@@ -892,18 +921,37 @@ export async function checkMaps(context, base) {
   await fleet.reload()
   await marker.waitFor()
   await fleet.locator('.map-driver').filter({ hasText: 'Driver D1' }).click()
-  const profile = fleet.getByRole('dialog', { name: 'Driver', exact: true })
+  const profile = fleet.getByRole('dialog', { name: 'Driver: Driver D1', exact: true })
   await profile.getByRole('button', { name: 'Public Profile' }).waitFor()
   assert.equal(await profile.getAttribute('data-side'), 'right')
-  assert(await profile.getByLabel('Last name').isDisabled())
+  assert(await profile.getByLabel('Last name').isEditable())
   await profile.getByRole('button', { name: 'Details', exact: true }).click()
-  assert(await profile.getByLabel('Keycloak username').isDisabled())
-  assert.equal(await profile.getByRole('button', {name: /Save|Suspend/}).count(), 0)
+  assert(await profile.getByLabel('Keycloak username').evaluate(n=>n.readOnly))
+  assert(await profile.getByRole('button',{name:'Save',exact:true}).isDisabled())
   await fleet.keyboard.press('Escape')
   await profile.waitFor({state:'detached'})
   await fleet.unroute(settingsPath, dispatcher)
   await fleet.reload()
   await marker.waitFor()
+  await fleet.route(base + '/api/dispatch/pricing', r => r.fulfill({json:{rules:[
+    {id:'example',kind:'service',version:1,archived:false,data:{name:'Example',capacity:4,defaultPayment:'External',
+      rates:{mode:'flat',base:1000,waiting:0,tax:0,tip:0,grace:0},coverageZone:'central'}},
+    {id:'central',kind:'zone',version:1,archived:false,data:{name:'Central',regions:[{points:[
+      {latitude:53.55,longitude:-113.52},{latitude:53.56,longitude:-113.48},{latitude:53.52,longitude:-113.47},
+    ]}]}},
+  ]}}))
+  await fleet.goto(base+'/#/pricing/serviceLevels/example')
+  await fleet.reload()
+  const area = fleet.locator('.service-coverage .zone-google[data-rendered="true"]')
+  await area.waitFor()
+  await checkRoadMap(fleet)
+  assert(await fleet.evaluate(()=>window.calls.polygons>0))
+  for (const width of [1280,390]) {
+    await fleet.setViewportSize({width,height:820})
+    const size=await area.boundingBox()
+    assert(size.width>200 && size.height>260)
+  }
+  await fleet.setViewportSize({width:1280,height:820})
   await fleet.goto(base+'/#/pricing/zones')
   await fleet.getByRole('button',{name:'Add Zone',exact:true}).click()
   await fleet.locator('.zone-google[data-rendered="true"]').waitFor()
