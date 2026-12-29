@@ -4,6 +4,7 @@
 }
 .ow-rides[data-collapsed='true'] .ow-brand {
   height: var(--bar);
+  padding-block: 3px;
 }
 .ow-rides[data-collapsed='true'] .ow-sidebar button {
   padding: 0;

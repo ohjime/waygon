@@ -119,7 +119,7 @@
   justify-content: center;
   flex: none;
   height: calc(var(--bar) + 26px);
-  padding: 3px 4px;
+  padding: 8px 4px;
 }
 .ow-brand img {
   max-width: 100%;
