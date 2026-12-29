@@ -684,8 +684,8 @@ async function checkMobileNavigation(page) {
     assert.equal(await logo.evaluate(img => getComputedStyle(img).filter), 'brightness(0) invert(1)')
     assert.equal((await booking.boundingBox()).y, bookingTop)
     assert.ok(Math.abs(mark.x + mark.width / 2 - nav.width / 2) < 1)
-    assert.equal(Math.round(mark.y), 8)
-    assert.equal(Math.round(bookingTop - mark.y - mark.height), 8)
+    assert.equal(Math.round(mark.y), 10)
+    assert.equal(Math.round(bookingTop - mark.y - mark.height), 10)
     assert.ok(Math.abs(mark.width - mark.height * ratio) < 1)
   }
   await collapse.waitFor()
