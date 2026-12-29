@@ -1,10 +1,11 @@
 import { Dialog } from '../../core/ui/Dialog.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import type { Driver, Filter, Search } from '../../core/models/rides.ts'
-import { allRides, filters, logTime } from './format.ts'
+import type { Driver, Search } from '../../core/models/rides.ts'
+import { allRides, logTime } from './format.ts'
+import { StatusFilter } from './StatusFilter.tsx'
 import { Icon, SidebarIcon } from './Icons.tsx'
 import logo from './royal-wagon.png'
-import { columns } from './RideTable.tsx'
+import { defaultLayout, maxWidth, minWidth, moved, resized, type ColumnView } from './columns.ts'
 
 import { menus, navigate, ridesPages, type Page } from '../../core/models/navigation.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
@@ -200,14 +201,12 @@ export function Controls({
   value,
   search,
   drivers,
-  hidden,
-  changeHidden,
+  columnView,
 }: {
   value: Search
   search: (patch: Partial<Search>) => void
   drivers: Driver[]
-  hidden: string[]
-  changeHidden: (names: string[]) => void
+  columnView: ColumnView
 }) {
   const [query, setQuery] = useState(value.query)
   const [popup, setPopup] = useState<Options | null>(null)
@@ -219,7 +218,8 @@ export function Controls({
   }, [query, search, value.query])
   const apply = (patch: Partial<Search>) => search({ query: query.trim(), ...patch })
   const close = () => setPopup(null)
-  const filtered = value.billing !== 'all' || value.driverId !== ''
+  const list = value.status === 'deleted' || value.status === 'pending' ? value.status : 'rides'
+  const filtered = value.billing !== 'all' || value.driverId !== '' || list !== 'rides'
   return (
     <div className="ow-controls">
       <form
@@ -230,7 +230,7 @@ export function Controls({
         }}
       >
         <input
-          placeholder="Search Rides"
+          placeholder="Search rides..."
           aria-label="Search rides"
           type="search"
           maxLength={160}
@@ -241,18 +241,7 @@ export function Controls({
           <Icon name="search" />
         </button>
       </form>
-      <select
-        className="ow-status"
-        aria-label="Status"
-        value={value.status}
-        onChange={(e) => apply({ status: e.target.value as Filter })}
-      >
-        {Object.entries(filters).map(([key, label]) => (
-          <option key={key} value={key}>
-            {key === 'all' ? 'Status' : label}
-          </option>
-        ))}
-      </select>
+      <StatusFilter value={value.status} change={(status) => apply({ status })} />
       <button onClick={() => setPopup('Pickup date')}>
         <Icon name="calendar" />
         {value.date || 'Any Date'}
@@ -268,27 +257,7 @@ export function Controls({
       {popup && (
         <Popup title={popup} close={close}>
           {popup === 'Customize' ? (
-            <>
-              <div className="ow-column-choices">
-                {columns.map(([name]) => (
-                  <label key={name}>
-                    <input
-                      type="checkbox"
-                      checked={!hidden.includes(name)}
-                      disabled={name === 'Reservation'}
-                      onChange={(e) =>
-                        changeHidden(e.target.checked ? hidden.filter((k) => k !== name) : [...hidden, name])
-                      }
-                    />
-                    {name}
-                  </label>
-                ))}
-              </div>
-              <div className="ow-popup-actions">
-                <button onClick={() => changeHidden(['Timezone'])}>Reset columns</button>
-                <button onClick={close}>Done</button>
-              </div>
-            </>
+            <ColumnChoices {...columnView} close={close} />
           ) : (
             <form
               onSubmit={(e) => {
@@ -297,7 +266,9 @@ export function Controls({
                 if (popup === 'Pickup date') apply({ date: String(form.get('date')) })
                 else {
                   const billing = form.get('billing') as Search['billing']
-                  apply({ billing, driverId: String(form.get('driverId')) })
+                  const view = form.get('list')
+                  const status = view === 'pending' || view === 'deleted' ? view : 'all'
+                  apply({ billing, driverId: String(form.get('driverId')), ...(view !== list && { status }) })
                 }
                 close()
               }}
@@ -309,6 +280,14 @@ export function Controls({
                 </label>
               ) : (
                 <>
+                  <label className="ow-book-field">
+                    Ride list
+                    <select name="list" defaultValue={list}>
+                      <option value="rides">Rides</option>
+                      <option value="pending">Awaiting receipt</option>
+                      <option value="deleted">Archived</option>
+                    </select>
+                  </label>
                   <label className="ow-book-field">
                     Driver
                     <select name="driverId" defaultValue={value.driverId}>
@@ -355,5 +334,71 @@ export function Controls({
         </Popup>
       )}
     </div>
+  )
+}
+
+function ColumnChoices({ layout, change, width, close }: ColumnView & { close: () => void }) {
+  const { order, hidden } = layout
+  return (
+    <>
+      <div className="ow-column-choices">
+        <div aria-hidden="true">
+          <strong>Show column</strong>
+          <strong>Width (px)</strong>
+          <strong>Order</strong>
+        </div>
+        {order.map((name, i) => (
+          <div key={name}>
+            <label>
+              <input
+                type="checkbox"
+                checked={!hidden.includes(name)}
+                disabled={name === 'Reservation'}
+                onChange={(e) =>
+                  change({
+                    ...layout,
+                    hidden: e.target.checked ? hidden.filter((k) => k !== name) : [...hidden, name],
+                  })
+                }
+              />
+              {name}
+            </label>
+            <input
+              key={width(name)}
+              type="number"
+              min={minWidth}
+              max={maxWidth}
+              aria-label={name + ' width in pixels'}
+              defaultValue={width(name)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+              onBlur={(e) => {
+                const px = e.currentTarget.valueAsNumber
+                e.currentTarget.value = String(width(name))
+                if (Number.isFinite(px) && px !== width(name)) change(resized(layout, name, px))
+              }}
+            />
+            <span>
+              {([-1, 1] as const).map((step) => (
+                <button
+                  type="button"
+                  key={step}
+                  disabled={!order[i + step]}
+                  aria-label={'Move ' + name + (step < 0 ? ' earlier' : ' later')}
+                  onClick={() => change(moved(layout, i, step))}
+                >
+                  <Icon name="down" />
+                </button>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="ow-popup-actions">
+        <button onClick={() => change(defaultLayout)}>Reset columns</button>
+        <button onClick={close}>Done</button>
+      </div>
+    </>
   )
 }

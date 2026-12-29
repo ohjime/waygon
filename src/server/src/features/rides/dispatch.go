@@ -5,18 +5,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
 
 type searchInput struct {
 	Body struct {
-		Query    string `json:"query,omitempty" maxLength:"160"`
-		Status   string `json:"status,omitempty" enum:"all,unassigned,assigned,active,pending,deleted,canceled,completed,en_route,arrived,in_progress,scheduled"`
-		Date     string `json:"date,omitempty" maxLength:"10"`
-		DriverID string `json:"driverId,omitempty" maxLength:"36"`
-		Billing  string `json:"billing,omitempty" enum:"all,open,closed,void"`
-		Offset   int    `json:"offset,omitempty" minimum:"0" maximum:"2147483647"`
+		Query    string   `json:"query,omitempty" maxLength:"160"`
+		Status   string   `json:"status,omitempty" enum:"all,unassigned,assigned,active,pending,deleted,canceled,completed,en_route,arrived,in_progress,scheduled"`
+		Statuses []string `json:"statuses,omitempty" nullable:"false" uniqueItems:"true" maxItems:"7" enum:"unassigned,assigned,en_route,arrived,in_progress,completed,canceled" doc:"Exact board statuses, including the two scheduled assignment states. An empty selection matches no rides. Omit to use the status preset."`
+		Date     string   `json:"date,omitempty" maxLength:"10"`
+		DriverID string   `json:"driverId,omitempty" maxLength:"36"`
+		Billing  string   `json:"billing,omitempty" enum:"all,open,closed,void"`
+		Offset   int      `json:"offset,omitempty" minimum:"0" maximum:"2147483647"`
 	}
 }
 
@@ -41,18 +43,39 @@ const boardSQL = `WITH pending AS (` + pending + `)
  FROM rides r LEFT JOIN ride_drivers d ON d.id=r.driver_id LEFT JOIN fleet_members m ON m.id=d.id
  WHERE r.archived=($1='deleted') AND CASE $1::text
  WHEN 'deleted' THEN true
- WHEN 'all' THEN (r.progress!='canceled' OR $6='void')
  WHEN 'pending' THEN EXISTS (SELECT 1 FROM pending p WHERE p.ride_id=r.id)
- WHEN 'unassigned' THEN r.progress='scheduled' AND r.driver_id IS NULL
- WHEN 'assigned' THEN r.progress='scheduled' AND r.driver_id IS NOT NULL
- WHEN 'active' THEN r.progress IN ('en_route','arrived','in_progress')
- ELSE r.progress=$1 END
+ ELSE (CASE WHEN r.progress!='scheduled' THEN r.progress
+            WHEN r.driver_id IS NULL THEN 'unassigned' ELSE 'assigned' END) = ANY($8::text[]) END
  AND ($2='' OR strpos(lower(concat_ws(' ',r.id,r.booking#>>'{guest,firstName}',r.booking#>>'{guest,lastName}',
  r.booking#>>'{guest,phone}',r.booking->>'pickup',r.booking->>'destination',r.booking->>'externalTripId',r.fare->>'account',r.booking->>'service',d.name,m.profile->>'name',m.profile->>'lastName')),lower($2))>0)
  AND ($3::timestamptz IS NULL OR (r.pickup_at >= $3 AND r.pickup_at < $4))
  AND ($5='' OR d.id::text=$5)
- AND ($6='all' OR r.billing=$6)
- ORDER BY r.pickup_at,r.id LIMIT 41 OFFSET $7`
+ AND ($6='all' OR r.billing=$6)`
+
+// Keep the default board on the small pickup index even with years of imported history.
+const liveBoard = ` AND NOT r.archived AND r.progress NOT IN ('completed','canceled')`
+const boardOrder = ` ORDER BY r.pickup_at,r.id LIMIT 41 OFFSET $7`
+
+func presetStatuses(status, billing string) []string {
+	switch status {
+	case "pending", "deleted":
+		return nil // Receipt and archive views have their own predicates.
+	case "all":
+		switch billing {
+		case "void":
+			return []string{"canceled"}
+		case "closed":
+			return []string{"completed"}
+		}
+		return []string{"unassigned", "assigned", "en_route", "arrived", "in_progress"}
+	case "scheduled":
+		return []string{"unassigned", "assigned"}
+	case "active":
+		return []string{"en_route", "arrived", "in_progress"}
+	default:
+		return []string{status}
+	}
+}
 
 func (s *service) search(ctx context.Context, in *searchInput) (*response[Board], error) {
 	q := in.Body
@@ -61,6 +84,15 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 	}
 	if q.Billing == "" {
 		q.Billing = "all"
+	}
+	if q.Statuses == nil {
+		q.Statuses = presetStatuses(q.Status, q.Billing)
+	} else if q.Status != "all" {
+		return nil, invalid("Choose a status preset or a list of statuses.")
+	}
+	query := boardSQL
+	if q.Statuses != nil && !slices.Contains(q.Statuses, "completed") && !slices.Contains(q.Statuses, "canceled") {
+		query += liveBoard
 	}
 	var start, end *time.Time
 	if q.Date != "" {
@@ -77,7 +109,7 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 	}
 	defer tx.Rollback()
 	data := Board{FleetNow: time.Now().In(fleetTime), Rows: []RideRow{}, Drivers: []Driver{}}
-	rows, err := tx.QueryContext(ctx, boardSQL, q.Status, strings.TrimSpace(q.Query), start, end, q.DriverID, q.Billing, q.Offset)
+	rows, err := tx.QueryContext(ctx, query+boardOrder, q.Status, strings.TrimSpace(q.Query), start, end, q.DriverID, q.Billing, q.Offset, q.Statuses)
 	if err != nil {
 		return nil, unavailable()
 	}

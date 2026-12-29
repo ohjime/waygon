@@ -2681,6 +2681,8 @@ export interface components {
             query?: string;
             /** @enum {string} */
             status?: "all" | "unassigned" | "assigned" | "active" | "pending" | "deleted" | "canceled" | "completed" | "en_route" | "arrived" | "in_progress" | "scheduled";
+            /** @description Exact board statuses, including the two scheduled assignment states. An empty selection matches no rides. Omit to use the status preset. */
+            statuses?: ("unassigned" | "assigned" | "en_route" | "arrived" | "in_progress" | "completed" | "canceled")[];
         };
         ServiceOrder: {
             levels: components["schemas"]["Saved"][] | null;

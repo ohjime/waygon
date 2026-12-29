@@ -136,6 +136,63 @@ func (u apiUser) details(t *testing.T, id string) rides.Reservation {
 	t.Helper()
 	return read[rides.Reservation](t, u.call(t, "GET", dispatchPath+"/"+id, nil, 200))
 }
+func TestBoardStatusSelectionBeforePaging(t *testing.T) {
+	db := testDatabase(t)
+	web, driver := account(t, db, "dispatch"), account(t, db, "D1")
+	booking, err := json.Marshal(guestBooking("").Booking)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Place more than a full page of completed rides before the active pickups.
+	_, err = db.Exec(`INSERT INTO rides (id,pickup_at,booking,booked_by,driver_id,progress,billing,archived)
+ SELECT 'ride-'||n,'2026-12-25 12:00-07'::timestamptz+n*interval '1 minute',$1,'Dispatch',
+ CASE WHEN n=42 THEN NULL ELSE $2::uuid END,
+ CASE WHEN n<=41 THEN 'completed' WHEN n<=43 THEN 'scheduled' WHEN n=44 THEN 'en_route'
+      WHEN n=45 THEN 'arrived' WHEN n=46 THEN 'in_progress' ELSE 'canceled' END,
+ CASE WHEN n<=41 THEN 'closed' WHEN n>=47 THEN 'void' ELSE 'open' END, n=48
+ FROM generate_series(1,48) n`, booking, driver.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := func(q map[string]any) rides.Board {
+		t.Helper()
+		return read[rides.Board](t, web.call(t, "POST", dispatchPath+"/search", q, 200))
+	}
+	check := func(q map[string]any, want string) {
+		t.Helper()
+		board := search(q)
+		var ids []string
+		for _, row := range board.Rows {
+			ids = append(ids, row.ID)
+		}
+		if got := strings.Join(ids, ","); got != want || board.More {
+			t.Fatalf("filter %v returned %q, more=%v, want %q", q, got, board.More, want)
+		}
+	}
+	const active = "ride-42,ride-43,ride-44,ride-45,ride-46"
+	check(map[string]any{}, active)
+	check(map[string]any{"status": "all"}, active)
+	check(map[string]any{"status": "active"}, "ride-44,ride-45,ride-46")
+	check(map[string]any{"status": "scheduled"}, "ride-42,ride-43")
+	check(map[string]any{"statuses": []string{"arrived", "unassigned", "canceled"}}, "ride-42,ride-45,ride-47")
+	check(map[string]any{"statuses": []string{"assigned", "unassigned", "in_progress"}, "driverId": driver.id, "date": "2026-12-25", "query": "northview"}, "ride-43,ride-46")
+	check(map[string]any{"statuses": []string{}}, "")
+	check(map[string]any{"status": "deleted"}, "ride-48")
+	check(map[string]any{"billing": "void"}, "ride-47")
+	history := []string{"completed", "canceled"}
+	if b := search(map[string]any{"statuses": history}); len(b.Rows) != 40 || !b.More || b.Rows[0].ID != "ride-1" {
+		t.Fatal("missing first page of history")
+	}
+	check(map[string]any{"statuses": history, "offset": 40}, "ride-41,ride-47")
+	check(map[string]any{"statuses": []string{"unassigned", "assigned", "en_route", "arrived", "in_progress", "completed", "canceled"}, "offset": 40}, "ride-41,"+active+",ride-47")
+	for _, bad := range []map[string]any{
+		{"statuses": []string{"unknown"}}, {"statuses": []string{"scheduled"}}, {"statuses": []string{"assigned", "assigned"}},
+		{"status": "deleted", "statuses": history},
+	} {
+		web.call(t, "POST", dispatchPath+"/search", bad, 422)
+	}
+}
+
 func TestDirectAssignmentToExternalClosure(t *testing.T) {
 	db := testDatabase(t)
 	web, one, other := account(t, db, "dispatch"), account(t, db, "D1"), account(t, db, "D2")

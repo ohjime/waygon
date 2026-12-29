@@ -1,17 +1,55 @@
 import { placeIds } from '../../core/models/places.ts'
-import type { Booking, Draft, Filter, Progress, RideRow, RideWrite, Search } from '../../core/models/rides.ts'
+import type {
+  Booking,
+  Draft,
+  Filter,
+  Progress,
+  RideRow,
+  RideStatus,
+  RideWrite,
+  Search,
+} from '../../core/models/rides.ts'
 
 export const allRides: Search = { status: 'all', date: '', driverId: '', query: '', billing: 'all' }
+export const workingStatuses: RideStatus[] = ['unassigned', 'assigned', 'en_route', 'arrived', 'in_progress']
+export const rideStatuses: RideStatus[] = [...workingStatuses, 'completed', 'canceled']
+const presets = {
+  all: workingStatuses,
+  scheduled: workingStatuses.slice(0, 2),
+  active: workingStatuses.slice(2),
+}
+
+export function selectedStatuses(status: Search['status']): RideStatus[] {
+  if (Array.isArray(status)) return status
+  if (status === 'all' || status === 'scheduled' || status === 'active') return presets[status]
+  if (status === 'pending' || status === 'deleted') return []
+  return [status]
+}
+
+// Use the sidebar preset when a set of checkboxes describes the same view.
+export function statusSelection(selection: RideStatus[]): Search['status'] {
+  const checked = rideStatuses.filter((key) => selection.includes(key))
+  if (checked.length === 1) return checked[0]
+  for (const key of ['all', 'active', 'scheduled'] as const) {
+    if (checked.length === presets[key].length && checked.every((item) => presets[key].includes(item)))
+      return key
+  }
+  return checked
+}
+
 // When two filters cannot match a ride, the last explicit choice wins.
 export function mergeSearch(current: Search, patch: Partial<Search>): Search {
   const next = { ...current, ...patch }
-  if (patch.billing === 'void') next.status = 'canceled'
-  if (next.billing === 'void' && next.status !== 'canceled') next.billing = 'all'
-  if (next.billing !== 'all' && next.billing !== 'void' && next.status === 'canceled') {
-    if (patch.billing) next.status = 'all'
+  const selected = selectedStatuses(next.status)
+  if (next.billing === 'void' && next.status !== 'deleted' && !selected.includes('canceled')) {
+    if (patch.billing) next.status = 'canceled'
     else next.billing = 'all'
   }
-  if (next.billing === 'closed' && next.status !== 'completed' && next.status !== 'all') {
+  if (next.billing === 'closed' && !selected.includes('completed')) {
+    if (patch.billing) next.status = 'completed'
+    else next.billing = 'all'
+  }
+  if (next.billing === 'open' && (next.status === 'canceled' || next.status === 'deleted')) {
     if (patch.billing) next.status = 'all'
     else next.billing = 'all'
   }
@@ -33,11 +71,10 @@ export const filters: Record<Filter, string> = {
   scheduled: 'Scheduled',
   en_route: 'En Route',
   arrived: 'Arrived',
-  in_progress: 'On Trip',
+  in_progress: 'In Progress',
   completed: 'Completed',
 }
-export const progressLabel = (progress: Progress | 'assigned' | 'unassigned') =>
-  progress === 'in_progress' ? 'In Progress' : filters[progress]
+export const progressLabel = (progress: Progress | 'assigned' | 'unassigned') => filters[progress]
 
 type StatusRow = Pick<RideRow, 'progress' | 'driverId'>
 export const rowStatusKey = (row: StatusRow) =>
@@ -48,7 +85,7 @@ export const rowStatus = (row: StatusRow) => progressLabel(rowStatusKey(row))
 // components verbatim so a phone in another zone sees the dispatch time.
 const dayFormat = new Intl.DateTimeFormat('en-US', {
   weekday: 'short',
-  month: 'short',
+  month: 'long',
   day: 'numeric',
   timeZone: 'UTC',
 })

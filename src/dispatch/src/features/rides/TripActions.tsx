@@ -48,7 +48,7 @@ export function TripActions({
         danger={!ride.archived}
         save={(key) => operations.archive(key, ride, !ride.archived)}
         notice={
-          ride.archived ? 'Canceled ride restored.' : 'Archived. Find it in the Archived status filter.'
+          ride.archived ? 'Canceled ride restored.' : 'Archived. Choose Archived under Filters to find it.'
         }
       >
         <p>

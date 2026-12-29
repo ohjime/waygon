@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS ride_closures (
 -- The quote is a price snapshot, independent of subsequent service edits.
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS fare jsonb;
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS rides_live_pickup ON rides(pickup_at,id)
+    WHERE NOT archived AND progress NOT IN ('completed','canceled');
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'Dispatch';
 -- Server-only source ID, exact times and unrounded measurements. A non-null
 -- value marks a fixed CSV fare and cannot be submitted by a web client.

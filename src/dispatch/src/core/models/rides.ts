@@ -1,8 +1,9 @@
 export type Progress = 'scheduled' | 'en_route' | 'arrived' | 'in_progress' | 'completed' | 'canceled'
 export type Billing = 'open' | 'closed' | 'void'
+export type RideStatus = 'assigned' | 'unassigned' | Exclude<Progress, 'scheduled'>
 export type Filter = 'all' | 'unassigned' | 'assigned' | 'active' | 'pending' | 'deleted' | Progress
 export type Search = {
-  status: Filter
+  status: Filter | RideStatus[]
   billing: 'all' | Billing
   query: string
   date: string
