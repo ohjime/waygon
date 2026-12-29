@@ -1,14 +1,14 @@
-import type { Booking } from '../../core/models/rides.ts'
+import type { Booking, PlacePoint } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { MapStatus } from '../../core/ui/GoogleMap.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { GoogleCanvas, RouteRetry, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 import { useEstimate, waypoints } from './RouteMap.tsx'
 
-export function useReservationRoute(booking: Booking) {
+export function useReservationRoute(booking: Booking, cached?: PlacePoint[]) {
   const { routing, localMaps, retryMaps } = useDesk()
   const stops = waypoints(booking)
-  const { result, retry } = useGoogleRoute(routing ?? undefined, stops)
+  const { result, retry } = useGoogleRoute(routing ?? undefined, stops, true, cached)
   const local = useEstimate(stops, localMaps)
   const estimate = result?.route
     ? {

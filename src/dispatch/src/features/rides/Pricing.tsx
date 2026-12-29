@@ -1,3 +1,4 @@
+import { usePlaceLabel } from '../../core/ui/PlaceInput.tsx'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
 import { useCallback, useState, type ReactNode } from 'react'
 import type { Booking, Rates } from '../../core/models/rides.ts'
@@ -189,6 +190,15 @@ type QuoteProps = {
   pendingRoute?: boolean
 }
 
+function StopLabel({ id, address, booking }: { id?: string; address: string; booking: Booking }) {
+  const { routing } = useDesk()
+  const { label } = usePlaceLabel(
+    routing ?? undefined,
+    id && booking.landmarkIds?.includes(id) ? id : undefined,
+  )
+  return label || address
+}
+
 export function Quote({
   booking: draft,
   close,
@@ -210,13 +220,19 @@ export function Quote({
         <div className="ow-quote-trip">
           <strong>{rideId}</strong> · {booking.pickupLocal.replace('T', ' ')} Edmonton
           <ol>
-            <li data-pin="A">{booking.pickup}</li>
+            <li data-pin="A">
+              <StopLabel id={booking.pickupPlaceId} address={booking.pickup} booking={booking} />
+            </li>
             {booking.stops?.map((stop, i) => (
               <li key={i} data-pin={i + 1}>
-                {stop.address}
+                <StopLabel id={stop.placeId} address={stop.address} booking={booking} />
               </li>
             ))}
-            {booking.destination && <li data-pin="B">{booking.destination}</li>}
+            {booking.destination && (
+              <li data-pin="B">
+                <StopLabel id={booking.destinationPlaceId} address={booking.destination} booking={booking} />
+              </li>
+            )}
           </ol>
           <p>
             {booking.passengers} {booking.passengers === 1 ? 'passenger' : 'passengers'} · {booking.payment}

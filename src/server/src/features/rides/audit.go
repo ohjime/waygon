@@ -34,6 +34,7 @@ func changedFields(a, b Booking) []string {
 	add("Pickup time", a.PickupLocal != b.PickupLocal)
 	add("Pickup location", a.Pickup != b.Pickup || a.PickupPlaceID != b.PickupPlaceID || !sameValue(a.PickupPoint, b.PickupPoint))
 	add("Stops", !sameStops(a.Stops, b.Stops))
+	add("Linked landmarks", !slices.Equal(a.LandmarkIDs, b.LandmarkIDs))
 	add("Destination", a.Destination != b.Destination || a.DestinationPlaceID != b.DestinationPlaceID || !sameValue(a.DestinationPoint, b.DestinationPoint))
 	add("External trip ID", a.ExternalTripID != b.ExternalTripID)
 	add("Service", a.ServiceID != b.ServiceID || a.Service != b.Service)

@@ -66,6 +66,7 @@ The 4 GB host caps PostgreSQL at 600 MB, Go at 400 MB, Keycloak at 2 GB and Cadd
 - If the pull or build fails, leave the running services intact. Inspect `make docker-ps` and service logs privately. Fix the cause and retry the same command. A rejected health check requires investigation, since containers may already have changed.
 - For an application regression, revert the bad change on the developer machine, review and push the revert, then run `make docker-deploy`. Verify schema compatibility before reverting any database changes. Git cannot undo stored data.
 - Before storing real operational records, arrange encrypted off-host backups of both PostgreSQL databases, roles and the matching private configuration. Verify a restore in isolation. Avoid destructive volume cleanup.
+- Exclude the temporary coordinates in `ride_place_points` from database exports. For a logical backup with `pg_dump`, use `--exclude-table-data=ride_place_points`. Keep the table definition and ride place IDs. See [reservation locations](../src/server/README.md#reservation-locations-and-permissions).
 - For a future empty launch, get explicit approval for the cutover, record the deployed revision, preserve a restorable backup and start with a new private environment and empty database volume. Verify both roles and logout before accepting real work. Keep the old volume disconnected until retention is decided. Routine deployment never does a reset.
 
 ## Local operations

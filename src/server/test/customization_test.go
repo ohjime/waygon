@@ -84,10 +84,11 @@ func TestCustomerRegistrationAndAccountContacts(t *testing.T) {
 	passenger.Data.LastName = "Changed"
 	admin.call(t, "PUT", path, passenger, 422)
 	passenger.Data.Registered = false
-	desk.call(t, "PUT", path, passenger, 422)
+	desk.call(t, "PUT", path, passenger, 403)
 	passenger.Data.Registered = true
 	passenger.Data.LastName = "Sample"
 	passenger.Data.AccountID = org.ID
-	desk.call(t, "PUT", path, passenger, 200)
+	desk.call(t, "PUT", path, passenger, 403)
+	admin.call(t, "PUT", path, passenger, 200)
 	desk.call(t, "POST", webAPI+"billing/search", finance.LedgerFilter{Section: "banking"}, 403)
 }

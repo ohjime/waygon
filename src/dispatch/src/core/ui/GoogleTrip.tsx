@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { stopLocation, type RouteLocation } from '../models/map.ts'
-import type { Point, Stop } from '../models/rides.ts'
+import type { Point, Stop, PlacePoint } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
 import { GoogleMap } from './GoogleMap.tsx'
 
@@ -11,8 +11,19 @@ type Chart = ReturnType<Awaited<ReturnType<Routing['tripMap']>>>
 
 // Only linked identifiers and selected points go to directions. Passenger
 // edits and board refreshes do not request the same route again.
-export function useGoogleRoute(maps: Routing | undefined, stops: Stop[], directions = true) {
+export function useGoogleRoute(
+  maps: Routing | undefined,
+  stops: Stop[],
+  directions = true,
+  cached?: PlacePoint[],
+) {
   const positions = JSON.stringify(stops.map(stopLocation))
+  const pins = JSON.stringify(
+    stops.map((stop) => {
+      const point = stop.placeId && cached?.find((p) => p.placeId === stop.placeId)
+      return point ? { latitude: point.latitude, longitude: point.longitude } : stopLocation(stop)
+    }),
+  )
   const [attempt, retry] = useState(0)
   const key = [directions, attempt, positions].join(':')
   const [shown, set] = useState<Result>()
@@ -41,7 +52,7 @@ export function useGoogleRoute(maps: Routing | undefined, stops: Stop[], directi
         }
       }
       try {
-        const drawing = await maps.pins(locations)
+        const drawing = await maps.pins(JSON.parse(pins) as (RouteLocation | null)[])
         finish({ maps, key, drawing, failed: complete || drawing.incomplete })
       } catch {
         finish({ maps, key, failed: true })
@@ -52,7 +63,7 @@ export function useGoogleRoute(maps: Routing | undefined, stops: Stop[], directi
       clearTimeout(timer)
       clearTimeout(deadline)
     }
-  }, [maps, directions, key, positions])
+  }, [maps, directions, key, positions, pins])
   return { result, retry: () => retry((n) => n + 1) }
 }
 

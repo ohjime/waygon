@@ -111,8 +111,7 @@
 .ow-book-grid .ow-book-choice::placeholder {
   color: var(--ink);
 }
-.ow-book-grid h3 small,
-.ow-book-datetime small {
+.ow-book-grid h3 small {
   font-size: 10px;
   color: var(--quiet);
   font-weight: 400;
@@ -246,6 +245,7 @@
 }
 .ow-popup-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 7px;
   margin-top: 12px;
@@ -304,9 +304,6 @@
   .ow-table-window col[data-column='Reservation'] {
     width: clamp(110px, calc(100vw - 257px), 158px);
   }
-  .ow-book-datetime small {
-    font-size: 9px;
-  }
   .ow-book-datetime {
     gap: 4px;
   }
@@ -319,9 +316,6 @@
   }
 }
 @media (max-width: 370px) {
-  .ow-book-datetime small {
-    display: none;
-  }
   .ow-book-foot button,
   .ow-res-foot button {
     padding-inline: 4px;

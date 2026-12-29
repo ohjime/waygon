@@ -34,6 +34,7 @@ export type Rates = {
 }
 
 export type Point = { latitude: number; longitude: number }
+export type PlacePoint = Point & { placeId: string; fetchedAt: string }
 export type Stop = { address: string; point?: Point; placeId?: string }
 export type Surcharge = { label: string; amount: number; taxable: boolean }
 export type Charges = {
@@ -68,6 +69,7 @@ export type Booking = {
   customerId?: string
   accountId?: string
   serviceId?: string
+  landmarkIds?: string[]
   pickupPlaceId?: string
   destinationPlaceId?: string
   pickupPoint?: Point
@@ -90,7 +92,7 @@ export type Booking = {
   coupon?: string
   rates?: Rates
 }
-export type Draft = { intakeId?: string; booking: Booking; driverId: string }
+export type Draft = { placePoints?: PlacePoint[]; intakeId?: string; booking: Booking; driverId: string }
 export type Revision = { id: string; version: number }
 type Ride = Revision & { pickupAt: string; progress: Progress; billing: Billing; driverId: string }
 export type RideRow = Ride & {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"time"
 
@@ -98,11 +99,24 @@ func (b DirectoryChange) validate(ctx context.Context, tx *sql.Tx) error {
 		var previous Entry
 		if b.ID != "" {
 			var raw []byte
-			if err := tx.QueryRowContext(ctx, "SELECT data FROM directory WHERE id::text=$1 AND kind='customer' AND version=$2 FOR UPDATE", b.ID, b.Version).Scan(&raw); err != nil {
+			var archived bool
+			if err := tx.QueryRowContext(ctx, "SELECT data,archived FROM directory WHERE id::text=$1 AND kind='customer' AND version=$2 FOR UPDATE", b.ID, b.Version).Scan(&raw, &archived); err != nil {
 				return core.WriteError(err)
 			}
 			if json.Unmarshal(raw, &previous) != nil {
 				return core.Unavailable()
+			}
+			// Dispatchers can maintain the customer's notes. Compare against
+			// the locked row so a new profile field is protected by default.
+			previous.Notes = d.Notes
+			if archived != b.Archived || !reflect.DeepEqual(previous, d) {
+				if err := core.AdminWrite(ctx)(tx); err != nil {
+					return err
+				}
+			} else {
+				// A note may also be added to a legacy contact that doesn't
+				// meet the current requirements for a new customer.
+				return nil
 			}
 		}
 		if previous.Registered && (!d.Registered || previous.Contact != d.Contact || previous.Address != d.Address) {

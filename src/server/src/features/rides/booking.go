@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	_ "time/tzdata"
@@ -40,6 +41,19 @@ func (b *Booking) validate() (time.Time, error) {
 		if strings.TrimSpace(stop.Address) == "" {
 			return time.Time{}, invalid("Enter an address for each stop.")
 		}
+	}
+	if b.Destination == "" && (b.DestinationPlaceID != "" || b.DestinationPoint != nil) {
+		return time.Time{}, invalid("Add a destination or clear its map location.")
+	}
+	if len(b.LandmarkIDs) > 0 {
+		ids := b.placeIDs()
+		for _, id := range b.LandmarkIDs {
+			if !slices.Contains(ids, id) {
+				return time.Time{}, invalid("Choose a linked place for each landmark.")
+			}
+		}
+		slices.Sort(b.LandmarkIDs)
+		b.LandmarkIDs = slices.Compact(b.LandmarkIDs)
 	}
 	count := len(digits.FindAllString(g.Phone, -1))
 	if g.Phone != "" && (!phone.MatchString(g.Phone) || count < 7 || count > 15) {
@@ -75,6 +89,31 @@ func (b Booking) checkPhone(ctx context.Context, tx *sql.Tx) error {
 	}
 	if !cfg.PhoneOptional {
 		return invalid("Enter the passenger phone number.")
+	}
+	return nil
+}
+
+// A new reservation for a directory customer must start with that customer's
+// actual contact. Later edits keep the snapshot taken at booking time, even
+// when the directory has since changed.
+func (b Booking) checkCustomer(ctx context.Context, tx *sql.Tx) error {
+	if b.CustomerID == "" {
+		return nil
+	}
+	var contact Guest
+	err := tx.QueryRowContext(ctx, `SELECT data->>'name',coalesce(data->>'lastName',''),
+		coalesce(data->>'phone',''),coalesce(data->>'email',''),coalesce(data->>'reference','')
+		FROM directory WHERE id::text=$1 AND kind='customer' AND NOT archived
+		AND data->>'status'='active' FOR SHARE`, b.CustomerID).Scan(
+		&contact.FirstName, &contact.LastName, &contact.Phone, &contact.Email, &contact.ExternalID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return invalid("Select an active customer or book a guest.")
+	}
+	if err != nil {
+		return unavailable()
+	}
+	if contact != b.Guest {
+		return invalid("The customer details do not match. Select the customer again.")
 	}
 	return nil
 }
@@ -124,18 +163,6 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	if err != nil {
 		return a, err
 	}
-	if err := c.Booking.checkPhone(ctx, tx); err != nil {
-		return a, err
-	}
-	if c.Driver != "" {
-		var exists bool
-		if tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ride_drivers d JOIN fleet_members f ON f.id=d.id WHERE d.id::text=$1 AND NOT f.disabled FOR SHARE OF f)`, c.Driver).Scan(&exists) != nil {
-			return a, unavailable()
-		}
-		if !exists {
-			return a, invalid("Choose a driver in this fleet or leave the job open.")
-		}
-	}
 	var prior []byte
 	var fare core.Fare
 	var old Booking
@@ -145,15 +172,46 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		if lockErr != nil {
 			return a, lockErr
 		}
-		if lock.progress != "scheduled" {
-			return a, conflict()
+		if c.Driver == "" && lock.progress != "scheduled" && lock.progress != "canceled" {
+			return a, invalid("A ride that has started must have a driver.")
 		}
 		a.previous = lock.driver
+		a.historical = lock.billing != "open"
 		var raw []byte
-		if tx.QueryRowContext(ctx, `SELECT booking,fare FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior) != nil || json.Unmarshal(raw, &old) != nil {
+		var done int
+		if tx.QueryRowContext(ctx, `SELECT booking,fare,stops_done FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior, &done) != nil || json.Unmarshal(raw, &old) != nil {
 			return a, unavailable()
 		}
-		fresh = old.PickupLocal != c.Booking.PickupLocal || !reflect.DeepEqual(old.fareRequest(at), c.Booking.fareRequest(at)) || len(prior) == 0
+		if len(c.Booking.Stops) < done {
+			return a, invalid("Keep an entry for each completed stop.")
+		}
+		if old.CustomerID != c.Booking.CustomerID || (old.CustomerID != "" && old.Guest != c.Booking.Guest) {
+			return a, invalid("Customer details cannot be changed from a reservation.")
+		}
+		if old.Guest != c.Booking.Guest {
+			if err := core.AdminWrite(ctx)(tx); err != nil {
+				return a, err
+			}
+		}
+		// Correcting the trip record cannot reopen billing, change a posted
+		// fare, redeem a coupon again or wake a former driver.
+		fresh = !a.historical && (old.PickupLocal != c.Booking.PickupLocal || !reflect.DeepEqual(old.fareRequest(at), c.Booking.fareRequest(at)) || len(prior) == 0)
+	} else if err := c.Booking.checkCustomer(ctx, tx); err != nil {
+		return a, err
+	}
+	if c.Action == "booked" || old.Guest.Phone != c.Booking.Guest.Phone {
+		if err := c.Booking.checkPhone(ctx, tx); err != nil {
+			return a, err
+		}
+	}
+	if c.Driver != "" && c.Driver != a.previous {
+		var exists bool
+		if tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ride_drivers d JOIN fleet_members f ON f.id=d.id WHERE d.id::text=$1 AND NOT f.disabled FOR SHARE OF f)`, c.Driver).Scan(&exists) != nil {
+			return a, unavailable()
+		}
+		if !exists {
+			return a, invalid("Choose a driver in this fleet or leave the job open.")
+		}
 	}
 	if fresh {
 		request := c.Booking.fareRequest(at)
@@ -165,7 +223,7 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		prior, _ = json.Marshal(fare)
 		c.Booking.ServiceID, c.Booking.Service = fare.ServiceID, fare.Service
 	}
-	if c.Driver != "" && (fresh || a.previous != c.Driver) {
+	if c.Driver != "" && !a.historical && (fresh || a.previous != c.Driver) {
 		var assigned core.Fare
 		if json.Unmarshal(prior, &assigned) != nil {
 			return a, unavailable()
@@ -206,6 +264,11 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	}
 	if err != nil {
 		return a, unavailable()
+	}
+	if len(c.PlacePoints) > 0 || len(old.placeIDs()) > 0 {
+		if err := savePlacePoints(ctx, tx, a.ID, *c.Booking, c.PlacePoints); err != nil {
+			return a, err
+		}
 	}
 	if fresh && fare.CouponID != "" {
 		request := c.Booking.fareRequest(at)

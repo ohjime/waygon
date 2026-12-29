@@ -5,9 +5,9 @@ import { useDesk } from '../../core/ui/desk.tsx'
 import { useSuggestionMenu } from '../../core/ui/useSuggestionMenu.ts'
 import { Icon } from './Icons.tsx'
 
-type Props = { drivers: Driver[]; driverId: string; assign: (id: string) => void }
+type Props = { allowUnassigned: boolean; drivers: Driver[]; driverId: string; assign: (id: string) => void }
 
-export function DriverChoice({ drivers, driverId, assign }: Props) {
+export function DriverChoice({ allowUnassigned, drivers, driverId, assign }: Props) {
   const list = useId()
   const input = useRef<HTMLInputElement>(null)
   const [query, search] = useState<string | null>(null)
@@ -26,7 +26,7 @@ export function DriverChoice({ drivers, driverId, assign }: Props) {
       id: d.id,
       text: [d.name, d.vehicle, d.online ? 'Online' : 'Offline'].filter(Boolean).join(' · '),
     }))
-  if (!query) options.unshift({ id: '', text: 'No driver assigned · ' + available })
+  if (!query && allowUnassigned) options.unshift({ id: '', text: 'No driver assigned · ' + available })
   const menu = useSuggestionMenu(open, options.length)
   function close() {
     search(null)

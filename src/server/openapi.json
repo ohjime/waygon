@@ -743,6 +743,14 @@
             "maxLength": 1500,
             "type": "string"
           },
+          "landmarkIds": {
+            "description": "Linked Google place IDs whose current business name and address are resolved when the trip opens.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 14,
+            "type": "array"
+          },
           "passengers": {
             "format": "int64",
             "maximum": 50,
@@ -1339,6 +1347,13 @@
           "intakeId": {
             "maxLength": 36,
             "type": "string"
+          },
+          "placePoints": {
+            "items": {
+              "$ref": "#/components/schemas/PlacePoint"
+            },
+            "maxItems": 14,
+            "type": "array"
           },
           "requestId": {
             "pattern": "^[A-Za-z0-9_-]{16,80}$",
@@ -3449,6 +3464,41 @@
         ],
         "type": "object"
       },
+      "PlacePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "fetchedAt": {
+            "description": "When Google returned this position. Copying a trip does not extend its lifetime.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "latitude": {
+            "format": "double",
+            "maximum": 90,
+            "minimum": -90,
+            "type": "number"
+          },
+          "longitude": {
+            "format": "double",
+            "maximum": 180,
+            "minimum": -180,
+            "type": "number"
+          },
+          "placeId": {
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "placeId",
+          "fetchedAt",
+          "latitude",
+          "longitude"
+        ],
+        "type": "object"
+      },
       "Point": {
         "additionalProperties": false,
         "properties": {
@@ -4334,6 +4384,13 @@
           "pickupAt": {
             "format": "date-time",
             "type": "string"
+          },
+          "placePoints": {
+            "description": "Temporary Google pin positions, separate from operator-selected points.",
+            "items": {
+              "$ref": "#/components/schemas/PlacePoint"
+            },
+            "type": "array"
           },
           "progress": {
             "enum": [
@@ -5223,6 +5280,13 @@
           "driverId": {
             "maxLength": 36,
             "type": "string"
+          },
+          "placePoints": {
+            "items": {
+              "$ref": "#/components/schemas/PlacePoint"
+            },
+            "maxItems": 14,
+            "type": "array"
           },
           "requestId": {
             "pattern": "^[A-Za-z0-9_-]{16,80}$",

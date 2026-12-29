@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { matchedParts, placeIds, withLegacyLandmarks } from '../src/core/models/places.ts'
+import { googlePlaces } from '../src/core/clients/googlePlaces.ts'
+import {
+  newDraft,
+  patchBooking,
+  repeatBooking,
+  reservationChange,
+  sameDraft,
+} from '../src/features/rides/format.ts'
+
+const bold = (text: string, query: string) =>
+  matchedParts({ text }, query)
+    .filter((p) => p.bold)
+    .map((p) => p.text)
+
+test('legacy links resolve abbreviated locations without geocoding text or changing a civic address', () => {
+  const booking = {
+    ...newDraft('2026-12-31T23:49:59-07:00').booking,
+    pickup: '1 Sample Avenue, Edmonton, AB',
+    pickupPlaceId: 'street',
+    destination: 'west',
+    destinationPlaceId: 'mall',
+    stops: [{ address: 'North Ga', placeId: 'clinic' }, { address: 'Operator note' }],
+  }
+  const linked = withLegacyLandmarks(booking)
+  assert.deepEqual(linked.landmarkIds, ['clinic', 'mall'])
+  assert.equal(linked.destination, booking.destination)
+  assert.equal(withLegacyLandmarks(linked), linked)
+  const freeText = { ...booking, stops: undefined, destinationPlaceId: undefined }
+  assert.equal(withLegacyLandmarks(freeText), freeText)
+})
+
+test('address matches cover interior words, numeric substrings, accents and Google character ranges', () => {
+  assert.deepEqual(bold('Sample Clinic at Northgate Centre', 'North Ga'), ['Northga'])
+  assert.deepEqual(bold('Suite 7027, 7027 Cedar Street', '7027'), ['7027', '7027'])
+  assert.deepEqual(bold('Rue de Montréal', 'montre'), ['Montré'])
+  assert.deepEqual(bold('West Edmonton', 'South'), [])
+  assert.deepEqual(bold('The North Gate', 'northga'), ['North Ga'])
+  const parts = matchedParts(
+    {
+      text: '🚐 42 Main St',
+      matches: [
+        { startOffset: 2, endOffset: 4 },
+        { startOffset: 5, endOffset: 9 },
+      ],
+    },
+    'main',
+  )
+  assert.deepEqual(
+    parts.filter((p) => p.bold).map((p) => p.text),
+    ['42', 'Main'],
+  )
+  assert.equal(parts.map((p) => p.text).join(''), '🚐 42 Main St')
+})
+
+test('only the selected prediction requests details and repeated lookups share work', async () => {
+  const tokens = new Set<unknown>()
+  let predictions = 0,
+    details = 0
+  const place = {
+    location: { toJSON: () => ({ lat: 53.5, lng: -113.5 }) },
+    async fetchFields({ fields }: { fields: string[] }) {
+      details++
+      assert.deepEqual(fields, ['location'])
+    },
+  }
+  const library = {
+    AutocompleteSessionToken: class {},
+    AutocompleteSuggestion: {
+      async fetchAutocompleteSuggestions({ sessionToken }: { sessionToken: unknown }) {
+        tokens.add(sessionToken)
+        return {
+          suggestions: [
+            {
+              placePrediction: {
+                placeId: 'example',
+                types: ['establishment'],
+                text: { text: 'Clinic, Cedar Avenue, Edmonton, AB' },
+                mainText: { text: 'Clinic' },
+                secondaryText: { text: 'Cedar Avenue, Edmonton, AB' },
+                toPlace: () => {
+                  predictions++
+                  return place
+                },
+              },
+            },
+          ],
+        }
+      },
+    },
+  }
+  const maps = googlePlaces(async () => library as unknown as google.maps.PlacesLibrary, {
+    lat: 53.5,
+    lng: -113.5,
+  })
+  const search = maps.autocomplete()
+  await search('Cli')
+  const [s] = await search('Clin')
+  assert.equal(tokens.size, 1)
+  assert.equal(predictions, 0)
+  assert.equal(details, 0)
+  s.choose()
+  assert.equal(maps.label('example'), 'Clinic, Cedar Avenue, Edmonton, AB, Canada')
+  await Promise.all([maps.point('example'), maps.landmark('example')])
+  assert.equal(predictions, 1)
+  assert.equal(details, 1)
+  assert.deepEqual(
+    (await maps.points(['example', 'other'])).map((p) => [p.placeId, p.latitude, p.longitude]),
+    [['example', 53.5, -113.5]],
+  )
+  await maps.autocomplete()('Cli')
+  assert.equal(tokens.size, 2)
+  maps.clearPlaces()
+  assert.equal(maps.label('example'), undefined)
+  assert.deepEqual(await maps.points(['example']), [])
+})
+
+test('a restored itinerary clears dirty state and dropped links cannot follow a replacement address', () => {
+  const original = newDraft('2026-12-31T23:49:59-07:00')
+  const booking = {
+    ...original.booking,
+    pickup: 'Station',
+    pickupPlaceId: 'a',
+    destination: 'West',
+    destinationPlaceId: 'b',
+    stops: [{ address: 'Via', placeId: 'a' }],
+    landmarkIds: ['a', 'b'],
+    distanceMeters: 5500,
+    durationMinutes: 18,
+  }
+  const saved = { ...original, booking }
+  const changed = reservationChange(
+    booking,
+    { pickup: 'Other', pickupPlaceId: undefined, distanceMeters: undefined, durationMinutes: undefined },
+    booking,
+  )
+  assert(!sameDraft({ ...saved, booking: changed }, saved))
+  assert.deepEqual(placeIds(changed), ['a', 'b'])
+  assert.deepEqual(patchBooking(changed, { stops: [] }).landmarkIds, ['b'])
+  assert.deepEqual(patchBooking(booking, { pickupPlaceId: 'b', destinationPlaceId: 'a' }).landmarkIds, [
+    'a',
+    'b',
+  ])
+  const restored = reservationChange(changed, { pickup: booking.pickup, pickupPlaceId: 'a' }, booking)
+  assert(sameDraft({ ...saved, booking: restored }, saved))
+  assert(
+    sameDraft({ ...saved, booking: { ...booking, driverNotes: '', hourly: false, surcharges: [] } }, saved),
+  )
+  assert(!sameDraft({ ...saved, driverId: 'D1' }, saved))
+  assert(!sameDraft({ ...saved, booking: { ...booking, passengers: 2 } }, saved))
+  assert.deepEqual(repeatBooking(saved, true).booking.landmarkIds, ['a', 'b'])
+})

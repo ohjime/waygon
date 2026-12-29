@@ -1,10 +1,48 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { matchedParts, type PlaceText } from '../models/places.ts'
+import logo from './google-maps.svg'
 import type { Stop } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
 import { useDesk } from './desk.tsx'
 import { useSuggestionMenu } from './useSuggestionMenu.ts'
 
-type Suggestion = { label: string; stop: Stop }
+type Suggestion = {
+  label: string
+  main: PlaceText
+  secondary?: PlaceText
+  stop: Stop
+  landmark?: boolean
+  choose?: () => void
+}
+type Search = ReturnType<Routing['autocomplete']>
+function Highlight({ part, query }: { part: PlaceText; query: string }) {
+  return matchedParts(part, query).map(({ text, bold }, i) => (bold ? <strong key={i}>{text}</strong> : text))
+}
+
+export function usePlaceLabel(maps: Routing | undefined, id?: string) {
+  const [result, set] = useState<{ maps: Routing; id: string; label?: string }>()
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (!maps || !id || maps.label(id)) return
+    let current = true
+    void maps.landmark(id).then((label) => {
+      if (current) set({ maps, id, label })
+    })
+    return () => {
+      current = false
+    }
+  }, [maps, id, attempt])
+  const data = result && result.maps === maps && result.id === id ? result : undefined
+  const label = id && maps ? (maps.label(id) ?? data?.label) : undefined
+  return {
+    label,
+    failed: !!data && !label,
+    retry() {
+      set(undefined)
+      retry((n) => n + 1)
+    },
+  }
+}
 type Lookup = { query: string; maps?: Routing; result: 'searching' | 'failed' | Suggestion[] }
 
 export function PlaceInput({
@@ -15,15 +53,17 @@ export function PlaceInput({
   required,
   compact = false,
   plain = false,
+  landmarkIds,
   maps,
 }: {
   label: string
   stop: Stop
-  change: (stop: Stop) => void
+  change: (stop: Stop, landmark?: string) => void
   placeholder?: string
   required?: boolean
   compact?: boolean
   plain?: boolean
+  landmarkIds?: string[]
   maps?: Routing
 }) {
   const { operations, localMaps } = useDesk()
@@ -33,15 +73,25 @@ export function PlaceInput({
   const inputRef = useRef<HTMLInputElement>(null)
   const [lookup, setLookup] = useState<Lookup>()
   const [attempt, retry] = useState(0)
-  const [linked, link] = useState<{ id: string; label: string }>()
+  const session = useRef<{ maps: Routing; run: Search } | null>(null)
+  const id = stop.placeId && landmarkIds?.includes(stop.placeId) ? stop.placeId : undefined
+  const place = usePlaceLabel(maps, id)
+  const display = place.label || stop.address
+  useLayoutEffect(() => {
+    const field = inputRef.current
+    if (stop.placeId && field && field === document.activeElement) {
+      field.setSelectionRange(field.value.length, field.value.length)
+      field.scrollLeft = 0
+    }
+  }, [stop.placeId, display])
   const [composing, compose] = useState(false)
   function clear() {
+    session.current = null
     search('')
     select(-1)
     setLookup(undefined)
   }
-  // A reload, opening a reservation or merely focusing a saved address
-  // must never send that address to the provider.
+  // Only typing starts a search. Loading landmark details uses just the ID.
   const active = (!!maps || localMaps) && !composing && query.trim().length >= 3 && query === stop.address
   useEffect(() => {
     if (!active) return
@@ -60,12 +110,17 @@ export function PlaceInput({
         deadline = setTimeout(() => finish('failed'), 10_000)
         try {
           const input = query.trim()
-          const rows: Suggestion[] = maps
-            ? (await maps.suggest(input)).map(({ placeId, label, address }) => ({
-                label,
-                stop: { address: address && address.length <= 300 ? address : input, placeId },
-              }))
-            : (await operations.places(input)).map((stop) => ({ label: stop.address, stop }))
+          let rows: Suggestion[]
+          if (maps) {
+            if (session.current?.maps !== maps) session.current = { maps, run: maps.autocomplete() }
+            rows = await session.current.run(input)
+          } else {
+            rows = (await operations.places(input)).map((stop) => ({
+              label: stop.address,
+              main: { text: stop.address },
+              stop,
+            }))
+          }
           finish(rows)
         } catch {
           finish('failed')
@@ -83,9 +138,8 @@ export function PlaceInput({
     if (index >= 0) document.getElementById(list + '-' + index)?.scrollIntoView({ block: 'nearest' })
   }, [index, list])
   function choose(s: Suggestion) {
-    const { placeId, address } = s.stop
-    link(placeId && address !== s.label ? { id: placeId, label: s.label } : undefined)
-    change(s.stop)
+    s.choose?.()
+    change(s.stop, s.landmark ? s.stop.placeId : undefined)
     clear()
   }
   // Discard results from a previous provider or query.
@@ -93,10 +147,9 @@ export function PlaceInput({
   const menu = useSuggestionMenu(compact, result)
   const places = Array.isArray(result) ? result : []
   const open = places.length > 0
-  const hint = maps && linked && linked.id === stop.placeId ? linked.label : ''
   return (
     <div
-      className="ow-guest-search"
+      className="ow-guest-search ow-place"
       onBlur={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) clear()
       }}
@@ -110,7 +163,7 @@ export function PlaceInput({
     >
       <label className={compact ? 'ow-book-field' : 'desk-field'}>
         {label}
-        {!plain && stop.placeId && <span className="ow-pinned">Linked</span>}
+        {!plain && stop.placeId && <span className="ow-reader">Linked</span>}
         {!plain && stop.point && (
           <span aria-hidden="true" className="ow-pinned" title="Pin selected">
             ●
@@ -120,7 +173,7 @@ export function PlaceInput({
           ref={inputRef}
           type="text"
           maxLength={300}
-          value={stop.address}
+          value={display}
           required={required}
           aria-label={label}
           role="combobox"
@@ -150,14 +203,19 @@ export function PlaceInput({
             }
           }}
           onChange={(e) => {
-            clear()
-            link(undefined)
+            select(-1)
+            setLookup(undefined)
+            if (!e.target.value) session.current = null
             search(e.target.value)
             change({ address: e.target.value })
           }}
         />
       </label>
-      {hint && <div className="ow-place-label">Google Maps · {hint}</div>}
+      {place.failed && (
+        <button className="desk-link" type="button" onClick={place.retry}>
+          Couldn’t load the full address. Retry
+        </button>
+      )}
       <span className="ow-reader" role="status">
         {open ? places.length + ' addresses available. Use arrow keys to select.' : ''}
       </span>
@@ -197,17 +255,35 @@ export function PlaceInput({
                   role="option"
                   aria-selected={i === index}
                   tabIndex={-1}
+                  aria-label={p.label}
+                  title={p.label}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => choose(p)}
                 >
-                  {p.label}
+                  <svg width="11" height="16" viewBox="0 0 12 18" aria-hidden="true" fill="currentColor">
+                    <path
+                      fillRule="evenodd"
+                      d="M6 0a5.5 5.5 0 0 0-5.5 5.5C.5 9 5 12 5.5 17a.5.5 0 0 0 1 0c.5-5 5-8 5-11.5A5.5 5.5 0 0 0 6 0Zm0 3.8a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5Z"
+                    />
+                  </svg>
+                  <span>
+                    <Highlight part={p.main} query={query} />
+                    {p.secondary?.text && (
+                      <>
+                        {' '}
+                        <small>
+                          <Highlight part={p.secondary} query={query} />
+                        </small>
+                      </>
+                    )}
+                  </span>
                 </button>
               ))}
             </div>
           )}
           {maps && open && (
             <div translate="no" className="ow-place-source">
-              Google Maps
+              powered by <img src={logo} alt="Google Maps" />
             </div>
           )}
         </div>

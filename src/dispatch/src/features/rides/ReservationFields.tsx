@@ -77,13 +77,12 @@ export function ReservationPricing({
       <fieldset disabled={locked}>
         <h3>
           Pricing
-          {ride.progress === 'scheduled' && (
-            <RateType value={rates} set={(rates) => change({ rates, hourly: undefined })} />
-          )}
+          <RateType value={rates} set={(rates) => change({ rates, hourly: undefined })} />
           <small>
             {booking.rates ? 'Override' : (ride.fare?.source ?? 'Service rates')} · {ride.billing}
           </small>
         </h3>
+        {ride.billing !== 'open' && <p>Trip corrections won’t change the settled fare or billing history.</p>}
         <Pricing
           key={(booking.serviceId ?? '') + rates.mode}
           value={rates}

@@ -1,6 +1,6 @@
 import { serviceFor } from '../../core/models/customer.ts'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { Booking, Point, Stop } from '../../core/models/rides.ts'
 import type { Directions } from '../../core/repositories/operations.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
@@ -192,12 +192,18 @@ export function MapPreview({
   )
 }
 
-export function TripRoute({ booking, change, saved }: { saved?: Booking } & Props) {
+export function TripRoute({
+  booking,
+  change,
+  saved,
+  children,
+}: { saved?: Booking; children: ReactNode } & Props) {
   const { references, routing, localMaps, retryMaps } = useDesk()
   const [editPins, showPins] = useState(false)
   const stops = booking.stops ?? []
   const keys = useRowKeys(stops)
-  function update(patch: Partial<Booking>) {
+  function update(patch: Partial<Booking>, landmark?: string) {
+    if (landmark) patch.landmarkIds = [...(booking.landmarkIds ?? []), landmark]
     change({ distanceMeters: undefined, durationMinutes: undefined, ...patch })
   }
   const maps = routing ?? undefined
@@ -237,13 +243,16 @@ export function TripRoute({ booking, change, saved }: { saved?: Booking } & Prop
       <div className={saved ? 'ow-res-address' : undefined}>
         <PlaceInput
           maps={maps}
+          landmarkIds={booking.landmarkIds}
           compact
           plain={!!saved}
           label="Pickup Location *"
           required
           stop={{ address: booking.pickup, point: booking.pickupPoint, placeId: booking.pickupPlaceId }}
           placeholder={!saved && !localMaps ? 'Search Google Maps for pickup' : 'Enter a start address'}
-          change={(s) => update({ pickup: s.address, pickupPoint: s.point, pickupPlaceId: s.placeId })}
+          change={(s, landmark) =>
+            update({ pickup: s.address, pickupPoint: s.point, pickupPlaceId: s.placeId }, landmark)
+          }
         />
         {saved && (
           <button
@@ -256,11 +265,14 @@ export function TripRoute({ booking, change, saved }: { saved?: Booking } & Prop
               booking.pickupPoint === saved.pickupPoint
             }
             onClick={() =>
-              update({
-                pickup: saved.pickup,
-                pickupPoint: saved.pickupPoint,
-                pickupPlaceId: saved.pickupPlaceId,
-              })
+              update(
+                {
+                  pickup: saved.pickup,
+                  pickupPoint: saved.pickupPoint,
+                  pickupPlaceId: saved.pickupPlaceId,
+                },
+                saved.landmarkIds?.find((id) => id === saved.pickupPlaceId),
+              )
             }
           >
             <Icon name="restore" />
@@ -271,12 +283,13 @@ export function TripRoute({ booking, change, saved }: { saved?: Booking } & Prop
         <div className="ow-waypoint" key={keys[i]}>
           <PlaceInput
             maps={maps}
+            landmarkIds={booking.landmarkIds}
             compact
             plain={!!saved}
             label={'Stop ' + (i + 1)}
             required
             stop={stop}
-            change={(s) => update({ stops: stops.map((p, j) => (j === i ? s : p)) })}
+            change={(s, landmark) => update({ stops: stops.map((p, j) => (j === i ? s : p)) }, landmark)}
           />
           {i > 0 && (
             <button
@@ -303,6 +316,7 @@ export function TripRoute({ booking, change, saved }: { saved?: Booking } & Prop
       <div className={saved ? 'ow-res-address ow-res-destination' : undefined}>
         <PlaceInput
           maps={maps}
+          landmarkIds={booking.landmarkIds}
           compact
           plain={!!saved}
           label="Destination"
@@ -311,10 +325,13 @@ export function TripRoute({ booking, change, saved }: { saved?: Booking } & Prop
             point: booking.destinationPoint,
             placeId: booking.destinationPlaceId,
           }}
-          placeholder={!saved && !localMaps ? 'Search Google Maps for destination' : 'Enter an address'}
+          placeholder="Enter a destination address"
           required={service?.data.destinationRequired}
-          change={(s) =>
-            update({ destination: s.address, destinationPoint: s.point, destinationPlaceId: s.placeId })
+          change={(s, landmark) =>
+            update(
+              { destination: s.address, destinationPoint: s.point, destinationPlaceId: s.placeId },
+              landmark,
+            )
           }
         />
         {saved && (
@@ -329,11 +346,14 @@ export function TripRoute({ booking, change, saved }: { saved?: Booking } & Prop
                 booking.destinationPoint === saved.destinationPoint
               }
               onClick={() =>
-                update({
-                  destination: saved.destination,
-                  destinationPoint: saved.destinationPoint,
-                  destinationPlaceId: saved.destinationPlaceId,
-                })
+                update(
+                  {
+                    destination: saved.destination,
+                    destinationPoint: saved.destinationPoint,
+                    destinationPlaceId: saved.destinationPlaceId,
+                  },
+                  saved.landmarkIds?.find((id) => id === saved.destinationPlaceId),
+                )
               }
             >
               <Icon name="restore" />
@@ -351,6 +371,7 @@ export function TripRoute({ booking, change, saved }: { saved?: Booking } & Prop
           </>
         )}
       </div>
+      {children}
       {!saved && (
         <>
           <div className="ow-route-actions">

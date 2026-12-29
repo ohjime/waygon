@@ -13,11 +13,21 @@ export function download(filename: string, rows: Parameters<typeof csv>[0]) {
 export type Column<T> = {
   label: string
   value: (row: T) => string | number | undefined
-  sortValue?: (row:T)=>string|number
+  sortValue?: (row: T) => string | number
   show?: (row: T) => ReactNode
   align?: 'right'
 }
-export function Export<T>({ file, columns, rows }: { file: string; columns: Column<T>[]; rows: T[] }) {
+export function Export<T>({
+  file,
+  columns,
+  rows,
+  label = 'CSV',
+}: {
+  file: string
+  columns: Column<T>[]
+  rows: T[]
+  label?: string
+}) {
   return (
     <button
       className="desk-button"
@@ -38,9 +48,13 @@ export function Export<T>({ file, columns, rows }: { file: string; columns: Colu
       >
         <path d="M9 1v10M5 7l4 4 4-4M2 12v4h14v-4" />
       </svg>{' '}
-      CSV
+      {label}
     </button>
   )
+}
+
+export function useTableOrder() {
+  return useState({ name: '', reverse: false })
 }
 
 export function Table<T extends { id: string }>({
@@ -48,24 +62,31 @@ export function Table<T extends { id: string }>({
   rows,
   columns,
   onOpen,
+  rowLabel,
   empty,
   selected,
   footer,
+  orderState,
+  sortColumns,
 }: {
   label: string
   rows: T[]
   columns: Column<T>[]
   onOpen?: (row: T) => void
+  rowLabel?: (row: T) => string
   empty?: ReactNode
   selected?: string
   footer?: ReactNode
+  orderState?: ReturnType<typeof useTableOrder>
+  sortColumns?: Column<T>[]
 }) {
-  const [order, setOrder] = useState({ name: '', reverse: false })
-  const sort = columns.find((c) => c.label === order.name)
+  const defaultOrder = useTableOrder()
+  const [order, setOrder] = orderState ?? defaultOrder
+  const sort = columns.find((c) => c.label === order.name) ?? sortColumns?.find((c) => c.label === order.name)
   const view = sort
     ? [...rows].sort((a, b) => {
-        const x = (sort.sortValue??sort.value)(a) ?? '',
-          y = (sort.sortValue??sort.value)(b) ?? ''
+        const x = (sort.sortValue ?? sort.value)(a) ?? '',
+          y = (sort.sortValue ?? sort.value)(b) ?? ''
         return (
           (order.reverse ? -1 : 1) *
           (typeof x === 'number' && typeof y === 'number'
@@ -112,7 +133,12 @@ export function Table<T extends { id: string }>({
                 return (
                   <td key={c.label} data-align={c.align} title={String(v ?? '')}>
                     {i === 0 && onOpen ? (
-                      <button type="button" className="desk-link" onClick={() => onOpen(row)}>
+                      <button
+                        type="button"
+                        className="desk-link"
+                        aria-label={rowLabel?.(row)}
+                        onClick={() => onOpen(row)}
+                      >
                         {content}
                       </button>
                     ) : (

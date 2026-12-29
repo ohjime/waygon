@@ -1,9 +1,11 @@
+import { placeIds } from '../../core/models/places.ts'
+import { useDesk } from '../../core/ui/desk.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { unconfirmed, RideError, type Draft, type Driver, type Revision } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 
 export type NextStep = 'copy' | 'return' | 'edit'
-export type Guard = 'dirty' | 'uncertain' | null
+export type Guard = 'dirty' | 'stale' | 'uncertain' | null
 export type SavedAction = 'booked' | 'updated' | 'canceled' | 'archived'
 export type DrawerProps = {
   repository: RideRepository
@@ -20,14 +22,15 @@ type Operation =
   | { kind: 'save'; id: string; draft: Draft; current?: Revision; next?: NextStep }
   | { kind: 'cancel'; id: string; current: Revision; archive: boolean }
 
-export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void) {
+export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void, stale = false) {
   const { repository, saved, setSaving, handleError, setGuard } = props
+  const { routing } = useDesk()
   const busy = useRef(false)
   const [error, setError] = useState('')
   const [retry, setRetry] = useState<Operation | null>(null)
   useLayoutEffect(() => {
-    setGuard(retry ? 'uncertain' : dirty ? 'dirty' : null)
-  }, [dirty, retry, setGuard])
+    setGuard(retry ? 'uncertain' : stale ? 'stale' : dirty ? 'dirty' : null)
+  }, [dirty, stale, retry, setGuard])
 
   async function submit(operation: Operation) {
     if (busy.current || (retry && retry !== operation)) return
@@ -39,6 +42,16 @@ export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void
         const response = await repository.cancel(operation.id, operation.current, operation.archive)
         saved(response, operation.archive ? 'archived' : 'canceled')
       } else {
+        // Bind the location snapshot to this exact request. Retries reuse
+        // the body even if late Place Details arrive or the provider changes.
+        if (!retry) {
+          const ids = placeIds(operation.draft.booking)
+          const points = new Map(
+            operation.draft.placePoints?.filter((p) => ids.includes(p.placeId)).map((p) => [p.placeId, p]),
+          )
+          for (const point of (await routing?.points(ids)) ?? []) points.set(point.placeId, point)
+          operation.draft = { ...operation.draft, placePoints: Array.from(points.values()) }
+        }
         const response = await repository.save(operation.id, operation.draft, operation.current)
         saved(response, operation.current ? 'updated' : 'booked', operation.next, operation.draft)
       }

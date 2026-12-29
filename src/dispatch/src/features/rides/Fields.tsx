@@ -1,6 +1,6 @@
 import { Toggle } from '../../core/ui/Forms.tsx'
 import { RideInputs, passengerRange } from '../../core/ui/RideInputs.tsx'
-import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps } from 'react'
 import type { Booking, Driver, Guest } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 import { TripRoute } from './RouteMap.tsx'
@@ -147,6 +147,8 @@ export function Contact({
   const { references } = useDesk()
   const customer = references?.customers.find((c) => c.id === booking.customerId)
   const phoneOptional = references?.settings.phoneOptional
+  const readOnly =
+    !!booking.customerId || (!repository && (!references || !!references.settings.dispatchOnly))
   const g = booking.guest
   const set = (patch: Partial<Guest>) => change((previous) => ({ guest: { ...previous.guest, ...patch } }))
   return (
@@ -167,12 +169,17 @@ export function Contact({
           }
         />
       )}
+      {readOnly && !repository && (
+        <small className="ow-profile-readonly">Customer details are read-only for this trip.</small>
+      )}
       {booking.customerId && (
         <div className="ow-route-actions">
           <small>{customer ? 'Customer · ' + nameOf(customer.data) : 'Unavailable profile'}</small>
-          <button className="desk-link" type="button" onClick={() => change({ customerId: undefined })}>
-            Use as guest
-          </button>
+          {repository && (
+            <button className="desk-link" type="button" onClick={() => change({ customerId: undefined })}>
+              Use as guest
+            </button>
+          )}
         </div>
       )}
       <div className="ow-book-phones">
@@ -187,6 +194,7 @@ export function Contact({
               required={!phoneOptional}
               minLength={7}
               maxLength={32}
+              readOnly={readOnly}
               value={g.phone}
               onChange={(e) => set({ phone: e.target.value })}
             />
@@ -197,6 +205,7 @@ export function Contact({
           inputMode="numeric"
           pattern="[0-9]*"
           maxLength={10}
+          readOnly={readOnly}
           value={g.extension ?? ''}
           onChange={(e) => set({ extension: e.target.value })}
         />
@@ -206,6 +215,7 @@ export function Contact({
         placeholder="First Name"
         maxLength={80}
         required
+        readOnly={readOnly}
         value={g.firstName}
         onChange={(e) => set({ firstName: e.target.value })}
       />
@@ -214,6 +224,7 @@ export function Contact({
         placeholder="Last Name"
         maxLength={80}
         required
+        readOnly={readOnly}
         value={g.lastName}
         onChange={(e) => set({ lastName: e.target.value })}
       />
@@ -221,6 +232,7 @@ export function Contact({
         label="External Id"
         placeholder="External ID"
         maxLength={100}
+        readOnly={readOnly}
         value={g.externalId ?? ''}
         onChange={(e) => set({ externalId: e.target.value })}
       />
@@ -229,6 +241,7 @@ export function Contact({
         placeholder="example@domain.com"
         type="email"
         maxLength={254}
+        readOnly={readOnly}
         value={g.email ?? ''}
         onChange={(e) => set({ email: e.target.value })}
       />
@@ -325,12 +338,7 @@ function Clock({ value, change }: { value: string; change: (value: string) => vo
 
 const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
 
-export function Pickup({
-  booking,
-  change,
-  saved,
-  children,
-}: Fields & { saved?: Booking; children?: ReactNode }) {
+export function Pickup({ booking, change, saved }: Fields & { saved?: Booking }) {
   const [date, time] = booking.pickupLocal.split('T')
   return (
     <>
@@ -351,15 +359,15 @@ export function Pickup({
           <input
             aria-label="Pickup Date/Time *"
             type="date"
+            title="Local time in Edmonton"
             min="2000-01-01"
             max="2100-12-31"
             required
             value={date}
             onChange={(e) => change({ pickupLocal: e.target.value + 'T' + time })}
           />
-          {saved && date && <span aria-hidden="true">{dateLabel.format(new Date(date + 'T00:00:00Z'))}</span>}
+          {date && <span aria-hidden="true">{dateLabel.format(new Date(date + 'T00:00:00Z'))}</span>}
         </label>
-        {!saved && <small>Edmonton</small>}
         <Clock value={time} change={(next) => change({ pickupLocal: date + 'T' + next })} />
       </div>
       {saved && (
@@ -367,14 +375,14 @@ export function Pickup({
           <strong>Local timezone:</strong> America/Edmonton
         </div>
       )}
-      <TripRoute booking={booking} change={change} saved={saved} />
-      {children}
-      <Field
-        label="External Trip Id"
-        maxLength={100}
-        value={booking.externalTripId ?? ''}
-        onChange={(e) => change({ externalTripId: e.target.value })}
-      />
+      <TripRoute booking={booking} change={change} saved={saved}>
+        <Field
+          label="External Trip Id"
+          maxLength={100}
+          value={booking.externalTripId ?? ''}
+          onChange={(e) => change({ externalTripId: e.target.value })}
+        />
+      </TripRoute>
     </>
   )
 }
@@ -492,7 +500,9 @@ export function Assignment({
   booking,
   change,
   detail = false,
+  allowUnassigned = true,
 }: Fields & {
+  allowUnassigned?: boolean
   driverId: string
   drivers: Driver[]
   assign: (id: string) => void
@@ -503,7 +513,12 @@ export function Assignment({
     <>
       <h3>{detail ? <Icon name="wheel" size={18} /> : <span aria-hidden="true">◉</span>}Driver</h3>
       {detail ? (
-        <DriverChoice driverId={driverId} drivers={drivers} assign={assign} />
+        <DriverChoice
+          allowUnassigned={allowUnassigned}
+          driverId={driverId}
+          drivers={drivers}
+          assign={assign}
+        />
       ) : (
         <select
           className="ow-book-choice"

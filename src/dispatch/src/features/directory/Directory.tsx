@@ -7,20 +7,14 @@ import { withAccount, withCustomer } from '../../core/models/customer.ts'
 import { match, nameOf, when } from '../../core/models/display.ts'
 import type { Entry } from '../../core/repositories/operations.ts'
 import { useDesk, useWrite } from '../../core/ui/desk.tsx'
-import { Editor, Field, Input, Note, Numeric, PageHead, Tabs, Toggle } from '../../core/ui/Forms.tsx'
-import { Confirm, State } from '../../core/ui/Status.tsx'
-import { Export, SearchBox, Table, type Column } from '../../core/ui/Table.tsx'
+import { Editor, Field, Input, Note, Numeric, Toggle } from '../../core/ui/Forms.tsx'
+import { Confirm } from '../../core/ui/Status.tsx'
+import type { Column } from '../../core/ui/Table.tsx'
+import { DirectoryList, Initial, ListStatus, Photo, type ListFilter } from './DirectoryList.tsx'
 
 type Kind = Entry['kind']
 const titles = { customer: 'Customers', account: 'Accounts', vehicle: 'Vehicles' }
-const singular = { customer: 'Customer', account: 'Account', vehicle: 'Vehicle' }
-const tabs = [
-  ['current', 'Current'],
-  ['active', 'Active'],
-  ['pending', 'Pending'],
-  ['suspended', 'Suspended'],
-  ['archived', 'Archived'],
-] as const
+const singular = { customer: 'Customer', account: 'Account', vehicle: 'Vehicle' } as const
 function start(kind: Kind): Entry {
   return {
     id: '',
@@ -39,17 +33,27 @@ function start(kind: Kind): Entry {
 }
 export function Directory({ kind }: { kind: Kind }) {
   const { references, board, newBooking, book } = useDesk()
-  const [tab, change] = useState<(typeof tabs)[number][0]>('current')
+  const [tab, change] = useState<ListFilter>('all')
   const [query, search] = useState('')
   const [entry, edit] = useState<Entry>()
   const label = titles[kind]
-  const active = references?.records.filter((r) => r.kind === kind) ?? []
-  const account = (e: Entry) => references?.records.find((a) => a.id === e.data.accountId)?.data.name
-  const driver = (e: Entry) => board?.drivers.find((a) => a.id === e.data.driverId)?.name
-  const data = active.filter(
+  const entries = references?.records.filter((r) => r.kind === kind) ?? []
+  // Look up related records once per row, including while filtering and sorting.
+  const accounts = new Map<string, string>()
+  const members = new Map<string, number>()
+  for (const r of references?.records ?? []) {
+    if (r.kind === 'account') accounts.set(r.id, r.data.name)
+    const id = r.data.accountId
+    if (kind === 'account' && r.kind === 'customer' && !r.archived && id)
+      members.set(id, (members.get(id) ?? 0) + 1)
+  }
+  const drivers = new Map(board?.drivers.map((d) => [d.id, d.name]))
+  const account = (e: Entry) => accounts.get(e.data.accountId ?? '')
+  const driver = (e: Entry) => drivers.get(e.data.driverId ?? '')
+  const data = entries.filter(
     (r) =>
       r.archived === (tab === 'archived') &&
-      (tab === 'archived' || tab === 'current' || r.data.status === tab) &&
+      (tab === 'archived' || tab === 'all' || r.data.status === tab) &&
       match(
         query,
         nameOf(r.data),
@@ -58,6 +62,9 @@ export function Directory({ kind }: { kind: Kind }) {
         r.data.make,
         r.data.model,
         r.data.plate,
+        r.data.year?.toString(),
+        r.data.color,
+        r.creator,
         r.data.reference,
         r.data.address,
         driver(r),
@@ -80,7 +87,6 @@ export function Directory({ kind }: { kind: Kind }) {
     {
       label: 'Status',
       value: (r) => (r.archived ? 'Archived' : r.data.status),
-      show: (r) => <State value={r.archived ? 'archived' : r.data.status} />,
     },
   ]
   if (kind === 'vehicle')
@@ -111,12 +117,7 @@ export function Directory({ kind }: { kind: Kind }) {
   if (kind === 'account')
     columns.push(
       { label: 'Settlement', value: (r) => r.data.settlementMethods?.join(', ') },
-      {
-        label: 'Members',
-        value: (r) =>
-          references?.records.filter((c) => c.kind === 'customer' && !c.archived && c.data.accountId === r.id)
-            .length,
-      },
+      { label: 'Members', value: (r) => members.get(r.id) ?? 0 },
       { label: 'Concierges', value: (r) => r.data.concierges?.length ?? 0 },
     )
   columns.push(
@@ -128,46 +129,123 @@ export function Directory({ kind }: { kind: Kind }) {
       sortValue: (r) => Date.parse(r.changedAt ?? '') || 0,
     },
   )
-  const canBook = (kind === 'customer' || kind === 'account') && tab !== 'archived'
+  const status: Column<Entry> = {
+    label: 'Status',
+    value: (r) => (r.archived ? 'archived' : r.data.status),
+    show: (r) => <ListStatus kind={singular[kind]} value={r.archived ? 'archived' : r.data.status} />,
+  }
+  const view: Column<Entry>[] =
+    kind === 'vehicle'
+      ? [
+          { label: 'Photo', value: (r) => r.data.name, show: () => <Photo vehicle /> },
+          {
+            label: 'Make',
+            value: (r) => r.data.make,
+            show: (r) => (
+              <>
+                {r.data.make}
+                <span className="directory-narrow">
+                  {' '}
+                  {r.data.model} · {r.data.year}
+                </span>
+              </>
+            ),
+          },
+          { label: 'Model', value: (r) => r.data.model },
+          { label: 'Year', value: (r) => r.data.year },
+          { label: 'License Plate', value: (r) => r.data.plate },
+          { label: 'Identifier', value: (r) => r.data.reference },
+          { label: 'Vehicle #', value: (r) => r.data.name },
+          status,
+          { label: 'Created By', value: (r) => r.creator },
+        ]
+      : [
+          { label: 'Initial', value: (r) => nameOf(r.data), show: (r) => <Initial name={nameOf(r.data)} /> },
+          {
+            label: singular[kind],
+            value: (r) => nameOf(r.data),
+            show: (r) => (
+              <>
+                <span className="directory-name">{nameOf(r.data)}</span>
+                <small>{r.data.reference}</small>
+              </>
+            ),
+          },
+          {
+            label: 'Email',
+            value: (r) => r.data.email,
+            show: (r) => (
+              <>
+                <small>Email</small>
+                {r.data.email || '—'}
+              </>
+            ),
+          },
+          {
+            label: 'Phone',
+            value: (r) => r.data.phone,
+            show: (r) => (
+              <>
+                <small>Phone</small>
+                {r.data.phone || '—'}
+              </>
+            ),
+          },
+          kind === 'customer'
+            ? {
+                label: 'Account',
+                value: account,
+                show: (r) => (
+                  <>
+                    <small>Account</small>
+                    {account(r) || 'Individual'}
+                  </>
+                ),
+              }
+            : {
+                label: 'Address',
+                value: (r) => r.data.address,
+                show: (r) => (
+                  <>
+                    <small>Address</small>
+                    {r.data.address || '—'}
+                  </>
+                ),
+              },
+          status,
+          {
+            label: 'Rides',
+            value: () => '',
+            show: (r) =>
+              !r.archived &&
+              r.data.status === 'active' && (
+                <button className="desk-link" disabled={!board} onClick={() => reserve(r)}>
+                  New Booking
+                </button>
+              ),
+          },
+        ]
   return (
     <>
-      <PageHead title={label} count={data.length}>
-        <Export file={kind} columns={columns} rows={data} />
-        <button className="desk-primary" disabled={!references} onClick={() => edit(start(kind))}>
-          + Add {singular[kind]}
-        </button>
-      </PageHead>
-      <div className="desk-toolbar">
-        <Tabs choices={tabs} value={tab} change={change} />
-        <div className="desk-spacer" />
-        <SearchBox label={'Search ' + label.toLowerCase()} value={query} change={search} />
-      </div>
-      <Table
-        label={label}
+      <DirectoryList
+        kind={singular[kind]}
+        count={entries.filter((r) => r.archived === (tab === 'archived')).length}
+        query={query}
+        search={search}
+        filter={tab}
+        change={change}
+        file={kind}
         rows={data}
-        columns={
-          canBook
-            ? [
-                ...columns,
-                {
-                  label: 'Rides',
-                  value: () => '',
-                  show: (r) =>
-                    r.data.status === 'active' && (
-                      <button className="desk-link" disabled={!board} onClick={() => reserve(r)}>
-                        New Booking
-                      </button>
-                    ),
-                },
-              ]
-            : columns
-        }
-        onOpen={edit}
+        columns={view}
+        exportColumns={columns}
         selected={entry?.id}
+        name={(r) => nameOf(r.data)}
+        open={edit}
+        create={references ? () => edit(start(kind)) : undefined}
         empty={
           !references
             ? 'Loading…'
-            : !active.length
+            : !entries.length
               ? 'No ' + label.toLowerCase() + ' yet. Add the first ' + kind + ' to get started.'
               : undefined
         }
@@ -183,6 +261,7 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
   const [confirm, ask] = useState(false)
   const task = useWrite()
   const { kind, archived, id } = original
+  const notesOnly = kind === 'customer' && !!id && (!references || !!references.settings.dispatchOnly)
   const blocked =
     id && references?.records.find((r) => r.id === id)?.version !== original.version
       ? 'This record changed. Close it and reopen the latest version.'
@@ -245,17 +324,18 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
       close={close}
       task={task}
       dirty={d !== original.data}
-      action={archived ? 'Restore' : 'Save'}
-      disabled={!archived && d === original.data}
+      action={notesOnly ? 'Save notes' : archived ? 'Restore' : 'Save'}
+      disabled={(!archived || notesOnly) && d === original.data}
       submit={() =>
         void task.save(
-          (key) => operations.saveEntry(key, { ...original, data: d, archived: false }),
-          title + (archived ? ' restored.' : ' saved.'),
+          (key) => operations.saveEntry(key, { ...original, data: d, archived: notesOnly && archived }),
+          title + (archived && !notesOnly ? ' restored.' : ' saved.'),
           close,
         )
       }
       extra={
         id &&
+        !notesOnly &&
         !archived && (
           <button
             className="desk-danger desk-left"
@@ -268,11 +348,16 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
         )
       }
     >
-      {archived && <p>Review the details before restoring this {kind}.</p>}
+      {archived && !notesOnly && <p>Review the details before restoring this {kind}.</p>}
       {kind === 'account' ? (
         <AccountFields original={original} data={d} update={update} choose={choose} />
       ) : kind === 'customer' ? (
-        <CustomerFields original={original} data={d} dirty={!!blocked || d !== original.data} update={update} />
+        <CustomerFields
+          original={original}
+          data={d}
+          dirty={!!blocked || d !== original.data}
+          update={update}
+        />
       ) : (
         <div className="desk-grid directory-fields">
           <div className="wide directory-columns">

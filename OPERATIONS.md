@@ -10,6 +10,12 @@ On a phone, select an icon in the collapsed rail to open its submenu on the righ
 
 ## Open a reservation
 
+Choose a suggestion in **Pickup Location**, **Destination** or a stop. Matches can appear anywhere in the result. The field fills in the full label and the map uses the selected place ID. Editing the text removes its link until you select another suggestion. For a business, enter a recognizable search term or add **Driver's Notes** with the entrance and pickup instructions. Outside the open trip, a driver or report may show your original words. The driver's Google Maps link includes the place ID.
+
+**Update** is gray until you edit the trip. Undo all edits to turn it gray again. Close, ×, Escape and the shaded area open **Unsaved changes** when there are edits. Choose **Go back**, **Discard changes** or **Update**. If a newer version arrived, review it before reapplying your edits.
+
+Dispatchers can correct trip details even after completion or cancellation. An active or completed ride must retain a driver and each completed stop needs an entry. Corrections to closed or void trips leave the fare and billing history intact. Editing a trip does not change the customer's profile.
+
 Select a row in **Rides**. The map opens automatically. A letter marks each linked endpoint and numbers mark intermediate stops. A complete set of linked stops gives a driving route when directions are available. Plain text alone cannot identify a pin reliably. Choose a suggestion or place a pin in **Actions → Pricing & stops**. Selecting a map provider belongs in **Settings → Integrations**. Google Maps is the default. The Edmonton development map requires an explicit selection.
 
 To see the map without opening a reservation, use **Settings → Integrations → Preview Google Maps**. The sample uses two fixed points in Edmonton and the same [labelled road map](https://developers.google.com/maps/documentation/javascript/maptypes) and route display as a reservation. The preview uses the configured Google Maps and Routes quotas. It creates no booking and requires no settings change. Google attribution identifies the live map. City of Edmonton attribution identifies the offline development view.
@@ -45,6 +51,10 @@ Zones can contain multiple shapes and postal areas. A pickup on a boundary is in
 
 ## Customers, corporate accounts and requests
 
+Search **Customers**, **Accounts**, **Drivers** or **Vehicles** and select a row to open the details on the right. **Download CSV** uses the filtered results. **Active** and **Deleted** separate current and archived directory entries. The driver status describes account access. Check the Map for shift availability.
+
+On an existing customer, a dispatcher can change **Internal notes** and choose **Save notes**. Identity, contact details, account membership, status and registration stay locked. A dispatcher can enter a new guest on a new trip. On a saved trip the guest's contact details are read-only for dispatchers.
+
 A corporate account is the invoice recipient. A member is a linked customer. A concierge is a contact arranging trips for passengers. The public concierge form records the booker and passenger separately. Dispatch verifies and selects the payer before booking. An organization name on a public request grants no authority to bill an account.
 
 Customers marked as registered have locked identity and contact fields. Only an administrator may mark an existing registration, which requires an email and external reference. This does not provision a new customer login.
@@ -55,9 +65,9 @@ Customers marked as registered have locked identity and contact fields. Only an 
 
 - Review flagged charges in Billing. Select eligible charges for one account and period before issuing an invoice. Open the invoice to review line items, due date, payment reference and payment status. Use monthly presets or a custom range. Reports save a snapshot, and the custom report downloads CSV.
 - **Settings → Banking** stores a local institution label, last four digits and reconciliation email. Account changes and transfers belong in the Stripe dashboard. With an enabled connection and appropriate provider permissions, the page also retrieves account requirements and recent payouts. Billing retrieves Stripe disputes separately from local records. Reading these lists cannot settle a trip.
-- Customer card setup requires administrator access, an enabled provider and explicit consent. [Stripe Checkout setup](https://docs.stripe.com/payments/save-and-reuse?platform=checkout) hosts card entry. The [Stripe customer portal](https://docs.stripe.com/api/customer_portal/sessions/create) handles a default card change. Waygon shows masked summaries. Saving a card does not collect a fare.
+- With payments enabled and the customer's consent, dispatchers can use **Customers → Billing → Add card** for an active customer. [Stripe Checkout setup](https://docs.stripe.com/payments/save-and-reuse?platform=checkout) hosts card entry. Only administrators can see masked summaries or open the [Stripe customer portal](https://docs.stripe.com/api/customer_portal/sessions/create) to manage a default card. Saving a card does not collect a fare.
 - Email, SMS, push and payments each have an independent server activation gate. Configuring a policy does not enable a provider. Passenger email confirmation and scheduled reminders require agreement for the booking. Copying a trip clears this consent. Drivers opt in to assignment and reminder emails in My profile. Dispatch receives minimal staff alerts at the selected addresses. No setting automatically removes a driver.
-- Keycloak controls sign-in. Existing operators keep their access. The local administrator permission controls user management, fleet settings, processor views and card setup. Use Settings to create the appropriate pending staff profile before provisioning a matching login.
+- Keycloak controls sign-in. Existing operators keep their access. The local administrator permission controls user management, fleet settings, banking and saved-card management. Use Settings to create the appropriate pending staff profile before provisioning a matching login.
 
 ## How the pieces fit
 

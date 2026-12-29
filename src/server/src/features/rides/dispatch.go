@@ -199,6 +199,9 @@ func (s *service) reservation(ctx context.Context, in *ridePath) (*response[Rese
 	if err != nil || json.Unmarshal(booking, &out.Booking) != nil {
 		return nil, unavailable()
 	}
+	if out.readPlacePoints(ctx, tx) != nil {
+		return nil, unavailable()
+	}
 	if len(quote) > 0 && json.Unmarshal(quote, &out.Fare) != nil {
 		return nil, unavailable()
 	}

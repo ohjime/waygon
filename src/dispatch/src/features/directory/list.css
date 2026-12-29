@@ -1,0 +1,466 @@
+/* Directory pages share the rail and company bar with the ride board. */
+.directory-list {
+  --list-bar: #f6f7fa;
+  --list-line: #d6d6d6;
+  --list-font: Roboto, Arial, sans-serif;
+  font: 400 14px/1.4 var(--list-font);
+  color: #444;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  container-type: inline-size;
+}
+
+.directory-list .directory-bar {
+  padding: 10px;
+  min-height: 56px;
+  gap: 10px;
+  background: var(--list-bar);
+  border-bottom: none;
+}
+.directory-list .directory-bar h2 {
+  padding: 0;
+  margin: -1px;
+}
+.directory-search {
+  width: min(390px, 38%);
+  display: flex;
+  gap: 6px;
+}
+.directory-search > label:first-child {
+  min-width: 0;
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  cursor: text;
+}
+.directory-contacts .directory-search {
+  width: min(490px, 40%);
+}
+.ow-rides .desk-page .directory-bar .directory-search input[type='search'],
+.ow-rides .desk-page .directory-bar .directory-filters select {
+  min-height: 34px;
+  font: inherit;
+  color: #4e4e4e;
+  border: 1px solid var(--list-line);
+  border-radius: 0;
+  padding: 6px 12px;
+  background-color: white;
+}
+.ow-rides .desk-page .directory-bar .directory-search input[type='search'] {
+  flex: 1;
+  width: 100%;
+}
+.directory-search input::placeholder {
+  color: #888;
+  opacity: 1;
+}
+.directory-search label > span {
+  width: 40px;
+  flex: none;
+  color: #555;
+  background: #eee;
+  display: grid;
+  place-items: center;
+  border: 1px solid #ccc;
+  border-left: 0;
+}
+/* Contact and narrow rows don't display sortable column headers. */
+.directory-sort {
+  position: relative;
+  display: grid;
+  place-items: center;
+  color: #555;
+  border: 1px solid #ccc;
+  background: #fff;
+  width: 34px;
+}
+.directory-fleet .directory-sort {
+  display: none;
+}
+.directory-sort:is(:hover, [data-sorted='true']) {
+  border-color: #3282c5;
+  color: #10679f;
+}
+.directory-sort:focus-within {
+  outline: 2px solid #3282c5;
+}
+.directory-sort select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.directory-filters,
+.directory-tools,
+.directory-list-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.directory-filters {
+  margin-left: clamp(0px, 3cqw - 10px, 35px);
+}
+.ow-rides .desk-page .directory-bar .directory-filters select {
+  padding: 5px 10px;
+  border-radius: 3px;
+  width: 120px;
+}
+.ow-rides .desk-page .directory-list[data-kind='Vehicle'] .directory-filters select {
+  width: 140px;
+}
+.directory-list-tabs {
+  gap: 0;
+}
+.directory-list-tabs button {
+  height: 34px;
+  padding: 0 11px;
+  color: #555;
+  background: none;
+  border-bottom: 2px solid transparent;
+  font: inherit;
+  font-size: 13px;
+}
+.directory-list-tabs button:is(:hover, [aria-pressed='true']) {
+  color: #2573b2;
+  border-color: #3282c5;
+}
+.directory-tools {
+  margin-left: auto;
+}
+.directory-tools :is(button.desk-button, button.desk-primary) {
+  height: 36px;
+  background: linear-gradient(white, #f8f8f8);
+  border-color: #ccc;
+  border-radius: 0;
+  color: #333;
+  font: inherit;
+  padding: 0 12px;
+  box-shadow: 0 1px 2px #0002;
+}
+.directory-tools button.desk-primary {
+  color: #fff;
+  border-color: #418f41;
+  background: linear-gradient(#58b258, #3e8d3e);
+  text-shadow: 0 -1px #0002;
+}
+.directory-tools b {
+  font: 700 22px/1 var(--list-font);
+}
+.directory-list .desk-table-scroll {
+  /* Let the last row scroll past the floating messages control. */
+  padding-bottom: 68px;
+  scroll-padding-bottom: 68px;
+}
+.directory-list .desk-table {
+  width: 100%;
+  table-layout: fixed;
+  color: #444;
+  font: inherit;
+}
+.directory-list .desk-table :is(th, td) {
+  text-align: left;
+  padding: 0 10px;
+  max-width: none;
+}
+.directory-list .desk-table th {
+  background: var(--list-bar);
+  border-color: var(--list-line);
+  font-size: 12px;
+  color: #555;
+}
+.directory-list .desk-table th button {
+  height: 29px;
+  font: inherit;
+  font-weight: 500;
+  justify-content: flex-start;
+}
+.directory-list .desk-table td {
+  height: 80px;
+  color: #444;
+  border-color: #efefef;
+  vertical-align: middle;
+}
+.directory-list .desk-table tr:nth-child(even) {
+  background: white;
+}
+.directory-list .desk-table tbody tr:is(:hover, :focus-within) {
+  background: #f5f9fc;
+}
+.directory-list .desk-table tbody tr[data-selected='true'] {
+  background: #e5f3ff;
+}
+.directory-list .desk-table tr[data-selected='true'] .desk-link {
+  color: #10679f;
+}
+.directory-list .desk-table :is(th, td):first-child {
+  width: 80px;
+}
+.directory-photo,
+.directory-initial {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  font: 400 31px/1 var(--list-font);
+  color: white;
+  text-decoration: none;
+}
+.directory-photo {
+  color: #bdc5cb;
+  background: #f3f5f6;
+}
+.directory-status[data-status='active'] {
+  color: #418300;
+}
+.directory-status[data-status='suspended'] {
+  color: #c03025;
+}
+.directory-status[data-status='pending'] {
+  color: #976300;
+}
+.directory-status[data-status='archived'] {
+  color: #777;
+}
+.directory-narrow {
+  display: none;
+}
+.directory-fleet th:has(+ th:last-child),
+.directory-list[data-kind='Driver'] th:last-child {
+  width: 110px;
+}
+.directory-list[data-kind='Driver'] th:nth-child(6) {
+  width: auto;
+}
+.directory-list[data-kind='Driver'] td:nth-child(6) {
+  position: relative;
+}
+.directory-actions {
+  position: absolute;
+  left: 10px;
+  bottom: 9px;
+  display: flex;
+  gap: 12px;
+}
+@media (hover: hover) {
+  .directory-list tr:not(:hover, :focus-within) .directory-actions {
+    opacity: 0;
+  }
+}
+.directory-actions .desk-link {
+  font-size: 12px;
+}
+.directory-contacts .directory-bar {
+  border-bottom: 1px solid var(--list-line);
+}
+.directory-contacts .desk-table thead:not(:focus-within) th {
+  height: 0;
+  border: none;
+  font-size: 0;
+}
+.directory-contacts .desk-table thead:not(:focus-within) button {
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.directory-contacts .desk-table td {
+  height: 94px;
+}
+.directory-contacts .desk-table :is(td, th):first-child {
+  padding-left: 20px;
+  width: 92px;
+}
+.directory-contacts .desk-table th:nth-child(2) {
+  width: 24%;
+}
+.directory-contacts .desk-table th:nth-child(3) {
+  width: 21%;
+}
+.directory-contacts .desk-table th:nth-child(6) {
+  width: 95px;
+}
+.directory-contacts .desk-table th:last-child {
+  width: 110px;
+}
+.directory-name {
+  font-size: 16px;
+  font-weight: 500;
+  color: #353535;
+}
+.directory-contacts td small {
+  display: block;
+  color: #777;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.directory-contacts td:nth-child(2) small {
+  font-size: 13px;
+}
+
+@container (max-width: 1100px) {
+  .directory-contacts .directory-search,
+  .directory-search {
+    width: 34%;
+  }
+  .directory-filters {
+    margin-left: 0;
+  }
+  .directory-list[data-kind='Driver'] .desk-table th:nth-child(6) {
+    width: 160px;
+  }
+  .directory-contacts .desk-table th:nth-child(2) {
+    width: 19%;
+  }
+  .directory-contacts .desk-table th:nth-child(4) {
+    width: 128px;
+  }
+}
+
+@container (max-width: 930px) {
+  .directory-list .directory-search,
+  .directory-contacts .directory-search {
+    flex: 1 1 100%;
+    width: auto;
+  }
+  .directory-fleet .desk-table :is(th, td),
+  .directory-contacts .desk-table :is(th, td) {
+    padding: 0 6px;
+  }
+  .directory-contacts .desk-table th:nth-child(5),
+  .directory-contacts .desk-table td:nth-child(5) {
+    display: none;
+  }
+}
+
+@container (max-width: 760px) {
+  .directory-fleet .directory-sort {
+    display: grid;
+  }
+  .directory-list .directory-bar {
+    gap: 8px;
+  }
+  .directory-list .desk-table,
+  .directory-list .desk-table tbody {
+    display: block;
+  }
+  .directory-list .desk-table thead {
+    display: none;
+  }
+  .directory-list .desk-table tbody tr {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 12px 10px;
+    gap: 4px 10px;
+    border-bottom: 1px solid #eee;
+    min-height: 90px;
+  }
+  .directory-list .desk-table tbody td,
+  .directory-list .desk-table tbody td:first-child {
+    height: auto;
+    padding: 0;
+    border: none;
+    width: auto;
+    min-width: 0;
+    grid-column: 2 / -1;
+    font-size: 13px;
+  }
+  .directory-list .desk-table tbody td:first-child {
+    grid-column: 1;
+    grid-row: 1 / 4;
+  }
+  .directory-list .desk-table td:nth-child(2) {
+    grid-column: 2;
+    grid-row: 1;
+    font-weight: 500;
+    font-size: 15px;
+  }
+  .directory-list .desk-table td:has(.directory-status) {
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 12px;
+    align-self: start;
+  }
+  .directory-list .directory-initial,
+  .directory-list .directory-photo {
+    width: 48px;
+    height: 48px;
+  }
+  .directory-fleet .desk-table td:nth-child(3),
+  .directory-list[data-kind='Vehicle'] td:is(:nth-child(4), :last-child),
+  .directory-contacts .desk-table td small {
+    display: none;
+  }
+  .directory-narrow {
+    display: inline;
+  }
+  .directory-list .directory-actions {
+    display: inline-flex;
+    margin-left: 12px;
+    opacity: 1;
+    position: static;
+  }
+  .directory-contacts .desk-table td:last-child {
+    grid-column: 3;
+    grid-row: 3;
+  }
+  .directory-contacts .desk-table td:nth-child(4) {
+    grid-column: 2;
+    grid-row: 3;
+  }
+}
+@container (max-width: 595px) {
+  .directory-list .directory-filters {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+  .directory-list .directory-tools {
+    flex: 1;
+    justify-content: flex-end;
+  }
+  .directory-list .directory-tools button {
+    height: 35px;
+    font-size: 13px;
+    padding: 0 9px;
+  }
+  .directory-list[data-kind='Driver'] .directory-filters {
+    flex-basis: auto;
+  }
+  .ow-rides .desk-page .directory-list[data-kind='Driver'] .directory-filters select {
+    width: 90px;
+  }
+}
+@container (max-width: 350px) {
+  .ow-rides .desk-page .directory-list[data-kind='Vehicle'] .directory-filters select {
+    width: min(110px, 43%);
+    padding-left: 7px;
+  }
+  .directory-list-tabs button {
+    padding: 0 8px;
+  }
+  .directory-list .directory-tools {
+    justify-content: space-between;
+  }
+  .directory-list .directory-tools button {
+    padding: 0 7px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .directory-list .desk-table tbody tr {
+    grid-template-columns: 34px minmax(0, 1fr) auto;
+    padding: 12px 8px;
+    gap: 4px 7px;
+  }
+  .directory-list .directory-photo,
+  .directory-list .directory-initial {
+    height: 34px;
+    width: 34px;
+    font-size: 20px;
+  }
+  .directory-list .directory-photo svg {
+    width: 23px;
+  }
+}

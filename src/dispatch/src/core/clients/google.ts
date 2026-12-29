@@ -1,4 +1,5 @@
 /// <reference types="google.maps" />
+import { googlePlaces } from './googlePlaces.ts'
 import { zoneMap } from './googleZones.ts'
 import { tripChart, type TripChart } from './googleTrip.ts'
 import { fleetMap } from './googleFleet.ts'
@@ -29,7 +30,9 @@ function load(key: string): Promise<SDK> {
 }
 
 export function googleClient(key: string) {
+  const places = googlePlaces(async () => (await load(key)).importLibrary('places'), center)
   return {
+    ...places,
     async zones() {
       const sdk = await load(key)
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
@@ -40,29 +43,6 @@ export function googleClient(key: string) {
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
       return (target: HTMLElement, select?: (id: string) => void) => fleetMap(target, select, maps, core)
     },
-    // The booking form keeps the user's own trip label for a landmark.
-    // Only a selected street address can complete the booking address.
-    async suggest(input: string) {
-      const sdk = await load(key)
-      const { AutocompleteSuggestion } = await sdk.importLibrary('places')
-      const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
-        input,
-        locationBias: { center, radius: 45000 },
-        includedRegionCodes: ['ca'],
-        region: 'ca',
-        language: 'en',
-      })
-      return suggestions.flatMap(({ placePrediction: p }) => {
-        if (!p?.placeId || !p.text?.text) return []
-        const civic =
-          p.types.includes('street_address') ||
-          (p.types.some((type) => type === 'premise' || type === 'subpremise') &&
-            /^(?:#|unit\s+|suite\s+)?\d/i.test(p.text.text) &&
-            !p.types.includes('establishment'))
-        const address = civic ? p.text.text : undefined
-        return [{ placeId: p.placeId, label: p.text.text, address }]
-      })
-    },
     async tripMap() {
       const sdk = await load(key)
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
@@ -71,17 +51,14 @@ export function googleClient(key: string) {
     // A pickup without a destination still gets a pin. Never submit a saved
     // address or a passenger label to geocode an incomplete itinerary.
     async pins(stops: (RouteLocation | null)[]) {
-      const sdk = await load(key)
       // An expired place ID must not hide the other valid stops.
       const positions = await Promise.allSettled(
         stops.map(async (point) => {
           if (!point) return null
           if (!('placeId' in point)) return { lat: point.latitude, lng: point.longitude }
-          const { Place } = await sdk.importLibrary('places')
-          const place = new Place({ id: point.placeId })
-          await place.fetchFields({ fields: ['location'] })
-          if (!place.location) throw new Error('Place unavailable')
-          return place.location.toJSON()
+          const p = await places.point(point.placeId)
+          if (!p) throw new Error('Place unavailable')
+          return { lat: p.latitude, lng: p.longitude }
         }),
       )
       const points = positions.map((p) => (p.status === 'fulfilled' ? p.value : null))

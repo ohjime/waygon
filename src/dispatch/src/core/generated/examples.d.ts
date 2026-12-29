@@ -1280,6 +1280,8 @@ export interface components {
             guest: components["schemas"]["Guest"];
             hourly?: boolean;
             internalNotes?: string;
+            /** @description Linked Google place IDs whose current business name and address are resolved when the trip opens. */
+            landmarkIds?: string[];
             /** Format: int64 */
             passengers: number;
             /** @enum {string} */
@@ -1433,6 +1435,7 @@ export interface components {
             booking: components["schemas"]["Booking"];
             driverId?: string;
             intakeId?: string;
+            placePoints?: components["schemas"]["PlacePoint"][];
             requestId: string;
         };
         DeclineRequest: {
@@ -2023,6 +2026,18 @@ export interface components {
             address: string;
             point: components["schemas"]["Point"];
         };
+        PlacePoint: {
+            /**
+             * Format: date-time
+             * @description When Google returned this position. Copying a trip does not extend its lifetime.
+             */
+            fetchedAt: string;
+            /** Format: double */
+            latitude: number;
+            /** Format: double */
+            longitude: number;
+            placeId: string;
+        };
         Point: {
             /** Format: double */
             latitude: number;
@@ -2262,6 +2277,8 @@ export interface components {
             id: string;
             /** Format: date-time */
             pickupAt: string;
+            /** @description Temporary Google pin positions, separate from operator-selected points. */
+            placePoints?: components["schemas"]["PlacePoint"][];
             /** @enum {string} */
             progress: "scheduled" | "en_route" | "arrived" | "in_progress" | "completed" | "canceled";
             reviewFare: boolean;
@@ -2485,6 +2502,7 @@ export interface components {
         UpdateRide: {
             booking: components["schemas"]["Booking"];
             driverId?: string;
+            placePoints?: components["schemas"]["PlacePoint"][];
             requestId: string;
             /** Format: int64 */
             version: number;

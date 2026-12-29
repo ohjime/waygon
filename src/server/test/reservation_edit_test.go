@@ -1,0 +1,170 @@
+package server_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/ohjime/waygon/src/server/src/core"
+	"github.com/ohjime/waygon/src/server/src/features/fleet"
+	"github.com/ohjime/waygon/src/server/src/features/rides"
+)
+
+func TestTripPlacesRoundTrip(t *testing.T) {
+	db := testDatabase(t)
+	admin, driver := account(t, db, "dispatch"), account(t, db, "D1")
+	req := guestBooking(driver.id)
+	req.Booking.PickupPlaceID = "place_A"
+	req.Booking.LandmarkIDs = []string{"place_A"}
+	req.Booking.DestinationPlaceID = "place_B"
+	req.Booking.Stops = []core.Stop{{PlaceID: "place_1", Address: "Via Street"}}
+	for i, key := range []string{"place_A", "place_1", "place_B"} {
+		req.PlacePoints = append(req.PlacePoints, rides.PlacePoint{PlaceID: key, Point: core.Point{Latitude: 53.5123 + float64(i)/100, Longitude: -113.5}, FetchedAt: time.Now().UTC().Add(-time.Minute).Truncate(time.Microsecond)})
+	}
+	id := admin.book(t, req)
+	if admin.book(t, req) != id {
+		t.Fatal("duplicate trip")
+	}
+	got := admin.details(t, id)
+	if len(got.PlacePoints) != 3 || got.PlacePoints[0].Point != req.PlacePoints[1].Point || got.Booking.PickupPoint != nil || got.Booking.Stops[0].Point != nil || got.Booking.DestinationPoint != nil || !reflect.DeepEqual(got.Booking.LandmarkIDs, req.Booking.LandmarkIDs) {
+		t.Fatal("lost place metadata or used it for pricing")
+	}
+	if r := driver.work(t).Mine[0]; r.PickupPlaceID != "place_A" || r.DestinationPlaceID != "place_B" || r.Stops[0].PlaceID != "place_1" || r.PickupPoint != nil {
+		t.Fatal("incorrect navigation references")
+	}
+	var stored []byte
+	if err := db.QueryRow("SELECT booking FROM rides WHERE id=$1", id).Scan(&stored); err != nil || bytes.Contains(stored, []byte("latitude")) {
+		t.Fatal("raw coordinates in booking")
+	}
+	events, _ := json.Marshal(got.Events)
+	if bytes.Contains(events, []byte("place_A")) || bytes.Contains(events, []byte("53.5123")) {
+		t.Fatal("locations in audit")
+	}
+	path := dispatchPath + "/" + id
+	edit := rides.UpdateRide{Revision: revision(1), Booking: got.Booking, DriverID: driver.id}
+	edit.Booking.Stops = nil
+	edit.PlacePoints = req.PlacePoints
+	admin.call(t, "PUT", path, edit, 422)
+	edit.PlacePoints = nil
+	admin.call(t, "PUT", path, edit, 200)
+	if got = admin.details(t, id); len(got.PlacePoints) != 2 || !got.PlacePoints[0].FetchedAt.Equal(req.PlacePoints[0].FetchedAt) {
+		t.Fatal("removed stop or extended cache lifetime")
+	}
+	if _, err := db.Exec("UPDATE ride_place_points SET fetched_at=now()-interval '29 days' WHERE ride_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	if got = admin.details(t, id); len(got.PlacePoints) != 0 || got.Booking.PickupPlaceID != "place_A" {
+		t.Fatal("expired pin visible or lost place ID")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go rides.ExpirePlacePoints(ctx, db)
+	for deadline := time.Now().Add(2 * time.Second); ; {
+		var remaining int
+		if err := db.QueryRow("SELECT count(*) FROM ride_place_points WHERE ride_id=$1", id).Scan(&remaining); err != nil {
+			t.Fatal(err)
+		}
+		if remaining == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("expired cache not removed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func TestDispatcherEditingPermissions(t *testing.T) {
+	db := testDatabase(t)
+	admin, desk := account(t, db, "dispatch"), account(t, db, "desk")
+	path := webAPI + "directory"
+	customer := fleet.DirectoryChange{Change: create(), Kind: "customer", Data: fleet.Entry{Contact: fleet.Contact{Name: "Sample", LastName: "Guest", Phone: "7805550190", Email: "guest@example.test"}, Status: "active"}}
+	saved := read[core.Saved](t, admin.call(t, "PUT", path, customer, 200))
+	customer.Change = save(saved)
+	customer.Data.Notes = "Use accessible entrance"
+	updated := read[core.Saved](t, desk.call(t, "PUT", path, customer, 200))
+	for _, edit := range []func(*fleet.DirectoryChange){
+		func(r *fleet.DirectoryChange) { r.Data.Name = "Replaced" },
+		func(r *fleet.DirectoryChange) { r.Data.Email = "replaced@example.test" },
+		func(r *fleet.DirectoryChange) { r.Data.Phone = "7805550101" },
+		func(r *fleet.DirectoryChange) { r.Data.Address = "Other" },
+		func(r *fleet.DirectoryChange) { r.Data.Reference = "Other" },
+		func(r *fleet.DirectoryChange) { r.Data.AccountID = "Other" },
+		func(r *fleet.DirectoryChange) { r.Data.Status = "suspended" },
+		func(r *fleet.DirectoryChange) { r.Archived = true },
+	} {
+		b := customer
+		b.Change = save(updated)
+		edit(&b)
+		desk.call(t, "PUT", path, b, 403)
+	}
+	b := guestBooking("")
+	b.Booking.CustomerID = saved.ID
+	desk.call(t, "POST", dispatchPath, b, 422)
+	b.Booking.Guest = rides.Guest{FirstName: "Sample", LastName: "Guest", Phone: "7805550190", Email: "guest@example.test"}
+	id := desk.book(t, b)
+	trip := desk.details(t, id)
+	change := rides.UpdateRide{Revision: revision(1), Booking: trip.Booking}
+	change.Booking.Guest.FirstName = "Other"
+	desk.call(t, "PUT", dispatchPath+"/"+id, change, 422)
+	change.Booking.Guest = trip.Booking.Guest
+	change.Booking.CustomerID = ""
+	desk.call(t, "PUT", dispatchPath+"/"+id, change, 422)
+	unlinked := admin.book(t, guestBooking(""))
+	change.Booking = desk.details(t, unlinked).Booking
+	change.Booking.Guest.Phone = "7805550110"
+	desk.call(t, "PUT", dispatchPath+"/"+unlinked, change, 403)
+	change.Booking = trip.Booking
+	change.Booking.InternalNotes = "Trip note"
+	change.Booking.Passengers = 3
+	desk.call(t, "PUT", dispatchPath+"/"+id, change, 200)
+	got := desk.details(t, id)
+	if got.Booking.Guest != trip.Booking.Guest || got.Booking.Passengers != 3 || got.Booking.InternalNotes != "Trip note" || got.Version != 2 {
+		t.Fatal("dispatcher failed to edit trip independently from customer")
+	}
+}
+
+func TestDispatchCorrectsActiveAndPastTrips(t *testing.T) {
+	db := testDatabase(t)
+	admin, desk, driver := account(t, db, "dispatch"), account(t, db, "desk"), account(t, db, "D1")
+	id := admin.book(t, guestBooking(driver.id))
+	path := dispatchPath + "/" + id
+	version := 1
+	for _, stage := range []string{"en_route", "arrived", "in_progress", "completed"} {
+		driver.call(t, "POST", driverPath+id+"/progress", rides.AdvanceRide{Revision: revision(version), Progress: stage, OccurredAt: time.Now()}, 200)
+		version++
+		edit := rides.UpdateRide{Revision: revision(version), Booking: desk.details(t, id).Booking, DriverID: driver.id}
+		edit.Booking.InternalNotes = "Reviewed " + stage
+		desk.call(t, "PUT", path, edit, 200)
+		version++
+		if got := desk.details(t, id); got.Progress != stage || got.Version != version || got.Booking.InternalNotes != edit.Booking.InternalNotes {
+			t.Fatal("stage or updated trip lost")
+		}
+	}
+	driver.call(t, "POST", driverPath+id+"/close", revision(version), 200)
+	closed := desk.details(t, id)
+	edit := rides.UpdateRide{Revision: revision(closed.Version), Booking: closed.Booking, DriverID: driver.id}
+	edit.Booking.Pickup = "Corrected pickup"
+	edit.Booking.CustomerNotes = "Updated note"
+	edit.Booking.Passengers = 4
+	edit.Booking.Rates = &core.Rates{Mode: "flat", Base: 9999}
+	desk.call(t, "PUT", path, edit, 200)
+	desk.call(t, "PUT", path, edit, 200)
+	after := desk.details(t, id)
+	if after.Billing != "closed" || after.Progress != "completed" || !reflect.DeepEqual(after.Fare, closed.Fare) || after.Booking.Pickup != edit.Booking.Pickup || len(after.Deliveries) != len(closed.Deliveries) || after.Version != closed.Version+1 {
+		t.Fatal("correction changed settled fare, driver notices, or progress")
+	}
+	cancelled := admin.book(t, guestBooking(driver.id))
+	path = dispatchPath + "/" + cancelled
+	admin.call(t, "POST", path+"/cancel", rides.CancelRide{Revision: revision(1), Confirm: true}, 200)
+	void := desk.details(t, cancelled)
+	edit = rides.UpdateRide{Revision: revision(void.Version), Booking: void.Booking, DriverID: driver.id}
+	edit.Booking.DriverNotes = "Correction"
+	desk.call(t, "PUT", path, edit, 200)
+	if got := desk.details(t, cancelled); got.Billing != "void" || got.Progress != "canceled" || len(got.Deliveries) != len(void.Deliveries) || got.Booking.DriverNotes != "Correction" {
+		t.Fatal("cancelled correction changed lifecycle")
+	}
+}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 
 const button = (root, name) => root.getByRole('button', { name, exact: true })
+const createButton = (root, label) => button(root, (label === 'Account' ? '+ New ' : '+ Add ') + label)
 const dialog = (page, name) => page.getByRole('dialog', { name, exact: true })
 
 const directories = [
@@ -23,13 +24,24 @@ export function directoryFixtures(drivers) {
       concierges: [{ name: 'Coordinator C1', phone: '780-555-0151', email: 'coordinator@example.test' }],
     },
   }
+  const examples = drivers.length > 2 ? [
+    ['Spruce House', '28 Aspen Street'], ['Westside Transit Club', '105 Birch Road'],
+    ['Brookside Lodge', '35 Willow Way'], ['Maple Community Centre', '87 Park Avenue'],
+  ] : []
+  const passengers = ['Passenger','Passenger','Morgan','Taylor','Sam','Rowan','Drew','Parker','Quinn','Riley','Avery']
+  const vehicles = [['Ford','Transit'],['Toyota','Sienna'],['Ram','ProMaster'],['Chrysler','Pacifica']]
   return [
     account,
+    ...examples.map(([name, address], i) => ({
+      ...common, id: 'C' + (i + 2), kind: 'account',
+      data: { name, address, status: 'active', phone: '780-555-016' + i,
+        email: 'dispatch' + (i + 2) + '@example.test', reference: 'ORG-' + (101 + i), settlementMethods: ['Invoice'] },
+    })),
     ...drivers.flatMap(({ id }, i) => [
       {
         ...common, id: 'P' + (i + 1), kind: 'customer',
         data: {
-          name: 'Passenger', lastName: 'P' + (i + 1), status: 'active', accountId: i < 2 ? account.id : undefined,
+          name: passengers[i] ?? 'Passenger', lastName: 'P' + (i + 1), status: 'active', accountId: i < 2 ? account.id : undefined,
           phone: '780-555-' + (100 + i).toString().padStart(4, '0'), email: 'p' + (i + 1) + '@example.test',
           address: 'Northview Centre, 12 Cedar Avenue', reference: 'NV-' + (201 + i),
           notes: 'Confirm the pickup entrance when booking.',
@@ -38,8 +50,9 @@ export function directoryFixtures(drivers) {
       {
         ...common, id: 'V' + (i + 1), kind: 'vehicle',
         data: {
-          name: 'Van ' + String(i + 1).padStart(2, '0'), status: 'active', make: 'Ford', model: 'Transit',
-          year: 2024, plate: 'TEST-' + (i + 1), color: 'White', capacity: 6, vehicleType: 'Van',
+          name: 'Van ' + String(i + 1).padStart(2, '0'), status: 'active',
+          make: vehicles[i % vehicles.length][0], model: vehicles[i % vehicles.length][1],
+          year: 2024 - i % 4, plate: 'TEST-' + (i + 1), color: 'White', capacity: 6, vehicleType: 'Van',
           features: ['WAV'], driverId: id, reference: 'Unit ' + (101 + i),
         },
       },
@@ -119,10 +132,13 @@ export async function assertSheet(sheet, width = 855) {
     const head = el.querySelector(':scope > header').getBoundingClientRect()
     const foot = el.querySelector('.desk-actions').getBoundingClientRect()
     const body = el.querySelector('.desk-scroll, .desk-body')
+    const tabs = el.querySelector('.directory-tabs > .desk-tabs')
+    const pane = tabs?.parentElement.querySelector(':scope > :not(.desk-tabs, [hidden])')
     return {
       side: el.dataset.side, right: box.right, top: box.top, width: box.width, height: box.height,
       viewport: [innerWidth, innerHeight], header: head.top, footer: foot.bottom,
       clipped: el.scrollWidth > el.clientWidth || body.scrollWidth > body.clientWidth,
+      tabsAboveFields: !pane || pane.getBoundingClientRect().top >= tabs.getBoundingClientRect().bottom - 1,
     }
   })
   const [vw, vh] = layout.viewport
@@ -130,15 +146,119 @@ export async function assertSheet(sheet, width = 855) {
     side: 'right', right: vw, top: 0,
     width: width === 855 ? Math.min(vw, 1248, Math.max(width, Math.round(vw * 0.65))) : Math.min(width, vw),
     height: vh,
-    viewport: [vw, vh], header: 0, footer: vh, clipped: false,
+    viewport: [vw, vh], header: 0, footer: vh, clipped: false, tabsAboveFields:true,
   }, await sheet.getAttribute('aria-label'))
+}
+
+// Exercise the restricted staff UI with browser-only records and no
+// provider or write requests. The server suite separately tests the role.
+async function checkRestrictedDirectory(context, api) {
+  const page = await context.newPage()
+  const base = new URL(api).origin
+  assert.equal(base, 'http://127.0.0.1:18190')
+  const requests = []
+  const records = directoryFixtures([{id:'D1'},{id:'D2'}])
+  records.push({...records[1],id:'archived',archived:true,data:{...records[1].data,lastName:'Removed'}})
+  const members = ['D1','D2'].map(id => ({
+    id, role:'driver', username:'sample-' + id, disabled:id === 'D2', pending:false, version:1,
+    profile:{name:'Driver',lastName:id,phone:'7805550123',reference:'Test ' + id},
+  }))
+  await page.route('**/*', async r => {
+    const req = r.request(), url = new URL(req.url())
+    if (url.origin !== base || (req.method() !== 'GET' && !url.pathname.endsWith('/rides/search'))) {
+      requests.push(req.method())
+      return r.abort()
+    }
+    return r.continue()
+  })
+  await page.route(api + 'settings', async r => {
+    const settings = await (await r.fetch()).json()
+    await r.fulfill({ json: { ...settings, dispatchOnly:true } })
+  })
+  await page.route(api + 'members', r => r.fulfill({json:{members}}))
+  await page.route(api + 'directory', r => r.fulfill({json:{records}}))
+  await page.route(api + 'billing/processor?*', r => r.fulfill({json:{
+    enabled:true, live:false, linked:true, cards:[{brand:'Private card',last4:'0000'}],
+  }}))
+  const goto = route => page.goto(base + '/#/' + route)
+  const list = page.locator('.directory-list')
+  for (const [route,label,example] of directories.slice(0,4)) {
+    await goto(route)
+    await button(list, example).waitFor()
+    await button(list, 'Download CSV').waitFor()
+    const search = list.getByRole('searchbox')
+    await search.fill('No matching item')
+    assert.equal(await list.locator('tbody tr').count(),0)
+    await search.fill('')
+    if (label === 'Customer') {
+      const sort = list.getByRole('combobox', {name:'Sort customers'})
+      await sort.selectOption('-Customer')
+      await button(list.locator('tbody tr').first(), 'Passenger P2').waitFor()
+      await sort.selectOption('Customer')
+      await button(list.locator('tbody tr').first(), 'Passenger P1').waitFor()
+    }
+    if (label !== 'Driver') {
+      await button(list, 'Deleted').click()
+      assert.equal(await button(list, example).count(), 0)
+      if (label === 'Customer') await button(list, 'Passenger Removed').waitFor()
+      await button(list, 'Active').click()
+      await button(list, example).waitFor()
+    }
+    for (const width of [320,390,760,1080,1316]) {
+      await page.setViewportSize({width,height:740})
+      assert(await list.evaluate(el => el.scrollWidth <= el.clientWidth), label + ' list overflow at ' + width)
+      assert(await list.locator('.desk-table-scroll').evaluate(el => el.scrollWidth <= el.clientWidth), label + ' table overflow at ' + width)
+    }
+    if (label === 'Driver') {
+      assert.equal(await createButton(list, label).count(),0)
+      await list.getByRole('combobox', {name:'Driver status filter'}).selectOption('suspended')
+      assert.equal(await list.locator('tbody tr').count(),1)
+      assert.equal(await button(list,'Driver D1').count(),0)
+      await list.getByRole('combobox', {name:'Driver status filter'}).selectOption('all')
+      await list.locator('tbody td').nth(1).click()
+      const sheet = dialog(page,'Driver')
+      await button(sheet,'Details').click()
+      assert(await sheet.getByLabel('Keycloak username').isDisabled())
+      await page.keyboard.press('Escape')
+    }
+  }
+  await goto('customers')
+  await button(list,'Passenger P1').click()
+  const customer = dialog(page,'Edit Customer')
+  for (const label of ['First name','Last name','Phone','Email','External reference','Default pickup']) {
+    assert(await customer.getByLabel(label,{exact:true}).evaluate(el => el.readOnly),label)
+  }
+  assert(await customer.getByRole('combobox',{name:'Status',exact:true}).isDisabled())
+  assert.equal(await button(customer,'Archive').count(),0)
+  await button(customer,'Accounts').click()
+  assert(await customer.getByRole('combobox',{name:'Corporate account',exact:true}).isDisabled())
+  await button(customer,'Billing').click()
+  await button(customer,'Add card').waitFor()
+  assert(await button(customer,'Add card').isDisabled())
+  assert.equal(await button(customer,'Update default card').count(),0)
+  assert.equal(await customer.getByText(/Private card/).count(),0)
+  await customer.getByLabel(/The customer authorizes/).check()
+  assert(await button(customer,'Add card').isEnabled())
+  await button(customer,'Details').click()
+  await customer.getByLabel('Internal notes').fill('Fictional dispatcher note')
+  assert(await button(customer,'Save notes').isEnabled())
+  await button(customer,'Cancel').click()
+  await button(page,'Discard').click()
+  await customer.waitFor({state:'detached'})
+  await button(list,'New Booking').first().click()
+  const booking = dialog(page,'New Booking')
+  assert(await booking.getByLabel('First Name *',{exact:true}).evaluate(el => el.readOnly))
+  assert(await booking.getByLabel('Customer\'s Notes').isEditable())
+  await page.keyboard.press('Escape')
+  await page.close()
+  assert.deepEqual(requests,[])
 }
 
 export async function checkDirectorySheets(page, goto, api) {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   for (const [route, label] of directories) {
     await goto(route)
-    const add = button(page, '+ Add ' + label)
+    const add = createButton(page, label)
     const sheet = dialog(page, 'Add ' + label)
     await openDrawer(add, sheet, 'right')
     await assertSheet(sheet)
@@ -150,7 +270,7 @@ export async function checkDirectorySheets(page, goto, api) {
   await goto('corporate')
   await page.setViewportSize({ width: 390, height: 520 })
   const sheet = dialog(page, 'Add Account')
-  await openDrawer(button(page, '+ Add Account'), sheet, 'right')
+  await openDrawer(createButton(page, 'Account'), sheet, 'right')
   await assertSheet(sheet)
   const notes = sheet.getByLabel('Internal notes')
   await notes.fill('Unsaved account note')
@@ -174,6 +294,7 @@ export async function checkDirectorySheets(page, goto, api) {
   await button(prompt, 'Discard').click()
   await sheet.waitFor({ state: 'detached' })
   await checkSheetSave(page, api)
+  await checkRestrictedDirectory(page.context(), api)
   console.log('Chrome verified six right drawer entrances, backdrop, focus, mobile scrolling and save recovery.')
 }
 
@@ -189,7 +310,7 @@ async function checkSheetSave(page, api) {
   await page.route(path, hold)
   const sheet = dialog(page, 'Add Account')
   try {
-    await button(page, '+ Add Account').click()
+    await createButton(page, 'Account').click()
     await sheet.getByLabel('Name', { exact: true }).fill('Pending account')
     const pending = page.waitForRequest((r) => r.url() === path && r.method() === 'PUT')
     await button(sheet, 'Save').click()
@@ -272,7 +393,13 @@ export async function captureSheets(page, capture) {
     await go(route)
     const stem = label.toLowerCase()
     await button(page, example).waitFor()
-    await button(page, '+ Add ' + label).click()
+    if (!route.startsWith('settings/')) {
+      await page.mouse.move(5, 5)
+      await capture(page, stem + '-list', 1316, 915)
+      await capture(page, stem + '-list-phone', 390, 844)
+      await page.setViewportSize({width: 1316, height: 915})
+    }
+    await createButton(page, label).click()
     await show('Add ' + label, stem + '-create')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await openDrawer(button(page, example), dialog(page, 'Edit ' + label), 'right')

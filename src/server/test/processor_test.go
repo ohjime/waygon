@@ -55,8 +55,11 @@ func TestMaskedCardsAndBankingAccess(t *testing.T) {
 	endpoint := webAPI + "billing/cards"
 	b := finance.CardRequest{Change: save(saved), Action: "add"}
 	web.call(t, "POST", endpoint, b, 422)
+	desk.call(t, "POST", endpoint, b, 422)
 	b.Consent = true
+	b.Action = "manage"
 	desk.call(t, "POST", endpoint, b, 403)
+	b.Action = "add"
 	b.Live = true
 	web.call(t, "POST", endpoint, b, 422)
 	b.Live = false
@@ -71,10 +74,20 @@ func TestMaskedCardsAndBankingAccess(t *testing.T) {
 	if page := read[core.ProcessorPage](t, web.call(t, "GET", customer, nil, 200)); !page.Linked || fake.reads != 1 {
 		t.Fatal("missing linked profile")
 	}
+	if page := read[core.ProcessorPage](t, desk.call(t, "GET", customer, nil, 200)); !page.Enabled || page.Linked || len(page.Cards) != 0 || fake.reads != 1 {
+		t.Fatal("add-only flow read the saved cards")
+	}
+	desk.call(t, "GET", customer+"&cursor=test", nil, 403)
+	b.Request = create().Request
+	desk.call(t, "POST", endpoint, b, 200)
+	desk.call(t, "POST", endpoint, b, 200)
+	if len(fake.operations) != 2 || fake.created != 1 || fake.calls != 0 {
+		t.Fatal("dispatcher setup did not use exactly one add session")
+	}
 	b.Action = "manage"
 	b.Request = create().Request
 	web.call(t, "POST", endpoint, b, 200)
-	if len(fake.operations) != 2 || fake.created != 1 {
+	if len(fake.operations) != 3 || fake.created != 1 {
 		t.Fatal("wrong operation")
 	}
 	c.Change = save(saved)

@@ -18,15 +18,17 @@ type Revision struct {
 	Version   int    `json:"version" minimum:"1" maximum:"2147483646"`
 }
 type CreateRide struct {
-	IntakeID  string  `json:"intakeId,omitempty" maxLength:"36"`
-	RequestID string  `json:"requestId" pattern:"^[A-Za-z0-9_-]{16,80}$"`
-	Booking   Booking `json:"booking"`
-	DriverID  string  `json:"driverId,omitempty" maxLength:"36"`
+	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" maxItems:"14"`
+	IntakeID    string       `json:"intakeId,omitempty" maxLength:"36"`
+	RequestID   string       `json:"requestId" pattern:"^[A-Za-z0-9_-]{16,80}$"`
+	Booking     Booking      `json:"booking"`
+	DriverID    string       `json:"driverId,omitempty" maxLength:"36"`
 }
 type UpdateRide struct {
 	Revision
-	Booking  Booking `json:"booking"`
-	DriverID string  `json:"driverId,omitempty" maxLength:"36"`
+	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" maxItems:"14"`
+	Booking     Booking      `json:"booking"`
+	DriverID    string       `json:"driverId,omitempty" maxLength:"36"`
 }
 type CancelRide struct {
 	Revision
@@ -48,6 +50,7 @@ type AdvanceRide struct {
 }
 
 type command struct {
+	PlacePoints []PlacePoint     `json:",omitempty"`
 	IntakeID    string           `json:",omitempty"`
 	Adjustments core.Adjustments `json:",omitempty"`
 	Confirm     bool             `json:",omitempty"`
@@ -61,13 +64,13 @@ type command struct {
 
 func (s *service) book(ctx context.Context, in *struct{ Body CreateRide }) (*response[Changed], error) {
 	b := in.Body
-	return s.apply(ctx, command{Revision: Revision{RequestID: b.RequestID}, Action: "booked", IntakeID: b.IntakeID, Booking: &b.Booking, Driver: b.DriverID})
+	return s.apply(ctx, command{Revision: Revision{RequestID: b.RequestID}, Action: "booked", IntakeID: b.IntakeID, Booking: &b.Booking, Driver: b.DriverID, PlacePoints: b.PlacePoints})
 }
 func (s *service) update(ctx context.Context, in *struct {
 	ID   string `path:"id" pattern:"^RES-OW[0-9]+$" maxLength:"32"`
 	Body UpdateRide
 }) (*response[Changed], error) {
-	return s.apply(ctx, command{Revision: in.Body.Revision, ID: in.ID, Action: "updated", Booking: &in.Body.Booking, Driver: in.Body.DriverID})
+	return s.apply(ctx, command{Revision: in.Body.Revision, ID: in.ID, Action: "updated", Booking: &in.Body.Booking, Driver: in.Body.DriverID, PlacePoints: in.Body.PlacePoints})
 }
 func (s *service) cancel(ctx context.Context, in *struct {
 	ID   string `path:"id" pattern:"^RES-OW[0-9]+$" maxLength:"32"`
@@ -102,6 +105,7 @@ type change struct {
 	Changed
 	previous, assigned string
 	fields             []string
+	historical         bool
 }
 
 func (s *service) apply(ctx context.Context, c command) (*response[Changed], error) {
@@ -205,6 +209,9 @@ func (s *service) record(ctx context.Context, tx *sql.Tx, action string, a chang
 			return notify(a.assigned, "canceled")
 		}
 	case "booked", "updated":
+		if a.historical {
+			return nil
+		}
 		if err := s.NotifyBooking(ctx, tx, a.ID, action == "booked", a.assigned != "" && a.previous != a.assigned); err != nil {
 			return err
 		}

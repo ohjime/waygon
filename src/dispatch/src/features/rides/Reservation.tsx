@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Draft, Reservation as Record } from '../../core/models/rides.ts'
 import { serviceFor } from '../../core/models/customer.ts'
 import { ReservationMap, useReservationRoute } from './ReservationMap.tsx'
@@ -10,7 +10,7 @@ import { Assignment, Pickup, ServiceFields } from './Fields.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { money } from '../../core/models/display.ts'
 import { TripActions, nextStage, type Action } from './TripActions.tsx'
-import { progressLabel, repeatBooking, patchBooking, type BookingPatch } from './format.ts'
+import { progressLabel, repeatBooking, reservationChange, sameDraft, type BookingPatch } from './format.ts'
 import { Quote } from './Pricing.tsx'
 import { useLiveRead } from '../../core/ui/useLiveRead.ts'
 import { type DrawerProps, useSave } from './useSave.ts'
@@ -22,8 +22,15 @@ function Editor({
   refresh,
   initialMessages,
   readFailed,
+  form,
   ...props
-}: DrawerProps & { initialMessages?: boolean; ride: Record; refresh: () => void; readFailed: boolean }) {
+}: DrawerProps & {
+  form: RefObject<HTMLFormElement | null>
+  initialMessages?: boolean
+  ride: Record
+  refresh: () => void
+  readFailed: boolean
+}) {
   const { drivers, saving, close } = props
   const [edit, setEdit] = useState<(Draft & { version: number }) | null>(null)
   const [formKey, clearForm] = useState(0)
@@ -33,10 +40,25 @@ function Editor({
   const pricing = useRef<HTMLDetailsElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
-  const { save, cancel, uncertain, error, clearError } = useSave(props, !!edit, refresh)
+  useLayoutEffect(() => {
+    if (
+      edit &&
+      edit.version === ride.version &&
+      sameDraft(edit, ride) &&
+      !form.current?.querySelector('input:invalid,select:invalid,textarea:invalid')
+    ) {
+      setEdit(null)
+    }
+  }, [edit, ride, form])
+  const { save, cancel, uncertain, error, clearError } = useSave(
+    props,
+    !!edit,
+    refresh,
+    !!edit && edit.version !== ride.version,
+  )
   const { booking, driverId, version } = edit ?? ride
   const { references, book } = useDesk()
-  const route = useReservationRoute(booking)
+  const route = useReservationRoute(booking, ride.placePoints)
   const history = useNotificationHistory(ride.id)
   useEffect(() => {
     if (!actions) return
@@ -64,7 +86,6 @@ function Editor({
   const [action, show] = useState<Action | undefined>(() =>
     initialMessages ? { type: 'messages', ride } : undefined,
   )
-  const form = useRef<HTMLFormElement>(null)
   const [quoteVersion, setQuoteVersion] = useState<number>()
   const stage = nextStage(ride)
   const billing = references?.settings.billing
@@ -74,8 +95,7 @@ function Editor({
   }
   const service = serviceFor(booking, references?.services)
   const stale = version !== ride.version || (confirm && confirm.version !== ride.version)
-  const canEdit = ride.progress === 'scheduled'
-  const locked = saving || !canEdit || !!stale || !!uncertain
+  const locked = saving || !!stale || !!uncertain
   const canCancel = ['scheduled', 'en_route', 'arrived'].includes(ride.progress)
   const fields = {
     booking,
@@ -84,7 +104,7 @@ function Editor({
         driverId,
         version,
         ...previous,
-        booking: patchBooking(previous?.booking ?? booking, patch),
+        booking: reservationChange(previous?.booking ?? booking, patch, ride.booking),
       })),
   }
   const assign = (id: string) => setEdit((previous) => ({ booking, version, ...previous, driverId: id }))
@@ -120,7 +140,7 @@ function Editor({
     )
   }
   function update() {
-    if (!uncertain && (stale || !canEdit || !edit)) return
+    if (!uncertain && (stale || !edit)) return
     setActions(false)
     void save({ booking, driverId }, { id: ride.id, version })
   }
@@ -132,6 +152,13 @@ function Editor({
         id="reservation"
         ref={form}
         autoComplete="off"
+        onChange={(e) => {
+          // Number inputs hold invalid/unfinished text locally before the
+          // typed value can be committed to the booking model.
+          if (e.target instanceof HTMLInputElement && !e.target.validity.valid) {
+            setEdit((previous) => previous ?? { booking, driverId, version })
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault()
           update()
@@ -152,7 +179,14 @@ function Editor({
           </fieldset>
           <div className="ow-res-driver">
             <fieldset key={'driver-' + version + '-' + formKey} disabled={locked}>
-              <Assignment {...fields} driverId={driverId} drivers={drivers} assign={assign} detail />
+              <Assignment
+                {...fields}
+                allowUnassigned={ride.progress === 'scheduled' || ride.progress === 'canceled'}
+                driverId={driverId}
+                drivers={drivers}
+                assign={assign}
+                detail
+              />
             </fieldset>
             <section className="ow-res-logs">
               <h3>
@@ -247,7 +281,7 @@ function Editor({
               Mark {progressLabel(stage)}
             </button>
           )}
-          {ride.progress === 'completed' && ride.billing === 'open' && (
+          {!edit && ride.progress === 'completed' && ride.billing === 'open' && (
             <button type="button" onClick={() => act('bill')}>
               Close billing
             </button>
@@ -257,7 +291,7 @@ function Editor({
               Discard edits
             </button>
           )}
-          {ride.progress === 'canceled' && (
+          {!edit && ride.progress === 'canceled' && (
             <>
               <hr />
               <button
@@ -308,7 +342,7 @@ function Editor({
         <button
           type="submit"
           form="reservation"
-          disabled={saving || uncertain === 'cancel' || (!uncertain && (!edit || !canEdit || !!stale))}
+          disabled={saving || uncertain === 'cancel' || (!uncertain && (!edit || !!stale))}
         >
           <Icon name="check" size={15} />
           {saving ? 'Saving…' : uncertain ? 'Retry save' : 'Update'}
@@ -456,7 +490,12 @@ export function Reservation({
   id,
   revision,
   ...props
-}: DrawerProps & { id: string; revision: number; initialMessages?: boolean }) {
+}: DrawerProps & {
+  form: RefObject<HTMLFormElement | null>
+  id: string
+  revision: number
+  initialMessages?: boolean
+}) {
   const { repository, handleError } = props
   const [retry, setRetry] = useState(0)
   const refresh = () => setRetry((n) => n + 1)

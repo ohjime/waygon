@@ -101,6 +101,7 @@ func Run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go notifications.Run(ctx)
+	go rides.ExpirePlacePoints(ctx, db)
 	s := http.Server{
 		Addr:           ":8090",
 		Handler:        handler,

@@ -25,7 +25,9 @@ func (s service) processor(ctx context.Context, in *struct {
 	if err != nil {
 		return nil, err
 	}
-	if !allowed {
+	// Dispatchers only need the current provider mode to start an add-card
+	// checkout. Keep the existing cards, customer profile and portal private.
+	if !allowed && (in.View != "cards" || in.Customer == "" || in.Cursor != "") {
 		return nil, core.AdminRequired()
 	}
 	provider, enabled := s.payment.(core.Processor)
@@ -34,6 +36,13 @@ func (s service) processor(ctx context.Context, in *struct {
 	}
 	var customer string
 	if in.View == "cards" {
+		if !allowed {
+			var active bool
+			if err := tx.QueryRowContext(ctx, `SELECT true FROM directory WHERE id::text=$1 AND kind='customer' AND NOT archived AND data->>'status'='active'`, in.Customer).Scan(&active); err != nil {
+				return nil, core.WriteError(err)
+			}
+			return core.Result(core.ProcessorPage{Enabled: true, Live: provider.Live()}), nil
+		}
 		err = tx.QueryRowContext(ctx, `SELECT coalesce(p.remote_id,'') FROM directory d LEFT JOIN stripe_profiles p ON p.customer_id=d.id AND p.live=$2
    WHERE d.id::text=$1 AND d.kind='customer' AND NOT d.archived`, in.Customer, provider.Live()).Scan(&customer)
 		if err != nil {
@@ -79,8 +88,10 @@ func (s service) cards(ctx context.Context, in *struct{ Body CardRequest }) (*co
 		return nil, core.Invalid("Card setup requires an active Stripe connection, the correct mode and customer consent.")
 	}
 	check := func(tx *sql.Tx) error {
-		if err := core.AdminWrite(ctx)(tx); err != nil {
-			return err
+		if b.Action != "add" {
+			if err := core.AdminWrite(ctx)(tx); err != nil {
+				return err
+			}
 		}
 		var verified bool
 		if err := tx.QueryRowContext(ctx, `SELECT true FROM directory WHERE id::text=$1 AND version=$2 AND kind='customer' AND NOT archived AND data->>'status'='active' FOR SHARE`, b.ID, b.Version).Scan(&verified); err != nil {

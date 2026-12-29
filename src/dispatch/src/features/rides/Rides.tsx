@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { allowNavigation, useDraftGuard, interrupted, clearInterrupted } from '../../core/ui/guard.ts'
 import { Dialog } from '../../core/ui/Dialog.tsx'
 import { DeskContext, type Desk } from '../../core/ui/desk.tsx'
@@ -34,6 +35,7 @@ type Props = {
   onExpired: () => void
 }
 type Success = { action: SavedAction; ride: Revision }
+type RowAddresses = { version: number; pickup?: string; destination?: string }
 
 export function Rides({
   repository,
@@ -63,7 +65,11 @@ export function Rides({
   const [message, notify] = useState('')
   const [activity, showActivity] = useState(false)
   const { value: references, error: refError } = useLiveRead(operations.references, lookups, handleError)
-  const { value: routing, pending: checkingMaps, retry: retryMaps } = useLiveRead(operations.maps, 0, handleError)
+  const {
+    value: routing,
+    pending: checkingMaps,
+    retry: retryMaps,
+  } = useLiveRead(operations.maps, 0, handleError)
   const { value: activityData, error: activityError } = useLiveRead(
     operations.activity,
     activityRevision,
@@ -113,12 +119,23 @@ export function Rides({
   const [notice, setNotice] = useState<Success | null>(null)
   const [sequence, advance] = useState(0)
   const [panel, setPanel] = useState<Panel | null>(null)
+  // Clear search sessions, tokens and coordinates when leaving a drawer.
+  useLayoutEffect(() => () => routing?.clearPlaces(), [panel, routing])
+  const [addresses, setAddresses] = useState(() => new Map<string, RowAddresses>())
   const [roster, setRoster] = useState(false)
   const [saving, setSaving] = useState(false)
   const [guard, setGuard] = useState<Guard>(null)
   useDraftGuard(!!guard, saving, guard === 'uncertain')
   const [recheck, mark] = useState(interrupted)
   const [discard, setDiscard] = useState(false)
+  const reservationForm = useRef<HTMLFormElement>(null)
+  const unsaved = panel?.kind === 'trip' && (guard === 'dirty' || guard === 'stale')
+  function updateBeforeClose() {
+    // Release modal focus before native validation and submit the reviewed
+    // values synchronously, before the next keystroke can change the form.
+    flushSync(() => setDiscard(false))
+    reservationForm.current?.requestSubmit()
+  }
   const [collapsed, setCollapsed] = useState(() => window.matchMedia(narrowScreen).matches)
   useEffect(() => {
     const screen = window.matchMedia(narrowScreen)
@@ -148,11 +165,30 @@ export function Rides({
   // Loading or failing to load Google must never opt the fleet into the
   // development provider. Wait for the fleet preference before loading an SDK.
   const localMaps = references?.settings.useLocalMaps === true
+  // Retain selected labels on this board only, for the revision just saved.
+  // Never fetch every row from Google or write display labels into the booking.
+  useLayoutEffect(() => setAddresses(new Map()), [route, localMaps, routing])
+  const displayBoard =
+    !localMaps && board && addresses.size
+      ? {
+          ...board,
+          rows: board.rows.map((row) => {
+            const entry = addresses.get(row.id)
+            if (entry?.version !== row.version) return row
+            return {
+              ...row,
+              pickup: entry.pickup ?? row.pickup,
+              destination: entry.destination ?? row.destination,
+            }
+          }),
+        }
+      : board
   const desk: Desk = {
     page,
     localMaps,
     routing: references && !localMaps ? routing : null,
-    retryMaps: !references && refError ? reload : !routing && !checkingMaps && !localMaps ? retryMaps : undefined,
+    retryMaps:
+      !references && refError ? reload : !routing && !checkingMaps && !localMaps ? retryMaps : undefined,
     detail,
     operations,
     references,
@@ -214,6 +250,22 @@ export function Rides({
     setSaving,
     setGuard,
     saved(ride: Revision, action: Success['action'], next?: NextStep, draft?: Draft) {
+      const booking = draft?.booking
+      if (!localMaps && routing && booking?.landmarkIds?.length) {
+        const label = (id?: string) =>
+          id && booking.landmarkIds?.includes(id) ? routing.label(id) : undefined
+        const visible = new Map<string, RowAddresses>()
+        for (const row of board?.rows ?? []) {
+          const entry = addresses.get(row.id)
+          if (entry?.version === row.version) visible.set(row.id, entry)
+        }
+        visible.set(ride.id, {
+          version: ride.version,
+          pickup: label(booking.pickupPlaceId),
+          destination: label(booking.destinationPlaceId),
+        })
+        setAddresses(visible)
+      }
       dismiss()
       setNotice({ ride, action })
       if (next === 'edit') open(ride.id)
@@ -314,7 +366,7 @@ export function Rides({
             />
             <RideTable
               key={JSON.stringify(filters)}
-              board={board}
+              board={displayBoard}
               loading={pending}
               failed={error}
               hidden={hidden}
@@ -372,6 +424,7 @@ export function Rides({
               <Booking {...drawerProps} initial={panel.draft} />
             ) : (
               <Reservation
+                form={reservationForm}
                 initialMessages={panel.messages}
                 key={panel.id}
                 {...drawerProps}
@@ -383,21 +436,36 @@ export function Rides({
         )}
         {discard && (
           <Popup
-            title={guard === 'uncertain' ? 'Close without confirmation?' : 'Discard changes?'}
+            title={
+              guard === 'uncertain'
+                ? 'Close without confirmation?'
+                : unsaved
+                  ? 'Unsaved changes'
+                  : 'Discard changes?'
+            }
             close={() => setDiscard(false)}
           >
             <p>
               {guard === 'uncertain'
                 ? 'The change may already be saved. Check the board before entering it again.'
-                : 'Your unsaved changes will be lost.'}
+                : guard === 'stale'
+                  ? 'This trip changed while you were editing. Go back to review it or discard your edits.'
+                  : unsaved
+                    ? 'Would you like to update this reservation before closing?'
+                    : 'Your unsaved changes will be lost.'}
             </p>
             <div className="ow-popup-actions">
               <button onClick={() => setDiscard(false)}>
-                {guard === 'uncertain' ? 'Go back' : 'Keep editing'}
+                {unsaved || guard === 'uncertain' ? 'Go back' : 'Keep editing'}
               </button>
               <button className="ow-danger" onClick={dismiss}>
                 {guard === 'uncertain' ? 'Close anyway' : 'Discard changes'}
               </button>
+              {unsaved && guard === 'dirty' && (
+                <button type="button" onClick={updateBeforeClose}>
+                  Update
+                </button>
+              )}
             </div>
           </Popup>
         )}

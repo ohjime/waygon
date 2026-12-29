@@ -2,6 +2,10 @@
 .ow-rides .desk-sheet :is(.directory-fields, .directory-account) .desk-field textarea {
   background: #fffbd3;
 }
+.ow-rides .desk-sheet .directory-fields .desk-field input[readonly] {
+  background: #f5f7f9;
+  color: #495665;
+}
 .directory-fields .desk-toggle + .desk-field,
 .directory-fields [aria-label='Saved cards'],
 .desk-sheet .desk-grid + .desk-hint {

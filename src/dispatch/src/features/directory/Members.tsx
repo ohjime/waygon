@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DirectoryList, Photo, ListStatus } from './DirectoryList.tsx'
 import { DriverProfile } from './DriverProfile.tsx'
 import { match, nameOf } from '../../core/models/display.ts'
 import type { Driver } from '../../core/models/rides.ts'
@@ -43,7 +44,8 @@ export function Members() {
   const [query, search] = useState('')
   const [member, edit] = useState<Member>()
   const [shift, end] = useState<Driver>()
-  const driverOf = (m: Member) => board?.drivers.find((a) => a.id === m.id)
+  const drivers = new Map(board?.drivers.map((d) => [d.id, d]))
+  const driverOf = (m: Member) => drivers.get(m.id)
   const records =
     value?.filter(
       (m) =>
@@ -88,69 +90,101 @@ export function Members() {
     { label: 'Email', value: (r) => r.profile.email },
     { label: 'Reference', value: (r) => r.profile.reference },
   )
+  const roster: Column<Member>[] = [
+    { label: 'Photo', value: (r) => nameOf(r.profile), show: () => <Photo /> },
+    {
+      label: 'First Name',
+      value: (r) => r.profile.name,
+      show: (r) => (
+        <>
+          {r.profile.name}
+          <span className="directory-narrow"> {r.profile.lastName}</span>
+        </>
+      ),
+    },
+    { label: 'Last Name', value: (r) => r.profile.lastName },
+    { label: 'Phone', value: (r) => r.profile.phone },
+    { label: 'Email', value: (r) => r.profile.email },
+    {
+      label: 'Identifier',
+      value: (r) => r.profile.reference,
+      show: (r) => {
+        const d = driverOf(r)
+        return (
+          <>
+            {r.profile.reference || '—'}
+            {d && (
+              <span className="directory-actions">
+                <button className="desk-link" onClick={() => showRides({ driverId: r.id })}>
+                  View rides
+                </button>
+                {d.online && (
+                  <button className="desk-link" onClick={() => end(d)}>
+                    Take offline
+                  </button>
+                )}
+              </span>
+            )}
+          </>
+        )
+      },
+    },
+    { label: 'Status', value: status, show: (r) => <ListStatus kind="Driver" value={status(r)} /> },
+  ]
   return (
     <>
-      <PageHead title={title} count={records.length}>
-        <Export file={title.toLowerCase()} columns={columns} rows={records} />
-        {manage && (
-          <button className="desk-primary" onClick={() => edit({ ...start(role), dispatchOnly })}>
-            + Add {driver ? 'Driver' : dispatchOnly ? 'Dispatcher' : 'Administrator'}
-          </button>
-        )}
-      </PageHead>
-      <div className="desk-toolbar">
-        <Tabs choices={tabs} value={tab} change={setTab} />
-        {!driver && (
-          <small>
-            {dispatchOnly
-              ? 'Dispatchers can manage rides without managing users or fleet settings.'
-              : 'Administrators manage fleet settings, banking and user access.'}
-          </small>
-        )}
-        <div className="desk-spacer" />
-        <SearchBox label={'Search ' + title.toLowerCase()} value={query} change={search} />
-      </div>
       <LoadError error={error} />
-      <Table
-        label={title}
-        rows={records}
-        columns={
-          !driver
-            ? columns
-            : [
-                ...columns,
-                {
-                  label: 'History',
-                  value: () => '',
-                  show: (r) =>
-                    driverOf(r) && (
-                      <button className="desk-link" onClick={() => showRides({ driverId: r.id })}>
-                        View rides
-                      </button>
-                    ),
-                },
-                {
-                  label: 'Shift action',
-                  value: () => '',
-                  show: (r) => {
-                    const d = driverOf(r)
-                    return (
-                      d?.online && (
-                        <button className="desk-link" onClick={() => end(d)}>
-                          Take offline
-                        </button>
-                      )
-                    )
-                  },
-                },
-              ]
-        }
-        onOpen={manage ? edit : undefined}
-        selected={member?.id}
-        empty={!value ? 'Loading team…' : undefined}
-      />
-      {member && manage && (
+      {driver ? (
+        <DirectoryList
+          kind="Driver"
+          count={value?.filter((m) => m.role === 'driver').length ?? 0}
+          query={query}
+          search={search}
+          filter={tab}
+          change={(filter) => setTab(filter === 'archived' ? 'all' : filter)}
+          file="drivers"
+          rows={records}
+          columns={roster}
+          exportColumns={columns}
+          selected={member?.id}
+          name={(r) => nameOf(r.profile)}
+          open={edit}
+          create={manage ? () => edit(start('driver')) : undefined}
+          empty={!value ? 'Loading team…' : undefined}
+        />
+      ) : (
+        <>
+          <PageHead title={title} count={records.length}>
+            <Export file={title.toLowerCase()} columns={columns} rows={records} />
+            {manage && (
+              <button className="desk-primary" onClick={() => edit({ ...start(role), dispatchOnly })}>
+                + Add {dispatchOnly ? 'Dispatcher' : 'Administrator'}
+              </button>
+            )}
+          </PageHead>
+          <div className="desk-toolbar">
+            <Tabs choices={tabs} value={tab} change={setTab} />
+            <small>
+              {dispatchOnly
+                ? 'Dispatchers can manage rides without managing users or fleet settings.'
+                : 'Administrators manage fleet settings, banking and user access.'}
+            </small>
+            <div className="desk-spacer" />
+            <SearchBox label={'Search ' + title.toLowerCase()} value={query} change={search} />
+          </div>
+          <Table
+            label={title}
+            rows={records}
+            columns={columns}
+            onOpen={manage ? edit : undefined}
+            selected={member?.id}
+            empty={!value ? 'Loading team…' : undefined}
+          />
+        </>
+      )}
+      {member && (manage || driver) && (
         <Profile
+          readOnly={!manage}
           original={member}
           pending={value?.filter((m) => m.role === 'driver' && status(m) === 'pending') ?? []}
           blocked={

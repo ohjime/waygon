@@ -115,3 +115,15 @@ ALTER TABLE ride_requests ADD COLUMN IF NOT EXISTS booker jsonb;
 CREATE INDEX IF NOT EXISTS request_queue ON ride_requests(decision,requested_at);
 
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS review_fare boolean NOT NULL DEFAULT false;
+
+-- Short-lived Google Places positions are not part of booking JSON, the
+-- audit trail, driver exports, or the points used to evaluate price zones.
+CREATE UNLOGGED TABLE IF NOT EXISTS ride_place_points (
+    ride_id text NOT NULL REFERENCES rides ON DELETE CASCADE,
+    place_id text NOT NULL,
+    latitude double precision NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+    longitude double precision NOT NULL CHECK (longitude BETWEEN -180 AND 180),
+    fetched_at timestamptz NOT NULL,
+    PRIMARY KEY (ride_id, place_id)
+);
+CREATE INDEX IF NOT EXISTS ride_place_expiry ON ride_place_points(fetched_at);

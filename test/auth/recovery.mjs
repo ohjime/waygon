@@ -183,7 +183,8 @@ export async function checkBill(p, id, version) {
   const reservation = dialog(p, 'Reservation')
   await button(p, id).click()
   await reservation.getByRole('button', { name: 'Reset map view' }).click()
-  assert(await reservation.getByLabel('Pickup Location *').isDisabled())
+  assert(await reservation.getByLabel('Pickup Location *').isEditable())
+  assert(await button(reservation, 'Update').isDisabled())
   assert.equal(await reservation.getByLabel('Set a pin on map').count(), 0)
   await button(reservation, 'Actions').click()
   await button(reservation, 'Close billing').click()
@@ -220,7 +221,28 @@ export async function checkBill(p, id, version) {
   assert.equal(response.request().postDataJSON().version, input.version)
   await editor.waitFor({ state: 'detached' })
   await button(reservation, 'Close').click()
+  await reservation.waitFor({state:'detached'})
+  // Confirm a correction from the unsaved changes dialog on a closed
+  // reservation. Re-read it independently before continuing to settlement.
+  const read = async () => (await p.context().request.get(path)).json()
+  const paid = await read()
+  assert.equal(paid.billing, 'closed')
+  await button(p, id).click()
+  const pickup = reservation.getByLabel('Pickup Location *')
+  await pickup.fill('Corrected pickup entrance')
+  assert(await button(reservation, 'Update').isEnabled())
+  await button(reservation, 'Close').click()
+  const saved = p.waitForResponse(r => r.url() === path && r.request().method() === 'PUT')
+  await button(dialog(p, 'Unsaved changes'), 'Update').click()
+  assert.equal((await saved).status(), 200)
+  await reservation.waitFor({state:'detached'})
+  const corrected = await read()
+  assert.equal(corrected.booking.pickup, 'Corrected pickup entrance')
+  assert.equal(corrected.version, paid.version + 1)
+  assert.equal(corrected.billing, 'closed')
+  assert.deepEqual(corrected.fare, paid.fare)
+  assert.deepEqual(corrected.deliveries, paid.deliveries)
   console.log(
-    'Completed rides allowed map navigation only. Billing confirmed exactly the reviewed adjustments.',
+    'A completed ride accepted a correction after billing and kept the reviewed fare and driver notices.',
   )
 }

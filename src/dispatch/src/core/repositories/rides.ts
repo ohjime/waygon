@@ -1,4 +1,5 @@
 import type { Board, Draft, Guest, Reservation, Revision, Search } from '../models/rides.ts'
+import { withLegacyLandmarks } from '../models/places.ts'
 import type { createRideProvider } from '../providers/rides.ts'
 
 export function createRideRepository(provider: ReturnType<typeof createRideProvider>) {
@@ -19,7 +20,7 @@ export function createRideRepository(provider: ReturnType<typeof createRideProvi
     },
     async reservation(id: string): Promise<Reservation> {
       const item = await provider.reservation(id)
-      return { ...item, events: [...item.events].reverse() }
+      return { ...item, booking: withLegacyLandmarks(item.booking), events: [...item.events].reverse() }
     },
     async guests(query: string): Promise<Guest[]> {
       return query.trim().length < 3 ? [] : provider.guests(query.trim())
@@ -27,7 +28,12 @@ export function createRideRepository(provider: ReturnType<typeof createRideProvi
     save(requestId: string, draft: Draft, current?: Revision): Promise<Revision> {
       return provider.save(
         requestId,
-        { booking: draft.booking, driverId: draft.driverId, ...(current ? {} : { intakeId: draft.intakeId }) },
+        {
+          booking: draft.booking,
+          driverId: draft.driverId,
+          ...(draft.placePoints?.length ? { placePoints: draft.placePoints } : {}),
+          ...(current ? {} : { intakeId: draft.intakeId }),
+        },
         current,
       )
     },

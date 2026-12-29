@@ -1,3 +1,4 @@
+import { placeIds } from '../../core/models/places.ts'
 import type { Booking, Draft, Filter, Progress, RideRow, Search } from '../../core/models/rides.ts'
 
 export const allRides: Search = { status: 'all', date: '', driverId: '', query: '', billing: 'all' }
@@ -83,6 +84,13 @@ export const logTime = (value: string) =>
 export type BookingPatch = Partial<Booking> | ((current: Booking) => Partial<Booking>)
 export function patchBooking(current: Booking, patch: BookingPatch): Booking {
   const next = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
+  if (next.landmarkIds) {
+    const linked = new Set(next.landmarkIds)
+    next.landmarkIds = placeIds(next)
+      .filter((id) => linked.has(id))
+      .sort()
+    if (!next.landmarkIds.length) delete next.landmarkIds
+  }
   if (
     next.customerId !== current.customerId ||
     next.guest.email !== current.guest.email ||
@@ -112,11 +120,13 @@ export function newDraft(now: string): Draft {
 export function repeatBooking(draft: Draft, roundTrip: boolean): Draft {
   const b = draft.booking
   const booking = { ...b, externalTripId: undefined, bookingAgent: undefined, emailConsent: undefined }
-  if (!roundTrip) return { driverId: draft.driverId, booking }
+  const coords = draft.placePoints?.length ? { placePoints: draft.placePoints } : {}
+  if (!roundTrip) return { driverId: draft.driverId, booking, ...coords }
   const at = new Date(b.pickupLocal + ':00Z')
   at.setUTCMinutes(at.getUTCMinutes() + (b.durationMinutes ?? 0) + 60)
   return {
     driverId: '',
+    ...coords,
     booking: {
       ...booking,
       pickupLocal: at.toISOString().slice(0, 16),
@@ -134,4 +144,48 @@ export function repeatBooking(draft: Draft, roundTrip: boolean): Draft {
       rates: undefined,
     },
   }
+}
+
+// The API omits blank optional values. Boolean flags default to false and
+// removing the last stop or surcharge is equivalent to an absent array.
+function equivalent(a: unknown, b: unknown): boolean {
+  const blank = (v: unknown) => v == null || v === '' || v === false || (Array.isArray(v) && !v.length)
+  if (a === b || (blank(a) && blank(b))) return true
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((value, i) => equivalent(value, b[i]))
+    )
+  }
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)])
+  for (const key of keys) {
+    if (!equivalent(Reflect.get(a, key), Reflect.get(b, key))) return false
+  }
+  return true
+}
+
+export function sameDraft(draft: Draft, saved: Draft) {
+  return draft.driverId === saved.driverId && equivalent(draft.booking, saved.booking)
+}
+
+export function reservationChange(current: Booking, patch: BookingPatch, saved: Booking) {
+  const next = patchBooking(current, patch)
+  const route = (b: Booking) => [
+    b.pickup,
+    b.pickupPlaceId,
+    b.pickupPoint,
+    b.stops,
+    b.destination,
+    b.destinationPlaceId,
+    b.destinationPoint,
+  ]
+  // Restore the saved measurements only when undoing an itinerary edit.
+  if (!equivalent(route(current), route(saved)) && equivalent(route(next), route(saved))) {
+    next.distanceMeters = saved.distanceMeters
+    next.durationMinutes = saved.durationMinutes
+  }
+  return next
 }

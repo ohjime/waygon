@@ -14,7 +14,7 @@ function stripeLink(url: string, action: 'add' | 'manage') {
   }
 }
 
-export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }) {
+export function CustomerCards({ entry, dirty, addOnly }: { entry: Entry; dirty: boolean; addOnly: boolean }) {
   const { operations, describe } = useDesk()
   const [consent, agree] = useState(false)
   const [link, show] = useState('')
@@ -29,7 +29,7 @@ export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }
   const page = value?.cursor === cursor && !error ? value?.page : null
   const task = useCommand(describe)
   function begin(action: 'add' | 'manage') {
-    if (!page?.enabled || dirty || !consent || task.locked) return
+    if ((addOnly && action !== 'add') || !page?.enabled || dirty || !consent || task.locked) return
     show('')
     void task.submit(
       async (key) => {
@@ -50,9 +50,10 @@ export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }
     if (cursor) go('')
     else retry()
   }
+  const title = addOnly ? 'Add a card' : 'Saved cards'
   return (
-    <section aria-label="Saved cards">
-      <h3>Saved cards</h3>
+    <section aria-label={title}>
+      <h3>{title}</h3>
       <LoadError error={error} />
       {pending && <p role="status">Checking card setup…</p>}
       {page && !page.enabled && <p>Stripe is off. Card setup is unavailable.</p>}
@@ -62,7 +63,7 @@ export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }
             {page.live ? 'Live mode' : 'Test mode'} · Card details stay with Stripe. This does not charge the
             customer.
           </p>
-          {page.cards?.length ? (
+          {addOnly ? null : page.cards?.length ? (
             <ul>
               {page.cards.map((card, i) => (
                 <li key={i}>
@@ -74,7 +75,7 @@ export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }
           ) : (
             <p>No saved cards.</p>
           )}
-          {page.next && (
+          {!addOnly && page.next && (
             <button
               type="button"
               className="desk-link"
@@ -85,7 +86,7 @@ export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }
             </button>
           )}
           {dirty ? (
-            <p>Save customer changes and reopen to manage cards.</p>
+            <p>Save customer changes and reopen to continue.</p>
           ) : link ? (
             <p>
               <a className="desk-link" href={link} target="_blank" rel="noopener noreferrer">
@@ -96,7 +97,11 @@ export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }
           ) : (
             <>
               <Toggle
-                label="The customer authorizes this card setup or change"
+                label={
+                  addOnly
+                    ? 'The customer authorizes adding this card'
+                    : 'The customer authorizes this card setup or change'
+                }
                 value={consent}
                 change={agree}
                 disabled={task.locked}
@@ -110,7 +115,7 @@ export function CustomerCards({ entry, dirty }: { entry: Entry; dirty: boolean }
                 >
                   Add card
                 </button>
-                {page.linked && (
+                {!addOnly && page.linked && (
                   <button
                     type="button"
                     className="desk-button"

@@ -30,6 +30,16 @@ A new Driver account has an empty roster ID and presence version zero until it f
 
 [Command handling](src/features/rides/commands.go) records a reservation version and an event together. Keep the original request ID and body after a timeout. A repeated accepted command returns the original revision. An altered payload under the same key, a stale decision or an invalid transition conflicts. Consult the [workflow](../../docs/plan/gemini/05-ride-workflow.md) for ordering and recovery.
 
+## Reservation locations and permissions
+
+`POST /api/dispatch/rides` and `GET` / `PUT /api/dispatch/rides/{id}` support optional `placePoints` alongside `booking`. Pickup, stop and destination place IDs remain in the booking. Its optional `landmarkIds` identifies which of those IDs need a fresh name and address in Dispatch. For landmarks, only the dispatcher's own label persists. [Google's Places rules](https://developers.google.com/maps/documentation/places/web-service/policies) describe the trip-specific street address exception.
+
+[Place points](src/features/rides/places.go) are disposable. A single transaction removes detached points and upserts selected coordinates with their original fetch times. Reads skip entries aged 28 days or more. The server purges them at startup and hourly. A copied point retains its age. The unlogged table can be rebuilt from place IDs after a database recovery. Keep its data out of backups and exports. These points never supply zone tests, permanent route pins or audit fields. See [Google Maps service terms, sections 1 and 15](https://cloud.google.com/maps-platform/terms/maps-service-terms).
+
+[Reservation updates](src/features/rides/booking.go) check the ride version, linked customer, driver and number of completed stops. Corrections to closed or void rides keep financial records and skip driver notices. Linked identities stay fixed. Only administrators may correct an unlinked guest on a saved ride.
+
+For existing customers, [directory updates](src/features/fleet/directory.go) compare the submitted record with the locked version. A dispatcher may change notes only. The [processor](src/features/finance/processor.go) gives dispatchers the setup availability and mode for an active customer, without a saved-card list. Card setup requires consent, an enabled provider and the matching customer version. Management and banking remain administrator operations.
+
 ## Reservation audit trail
 
 **Ride commands.** [Go's transaction model](https://go.dev/doc/database/execute-transactions) keeps the trip write, pricing effects, history and pending notices in the same database transaction. [The command handler](src/features/rides/commands.go) adds one event for each accepted version. The primary key is `(ride_id, version)`. The private actor and request ID identify a retry. A repeat returns the original result and a failed transaction leaves no event. The optional `archive` flag on cancellation records a single `deleted` action. Restoring keeps the canceled status and the prior versions.

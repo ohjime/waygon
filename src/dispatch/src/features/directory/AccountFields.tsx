@@ -22,6 +22,7 @@ type Props = {
 export function AccountFields({ original, data: d, update, choose }: Props) {
   const { references } = useDesk()
   const { id, archived } = original
+  const canManageMembers = references && !references.settings.dispatchOnly
   const [tab, show] = useState<Tab>('company')
   const methods = d.settlementMethods ?? []
   const concierges = d.concierges ?? []
@@ -57,7 +58,13 @@ export function AccountFields({ original, data: d, update, choose }: Props) {
         </div>
         <div className="desk-stack">
           <h3>Contact Information</h3>
-          <Input label="Email" type="email" value={d.email} set={(email) => update({ email })} maxLength={254} />
+          <Input
+            label="Email"
+            type="email"
+            value={d.email}
+            set={(email) => update({ email })}
+            maxLength={254}
+          />
           <Input label="Phone" type="tel" value={d.phone} set={(phone) => update({ phone })} maxLength={32} />
           <Input label="Address" value={d.address} set={(address) => update({ address })} maxLength={300} />
           <Field label="Status">
@@ -120,17 +127,19 @@ export function AccountFields({ original, data: d, update, choose }: Props) {
             <div className="directory-member" key={m.id}>
               <span>{nameOf(m.data)}</span>
               <State value={m.data.status} />
-              <button
-                type="button"
-                className="desk-link"
-                disabled={d !== original.data || archived}
-                onClick={() => choose(m)}
-              >
-                Remove
-              </button>
+              {canManageMembers && (
+                <button
+                  type="button"
+                  className="desk-link"
+                  disabled={d !== original.data || archived}
+                  onClick={() => choose(m)}
+                >
+                  Remove
+                </button>
+              )}
             </div>
           ))}
-          {id && !archived && d.status === 'active' && d === original.data ? (
+          {!canManageMembers ? null : id && !archived && d.status === 'active' && d === original.data ? (
             <Field label="Add a member">
               <select
                 value=""

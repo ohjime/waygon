@@ -221,6 +221,15 @@ func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRid
 			return a, invalid("Completed stops cannot be removed.")
 		}
 		b.Destination, b.DriverNotes, b.Stops = dest, c.Edit.Notes, append(b.Stops[:done:done], c.Edit.Stops[done:]...)
+		ids := b.placeIDs()
+		b.LandmarkIDs = slices.DeleteFunc(slices.Clone(before.LandmarkIDs), func(id string) bool {
+			return !slices.Contains(ids, id)
+		})
+		if len(before.placeIDs()) > 0 {
+			if err := savePlacePoints(ctx, tx, c.ID, b, nil); err != nil {
+				return a, err
+			}
+		}
 		if _, err := b.validate(); err != nil {
 			return a, err
 		}

@@ -104,7 +104,8 @@ type Guest struct {
 type Rates = core.Rates
 
 type Booking struct {
-	EmailConsent bool `json:"emailConsent,omitempty" doc:"Passenger authorized email notices for this booking."`
+	LandmarkIDs  []string `json:"landmarkIds,omitempty" nullable:"false" maxItems:"14" doc:"Linked Google place IDs whose current business name and address are resolved when the trip opens."`
+	EmailConsent bool     `json:"emailConsent,omitempty" doc:"Passenger authorized email notices for this booking."`
 	core.TripOptions
 	Guest          Guest  `json:"guest"`
 	PickupLocal    string `json:"pickupLocal" minLength:"16" maxLength:"16" doc:"Edmonton local date and time, YYYY-MM-DDTHH:mm."`
@@ -192,11 +193,12 @@ type RideEvent struct {
 	RecordedAt time.Time `json:"recordedAt"`
 }
 type Reservation struct {
-	ReviewFare bool       `json:"reviewFare"`
-	StopsDone  int        `json:"stopsDone"`
-	Fare       *core.Fare `json:"fare,omitempty"`
-	Archived   bool       `json:"archived"`
-	Source     string     `json:"source"`
+	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" doc:"Temporary Google pin positions, separate from operator-selected points."`
+	ReviewFare  bool         `json:"reviewFare"`
+	StopsDone   int          `json:"stopsDone"`
+	Fare        *core.Fare   `json:"fare,omitempty"`
+	Archived    bool         `json:"archived"`
+	Source      string       `json:"source"`
 	RideState
 	Booking    Booking     `json:"booking"`
 	BookedBy   string      `json:"bookedBy"`
