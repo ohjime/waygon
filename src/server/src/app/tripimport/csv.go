@@ -22,6 +22,7 @@ import (
 // Only these source facts need extra storage beyond the booking, fare and
 // directory. In particular, don't copy arbitrary fields, chats or bank data.
 type details struct {
+	PaymentReview    bool              `json:"paymentReview,omitempty"`
 	PassengerName    string            `json:"passengerName,omitempty"`
 	NameOfPassenger  string            `json:"nameOfPassenger,omitempty"`
 	PassengerPhone   string            `json:"passengerPhone,omitempty"`
@@ -45,6 +46,9 @@ type details struct {
 }
 
 type trip struct {
+	// A short, validated label for the ledger reference. Keep the original
+	// booking fingerprint compatible with receipts predating ledger imports.
+	paidVia                     string
 	Details                     details
 	Driver, Account             fleet.Contact
 	Booking                     rides.Booking
@@ -227,11 +231,16 @@ func (cols columns) parse(row []string, opts Options) (trip, error) {
 	if utf8.RuneCountInString(t.Account.Name) > 120 || utf8.RuneCountInString(t.Account.Reference) > 100 {
 		return t, errors.New("account name or identifier too long")
 	}
+	d.PaymentReview = paidStatus(d.Status) && needsReview(get, opts.Cents)
 	b.Payment = "External"
-	switch strings.ToLower(get("ride_transaction_paymentMethod")) {
+	switch method := normalizedStatus(get("ride_transaction_paymentMethod")); method {
 	case "cash":
 		b.Payment = "Cash"
+		t.paidVia = method
+	case "credit", "creditcard", "credit card", "debit", "debit card", "card", "external":
+		t.paidVia = method
 	case "invoice", "account":
+		t.paidVia = method
 		if t.Account != (fleet.Contact{}) {
 			b.Payment = "Invoice"
 		}

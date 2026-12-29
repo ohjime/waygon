@@ -4,9 +4,12 @@ import {
   type Area,
   type Drawing,
   bar,
+  carScale,
   frame,
   offset,
   project,
+  tripDirections,
+  tripPinLabel,
   viewport,
   zoom,
   type View,
@@ -14,7 +17,7 @@ import {
   type Ring,
 } from '../models/map.ts'
 import type { Point } from '../models/rides.ts'
-import type { StreetMap as Streets } from '../repositories/operations.ts'
+import type { StreetMap as Streets, Directions } from '../repositories/operations.ts'
 import { useDesk } from './desk.tsx'
 import { paintStreets } from './paintStreets.ts'
 import './street.css'
@@ -23,7 +26,7 @@ type Options = {
   areas?: Area[]
   drawing?: Drawing
   pins: MapPin[]
-  route?: Point[]
+  route?: Directions
   ring?: Ring
   onMapClick?: (p: Point) => void
   onPinClick?: (key: string) => void
@@ -31,14 +34,14 @@ type Options = {
   reset?: string
   selected?: string
   compact?: boolean
+  trip?: boolean
   caption?: string
 }
-const noRoute: Point[] = []
 export function StreetMap({
   pins,
   areas,
   drawing,
-  route = noRoute,
+  route,
   ring,
   onMapClick,
   onPinClick,
@@ -46,6 +49,7 @@ export function StreetMap({
   reset = '',
   selected,
   compact,
+  trip = false,
   caption,
 }: Options) {
   const { operations, describe } = useDesk()
@@ -65,12 +69,13 @@ export function StreetMap({
   const [tick, retry] = useState(0)
   const [pending, loading] = useState(false)
   const active = pins.find((p) => p.key === selected)
-  const maxScale = areas ? 25000 : 120
+  const maxScale = areas || trip ? 25000 : 120
   const base = frame(
-    active ? [active.point] : [...pins.map((p) => p.point), ...route, ...areaExtents(areas ?? [])],
+    active ? [active.point] : [...pins.map((p) => p.point), ...(route?.points ?? []), ...areaExtents(areas ?? [])],
     size,
     ring,
     maxScale,
+    trip,
   )
   const key = reset + ':' + (selected ?? '')
   // Preserve the view while the selected polygon is replaced by editable points.
@@ -81,6 +86,13 @@ export function StreetMap({
     previous.current = view
   }, [view])
   const pan = (next: View) => move({ key, view: next })
+  const pixels = pins.map((pin) => project(view, size, pin.point))
+  const driver = pixels[pins.findIndex(p => p.vehicle)]
+  const factor = carScale(view.scale)
+  const directions = trip
+    ? tripDirections(pixels.filter((_, i) => pins[i].stop), size.width, driver && { ...driver, scale: factor })
+    : []
+  let stopIndex = 0
   const scale = bar(view.scale)
   useLayoutEffect(() => {
     const ro = new ResizeObserver((entries) => {
@@ -221,16 +233,21 @@ export function StreetMap({
           +
         </span>
       )}
-      {pins.map((pin) => {
-        const { x, y } = project(view, size, pin.point)
+      {pins.map((pin, i) => {
+        const { x, y } = pixels[i]
+        const facing = pin.stop ? directions[stopIndex++] : undefined
         if (x < 0 || y < 0 || x > size.width || y > size.height) return null
         const props = {
           className: 'street-pin',
           'data-vehicle': pin.vehicle,
+          'data-last-known': pin.lastKnown ? '' : undefined,
           'data-stop': pin.stop,
+          'data-facing': facing,
+          'data-progress': pin.progress,
+          'data-tag': pin.stop ? tripPinLabel(pin.text) : undefined,
           title: pin.title,
           'aria-label': pin.title,
-          style: { left: x, top: y, background: pin.color },
+          style: { left: x, top: y, background: pin.color, '--car-scale': factor },
         }
         return onPinClick ? (
           <button
@@ -243,8 +260,9 @@ export function StreetMap({
             {pin.text}
           </button>
         ) : (
-          <span key={pin.key} role={pin.vehicle ? 'img' : undefined} {...props}>
+          <span key={pin.key} role={trip || pin.vehicle ? 'img' : undefined} {...props}>
             {pin.text}
+            {pin.stop && <i className="ow-pin-dot" aria-hidden="true" />}
           </span>
         )
       })}

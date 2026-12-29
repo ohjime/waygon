@@ -190,6 +190,17 @@
 .ow-action-menu button:enabled:hover {
   background: var(--tint);
 }
+.ow-driver-choice .ow-matches button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  overflow-wrap: anywhere;
+}
+.ow-driver-choice .desk-state {
+  flex: none;
+}
 .ow-action-menu button:disabled {
   color: var(--quiet);
 }

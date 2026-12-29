@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { dial, navigate } from '../../core/clients/actions'
 import { allowedToClose, telephone, type Permissions, type Profile } from '../../core/models/driver'
-import { nextStop, type Job, type Ride, type Stage } from '../../core/models/rides'
+import { locationLabel, nextStop, type Job, type Ride, type Stage } from '../../core/models/rides'
 import type { DriverRepository } from '../../core/repositories/driver'
 import { useTheme } from '../../core/ui/Appearance'
 import { Action, Link, Problem, Sheet } from '../../core/ui/controls'
@@ -80,7 +80,7 @@ function OpenJob({ item, shift, confirmed, p, back, busy, connected, error, reco
       </View>
       {valid && (
         <Sheet title="Claim this ride?" onClose={() => ask(undefined)} busy={recording}>
-          <Text style={styles.title}>{item.pickup}</Text>
+          <Text style={styles.title}>{locationLabel(item.pickup, 'Pickup')}</Text>
           <Text style={styles.text}>Dispatch will see you as the assigned driver.</Text>
           <Problem message={error} />
           {!connected && (
@@ -143,6 +143,10 @@ function Assigned({
     const station = target.station
     if (station) open(() => navigate(station, profile?.preferences.navigation ?? 'system'))
   }
+  const goTo = () => {
+    const station = target.station
+    if (station) open(() => navigate(station, 'google'))
+  }
   const dispatchPhone = profile?.companyPhone
   const label =
     ride.progress === 'completed'
@@ -182,7 +186,7 @@ function Assigned({
         connected={connected}
         messages={() => show('messages')}
         call={!completed && telephone(ride.phone) ? () => open(() => dial(ride.phone)) : undefined}
-        background={<TripMap position={position} ride={ride} {...target} mock={mock} navigate={directions} />}
+        background={<TripMap position={position} ride={ride} {...target} navigate={goTo} />}
       >
         {info}
       </RideDrawer>

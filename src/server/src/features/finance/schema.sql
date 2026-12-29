@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS ledger (
  CHECK(invoice_id IS NULL OR method='Invoice'),
  CHECK(payout_at IS NULL OR (commission IS NOT NULL AND settled_at IS NOT NULL))
 );
+ALTER TABLE ledger ADD COLUMN IF NOT EXISTS imported_paid boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS ledger_date ON ledger(recorded_at DESC);
 CREATE INDEX IF NOT EXISTS ledger_invoice ON ledger(invoice_id);
 CREATE TABLE IF NOT EXISTS disputes (

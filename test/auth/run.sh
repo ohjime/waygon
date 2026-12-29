@@ -19,5 +19,6 @@ cleanup() {
 trap cleanup EXIT
 sh bin/compose.sh up -d --wait --wait-timeout 240 --no-build
 python3 -B docker/keycloak/provision.py --directory "$scratch"
+if [ -f env/map/edmonton-venues-v1.gz ] && [ -f env/map/edmonton-v2.gz ]; then export WAYGON_TEST_MAP=1; fi
 if [ -f env/map/postal-v1.zip ]; then export WAYGON_POSTAL_CHECK=1; fi
 sh bin/vite.sh browser

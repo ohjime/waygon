@@ -3,6 +3,7 @@ import type { Board, RideRow } from '../../core/models/rides.ts'
 import type { Routing } from '../../core/repositories/operations.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import mapsLogo from '../../core/ui/google-maps.svg'
+import { placeFallback } from '../../core/models/places.ts'
 import { rowStatus, rowStatusKey } from './format.ts'
 import {
   clampWidth,
@@ -136,8 +137,9 @@ const RideRows = memo(function RideRows({
           onClick={() => onOpen(row.id)}
         >
           {visible.map((name) => {
-            const value = columns[name][1](row)
             const id = landmarkId(row, name)
+            const raw = columns[name][1](row)
+            const value = id ? placeFallback(raw) : raw
             if (routing && id) {
               const recent = addresses.get(row.id)
               const saved = recent?.version === row.version ? recent : undefined
@@ -183,45 +185,44 @@ const RideRows = memo(function RideRows({
   )
 })
 
-// A board may contain many pages. Resolve a linked place only if its cell
-// stays on screen. Scrolling past rows and periodic board reads are free.
+// The board never fetches a place on mount, refresh or scroll. A historical
+// Google-only business may still have just the operator's original text.
 function LandmarkCell({ column, id, maps, fallback }: {
   column: ColumnName
   id: string
   maps: Routing
   fallback: string
 }) {
-  const ref = useRef<HTMLTableCellElement>(null)
+  const [attempt, request] = useState(0)
   const [result, set] = useState<{ maps: Routing; label?: string }>()
   useEffect(() => {
-    const cell = ref.current
-    if (!cell) return
-    let delay: ReturnType<typeof setTimeout>
-    let release: (() => void) | undefined
-    let visible = false
-    function refresh() {
-      clearTimeout(delay)
-      if (release || !visible || document.hidden) return
-      delay = setTimeout(() => {
-        observer.disconnect()
-        release = maps.showLandmark(id, label => set({ maps, label }))
-      }, 200)
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      visible = entry.isIntersecting
-      refresh()
-    })
-    observer.observe(cell)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      observer.disconnect()
-      document.removeEventListener('visibilitychange', refresh)
-      clearTimeout(delay)
-      release?.()
-    }
-  }, [maps, id])
-  const address = result?.maps === maps ? result.label || fallback : 'Loading place…'
-  return <td ref={ref} data-column={column} title={address}>{address}</td>
+    if (!attempt) return
+    return maps.showLandmark(id, label => set({ maps, label }))
+  }, [maps, id, attempt])
+  const loaded = result?.maps === maps
+  const address = maps.label(id) ?? (loaded && result.label)
+  const pending = !!attempt && !loaded
+  const action = loaded ? 'Retry' : 'Show full'
+  return (
+    <td data-column={column} title={address || fallback}>
+      {address || (
+        <button
+          type="button"
+          className="desk-link"
+          aria-label={action + ' ' + column + ' address'}
+          disabled={pending}
+          onClick={(event) => {
+            event.stopPropagation()
+            set(undefined)
+            request(n => n + 1)
+          }}
+        >
+          {pending ? 'Loading place…' : loaded ? 'Retry · ' + fallback :
+            fallback === 'Place name unavailable' ? 'Show full address' : fallback}
+        </button>
+      )}
+    </td>
+  )
 }
 
 function ResizeHandle({

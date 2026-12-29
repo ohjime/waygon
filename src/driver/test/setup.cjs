@@ -16,12 +16,6 @@ jest.mock('expo-glass-effect', () => ({
   isLiquidGlassAvailable: () => false,
   GlassView: require('react-native').View,
 }))
-jest.mock('react-native-maps', () => ({
-  __esModule: true,
-  default: require('react-native').View,
-  Marker: require('react-native').View,
-  PROVIDER_GOOGLE: 'google',
-}))
 jest.mock('@react-native-segmented-control/segmented-control', () => {
   const React = require('react')
   const { View, Pressable, Text } = require('react-native')

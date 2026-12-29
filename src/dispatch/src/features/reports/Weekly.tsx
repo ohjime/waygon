@@ -124,6 +124,11 @@ export function Weekly({
               <div className="weekly-revenue">
                 <strong>{money(w.billed)}</strong>
                 <p>Weekly Revenue</p>
+                {!!w.unpostedTrips && (
+                  <small>
+                    {money(w.unpostedFares ?? 0)} in {w.unpostedTrips} imported {w.unpostedTrips === 1 ? 'fare' : 'fares'} excluded from revenue until billed
+                  </small>
+                )}
                 <time dateTime={w.from}>{date(w.from)}</time> to <br />
                 <time dateTime={w.to}>{date(w.to)}</time>
                 <small>

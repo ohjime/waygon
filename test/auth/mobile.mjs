@@ -88,6 +88,17 @@ export async function checkDriver(browser, port, issuer, signIn, checkRides) {
     assert.equal((await post('/api/examples/claim')).status(), 200)
     const put = (path, data) => native.request.put(origin + path, { data })
     await checkRides(get, post, put)
+    if (process.env.WAYGON_CHECK_DRIVER_RENEWAL === '1') {
+      // Let the first Keycloak token expire with the app idle. The same
+      // session must resume without another approval or a keep-alive.
+      console.log('Checking Driver resume after the five-minute token lifetime.')
+      await delay(310_000)
+      const resumed = await get('/api/auth/session')
+      assert.equal(resumed.status(), 200, 'Driver must renew on return to the app')
+      assert.equal((await resumed.json()).user.role, 'Driver')
+      assert.equal((await get('/api/driver/work')).status(), 200)
+      console.log('Driver resumed and read its work after 310 idle seconds without signing in.')
+    }
     assert.equal((await post('/api/auth/logout')).status(), 204)
     assert.equal((await get('/api/auth/session')).status(), 401)
     console.log('Driver passed browser approval, Metro cookie isolation, examples and logout.')

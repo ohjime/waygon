@@ -91,6 +91,10 @@ function decodeWork(data: Wire['Work']): Work {
       (r.stops != null &&
         (!Array.isArray(r.stops) ||
           r.stops.some((s) => !s || typeof s.address !== 'string' || !validPoint(s.point)))) ||
+      (r.localPins != null &&
+        (!Array.isArray(r.localPins) ||
+          r.localPins.some(p => !p?.point || !validPoint(p.point) || !Number.isInteger(p.index) ||
+            p.index < 0 || p.index > (r.stops?.length ?? 0) + 1))) ||
       (r.driverMeter !== undefined && typeof r.driverMeter !== 'boolean') ||
       (r.confirmPassengers !== undefined && typeof r.confirmPassengers !== 'boolean') ||
       (r.editableFees !== undefined &&

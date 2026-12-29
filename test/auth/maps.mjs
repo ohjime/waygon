@@ -5,7 +5,11 @@ import assert from 'node:assert/strict'
 export function fakeMaps() {
   const calls = (window.calls = { libraries: [], routes: [], polylines: 0, pans: 0 })
   calls.lookups = []
+  const sessions = new WeakMap()
+  let sessionCount = 0
+  calls.sessions = []
   calls.pinLookups = []
+  calls.access = []
   calls.baseMaps = []
   calls.cameras = []
   calls.mapListeners = 0
@@ -13,6 +17,8 @@ export function fakeMaps() {
   const AutocompleteSuggestion = {
     async fetchAutocompleteSuggestions({ input, includedRegionCodes, sessionToken }) {
       if (!sessionToken) throw new Error('Missing session token')
+      if (!sessions.has(sessionToken)) sessions.set(sessionToken, ++sessionCount)
+      calls.sessions.push(sessions.get(sessionToken))
       calls.lookups.push(input)
       calls.countries = includedRegionCodes
       if (input === 'Fail lookup') throw new Error('Unavailable')
@@ -25,7 +31,7 @@ export function fakeMaps() {
         return { suggestions: [{ placePrediction: {
           placeId: 'POI_west', types: ['establishment'],
           mainText: { text: 'West Edmonton Mall' },
-          text: { text: 'West Edmonton Mall, Sample Avenue, Edmonton, AB' },
+          text: { text: 'West Edmonton Mall, 170 Street Northwest, Edmonton, AB' },
           toPlace() { return new Place({id: this.placeId}) },
         } }] }
       }
@@ -102,7 +108,7 @@ export function fakeMaps() {
       }
       if (this.id === 'POI_west') {
         this.displayName = 'West Edmonton Mall'
-        this.formattedAddress = '125 Sample Avenue, Edmonton, AB, Canada'
+        this.formattedAddress = '8882 170 Street NW, Edmonton, AB, Canada'
         this.location = { toJSON: () => ({ lat: 53.52, lng: -113.61 }) }
         return
       }
@@ -125,7 +131,7 @@ export function fakeMaps() {
             distanceMeters: window.routeMeters ?? 8250,
             durationMillis: window.routeMillis ?? 661000,
             viewport: {},
-            path: [{}, {}],
+            path: [{ lat: 53.55, lng: -113.49 }, { lat: 53.56 + request.intermediates.length / 100, lng: -113.49 }],
             warnings: ['Synthetic directions'],
             legs: Array.from({ length: request.intermediates.length + 1 }, (_, i) => ({
               startLocation: { lat: 53.55 + i / 100, lng: -113.49 },
@@ -170,7 +176,11 @@ export function fakeMaps() {
     getZoom(){return 11}
     getCenter(){return {lat:()=>53.55}}
     setOptions(){}
-    fitBounds() { if (window.failMapDraw) throw new Error('Map drawing failed') }
+    fitBounds(bounds) {
+      if (window.failMapDraw) throw new Error('Map drawing failed')
+      calls.fittedPoints = bounds.points
+    }
+    getBounds() {return {contains: () => true}}
     setZoom() {}
     setCenter() {}
     panTo() {
@@ -188,6 +198,7 @@ export function fakeMaps() {
   }
   class ZoneShape {
     constructor(options){
+      if(options.icons)calls.access.push(options.path)
       if(options.center)calls.corners=(calls.corners||0)+1
       if(options.paths)calls.polygons=(calls.polygons||0)+1
     }
@@ -196,8 +207,11 @@ export function fakeMaps() {
     setRadius(){}
   }
   class LatLngBounds {
+    points = []
+    union() {return this}
     isEmpty(){return !this.center}
     extend(p) {
+      this.points.push([p.lat,p.lng])
       this.center = p
     }
     getNorthEast() {
@@ -224,7 +238,7 @@ export function fakeMaps() {
       return { overlayMouseTarget: this.map.parent, overlayLayer: this.map.parent }
     }
     getProjection() {
-      return { fromLatLngToDivPixel: (p) => ({ x: p?.lat === 53.55 ? 160 : p?.lat === 53.56 ? 220 : 100, y: 100 }) }
+      return { fromLatLngToDivPixel: (p) => ({ x: p?.lat === 53.55 ? 160 : p?.lat === 53.56 ? 220 : p?.lat === 53.51 ? 280 : 100, y: 100 }) }
     }
   }
   window.google = {
@@ -381,6 +395,54 @@ async function checkPlaceRecovery(page, base) {
   assert.equal(await destination.inputValue(), 'Royal Alberta Museum South, Edmonton, AB, Canada')
 }
 
+// Simulate an operator who pauses mid-name, selects the result and then
+// changes fields. Use elapsed browser time, never a billable Places call.
+async function checkPlaceTiming(page, base) {
+  await page.clock.install()
+  await page.goto(base)
+  await page.getByRole('button', { name: 'New Booking', exact: true }).click()
+  const pickup = page.getByPlaceholder('Search Google Maps for pickup')
+  const destination = page.getByRole('combobox', { name: 'Destination', exact: true })
+  await pickup.waitFor()
+  await page.clock.pauseAt(new Date(Date.now() + 2000))
+  const advance = (ms) => page.clock.runFor(ms)
+  const lookups = () => page.evaluate(() => window.calls.lookups)
+  await pickup.fill('We')
+  await advance(600)
+  assert.deepEqual(await lookups(), [])
+  for (const prefix of ['Wes', 'West', 'West e', 'West ed', 'West edm']) {
+    await pickup.fill(prefix)
+    await advance(100)
+  }
+  await advance(249)
+  assert.deepEqual(await lookups(), [], 'Typing must restart the 350 ms delay')
+  await advance(1)
+  await page.waitForFunction(() => window.calls.lookups.length === 1)
+  assert.deepEqual(await lookups(), ['West edm'])
+  await pickup.fill('West edmon')
+  await advance(350)
+  await page.getByRole('option', { name: /West Edmonton Mall/ }).waitFor()
+  await pickup.press('ArrowDown')
+  await pickup.press('Enter')
+  await advance(500)
+  assert.deepEqual(await lookups(), ['West edm', 'West edmon'], 'Selection must not start a search')
+  await pickup.fill('North')
+  await advance(350)
+  await pickup.press('Escape')
+  await pickup.fill('Center')
+  await advance(350)
+  await destination.fill('South')
+  await advance(350)
+  assert.deepEqual(await lookups(), ['West edm', 'West edmon', 'North', 'Center', 'South'])
+  assert.deepEqual(await page.evaluate(() => window.calls.sessions), [1, 1, 2, 3, 4])
+  await destination.fill('West')
+  await advance(250)
+  await destination.fill('')
+  await advance(500)
+  assert.equal((await lookups()).length, 5, 'Clearing cancels pending work')
+  console.log('Places waited 350 ms after typing and used one session per search across pauses and new fields.')
+}
+
 async function checkReservationMap(page, base) {
   const api = base + '/api/dispatch'
   const id = 'RES-OW90333'
@@ -399,12 +461,16 @@ async function checkReservationMap(page, base) {
   const rates = { mode: 'flat', base: 1500, waiting: 0, tax: 0, tip: 0, grace: 0 }
   const quotes = []
   const requests = []
+  const assigned = { id:'D1', name:'Sample Driver', vehicle:'Van 1', online:true, busy:true,
+    location:{latitude:53.51, longitude:-113.60, sampledAt:ride.pickupAt} }
+  const unrelated = { id:'D2', name:'Unrelated Driver', vehicle:'Van 2', online:true,
+    location:{latitude:53.5, longitude:-113.6, sampledAt:ride.pickupAt} }
   await page.route(api + '/pricing', (r) => r.fulfill({ json: { rules: [{
     id: 'fixture', kind: 'service', version: 1, data: { name: booking.service, rates, roundTrip: true },
   }] } }))
   await page.route(api + '/rides/search', (r) => r.fulfill({ json: {
     rows: [{ ...ride, ...booking, passenger: 'Sample Guest' }],
-    drivers: [{ id: 'D1', name: 'Sample Driver', vehicle: 'Van 1', online: true }],
+    drivers: [assigned, unrelated],
     fleetNow: ride.pickupAt, unconfirmed: 0, more: false,
   } }))
   await page.route(api + '/rides/' + id, (r) => {
@@ -420,16 +486,50 @@ async function checkReservationMap(page, base) {
   }] } }))
   await page.route(api + '/quote?*', (r) => {
     const req = r.request()
-    const { distanceMeters, durationMinutes } = req.postDataJSON()
+    const { distanceMeters, durationMinutes, serviceId, rates: override } = req.postDataJSON()
+    if (ride.source === 'Trip CSV') {
+      assert.equal(serviceId, 'fixture')
+      assert.equal(override, undefined, 'Fixed historical amount leaked into the current price')
+    }
     quotes.push([new URL(req.url()).searchParams.get('rideId'), distanceMeters, durationMinutes])
     return r.fulfill({ json: {
       service: booking.service, source: booking.service, rates, distanceMeters, durationMinutes,
       surcharges: [], charges: { subtotal: 1500, total: 1500 },
     } })
   })
+  // Give every address a different Google-only ID. No request should be
+  // made by showing multiple pages of the table or by a live refresh.
+  const boardRoute = api + '/rides/search'
+  const largeBoard = (r) => r.fulfill({ json: {
+    rows: Array.from({ length: 100 }, (_, i) => ({ ...ride, ...booking, id: 'LEGACY-' + i,
+      passenger:'Example Customer', pickup: 'Saved map pin', pickupLandmarkId: 'POI_' + i,
+      destination: 'Former…', destinationLandmarkId: 'Other_' + i })),
+    drivers: [], fleetNow: ride.pickupAt, unconfirmed: 0, more: false,
+  } })
+  await page.route(boardRoute, largeBoard)
+  await page.goto(base)
+  const last = page.getByRole('button', { name: 'LEGACY-99', exact: true })
+  await last.waitFor()
+  await page.waitForTimeout(450)
+  await last.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(450)
+  const reload = page.waitForResponse(r => r.url() === boardRoute)
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await reload
+  await page.waitForTimeout(450)
+  const network = () => page.evaluate(() => [window.calls.maps || 0, window.calls.routes.length,
+    window.calls.lookups.length, window.calls.pinLookups.length])
+  assert.deepEqual(await network(), [0, 0, 0, 0])
+  const firstCell = page.getByRole('button', { name:'Show full Pick-Up address', exact:true }).first()
+  await firstCell.click()
+  await page.getByText('Northgate Centre, 137 Avenue NorthWest, Edmonton, AB, Canada', {exact:true}).waitFor()
+  assert.deepEqual(await network(), [0, 0, 0, 1])
+  await page.unroute(boardRoute, largeBoard)
+  console.log('One hundred rows, scrolling and a board refresh made zero Google requests. One manual address lookup made one.')
   const sheet = page.getByRole('dialog', { name: 'Reservation', exact: true })
   const button = (name) => sheet.getByRole('button', { name, exact: true })
   const pins = sheet.locator('.ow-route-pin')
+  const car = sheet.locator('.ow-res-canvas .street-pin[data-vehicle]')
   const actions = async (name) => {
     await button('Actions').click()
     await button(name).click()
@@ -445,6 +545,7 @@ async function checkReservationMap(page, base) {
   await checkRoadMap(page)
   assert.deepEqual(await pins.allTextContents(), ['A', '1', 'B'])
   assert.equal(await sheet.getByText(/Use local map|Preview driving route|Google Maps receives|^Linked$/).count(), 0)
+  assert.equal(await car.count(), 0, 'Unassigned trip must not show a driver')
   const driver = sheet.getByRole('combobox', { name: 'Driver', exact: true })
   await driver.fill('Van 1')
   await driver.press('ArrowDown')
@@ -540,9 +641,40 @@ async function checkReservationMap(page, base) {
   await sheet.getByLabel('Internal Notes').fill('')
   assert(await button('Update').isDisabled())
   await page.unroute(api + '/settings', dispatcher)
+  // An imported address can use an independent civic parcel for preview
+  // without a paid lookup, sending labels or editing the historical ride.
+  ride.source = 'Trip CSV'
+  delete booking.serviceId
+  booking.rates = {...rates, base:3119}
+  ride.fare = {service:booking.service, source:'Fixed CSV fare', rates:booking.rates, charges:{subtotal:3119,total:3119}}
+  ride.localPins = [{index:1, point:{latitude:53.54, longitude:-113.47}}]
+  await open()
+  await pins.nth(1).waitFor({state:'attached'})
+  assert.deepEqual(await pins.allTextContents(), ['A','B'])
+  await sheet.getByText(/Approximate pin from a matching address/).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.calls.routes[0].destination),{lat:53.54,lng:-113.47})
+  assert.equal(await page.evaluate(() => window.calls.activeLines),1)
+  assert.equal(await page.evaluate(() => window.calls.pinLookups.length),0)
+  assert(await button('Update').isDisabled())
+  // The drawn endpoint uses our actual civic pin, even if directions
+  // snapped it to a different street. Pricing is a read-only comparison.
+  assert.equal(await pins.nth(1).evaluate(el => el.style.left), '100px')
+  assert.equal(await car.count(), 0, 'Completed trip must not show the driver')
+  await actions('Get Quote')
+  await sheet.getByText(/Booked estimate · CAD .*31\.19/).waitFor()
+  await sheet.getByText(/Estimated CAD .*15\.00/).waitFor()
+  await button('Done').click()
+  assert(await button('Update').isDisabled())
+  assert.deepEqual(quotes.at(-1), [id,8250,12])
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 1)
+  booking.serviceId = 'fixture'
+  delete booking.rates
+  delete ride.fare
+  delete ride.localPins
+  delete ride.source
   // Previously saved business selections had only the ID and the search fragment.
   const prior = booking.pickup
-  booking.pickup = 'North Ga'
+  booking.pickup = 'Saved map pin'
   booking.pickupPlaceId = 'POI_0'
   await open()
   await pins.first().waitFor({ state: 'attached' })
@@ -565,6 +697,9 @@ async function checkReservationMap(page, base) {
   await button('Route unavailable · Retry').click()
   await pins.nth(1).waitFor({ state: 'attached' })
   assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
+  const coincident = await pins.evaluateAll(items => items.map(el =>
+    [el.dataset.tag, el.dataset.facing, el.style.left, el.style.top]))
+  assert.deepEqual(coincident, [['Pickup','down','160px','100px'],['Drop-off','up','160px','100px']])
   delete booking.stops
   delete booking.pickupPlaceId
   booking.pickupPoint = { latitude: 53.54, longitude: -113.51 }
@@ -611,12 +746,91 @@ async function checkReservationMap(page, base) {
   await pins.nth(1).waitFor({ state: 'attached' })
   assert.equal(await page.evaluate(() => window.calls.maps), 3, 'Do not carry over a place popup')
   await closeMap()
+  // The car is its own live overlay. No other driver or vehicle position
+  // may appear in route parameters, and a GPS update leaves the line intact.
+  ride.progress = 'scheduled'
+  ride.billing = 'open'
+  await page.goto(base)
+  await page.evaluate(() => { window.failRoute = false })
+  await reopen()
+  await pins.nth(1).waitFor({ state:'attached' })
+  await car.waitFor({state:'attached'})
+  assert.equal(await car.count(),1)
+  assert.equal(await car.getAttribute('data-vehicle'),'busy')
+  assert.match(await car.getAttribute('title'), /Sample Driver/)
+  assert.equal(await car.evaluate(el => el.style.left),'280px')
+  assert.deepEqual(await pins.allTextContents(),['A','B'])
+  assert.deepEqual(await page.evaluate(() => window.calls.fittedPoints),[
+    [53.54,-113.51], [53.55,-113.49], [53.51,-113.6],
+  ])
+  const latest = () => page.evaluate(() => [window.calls.maps,window.calls.routes.length,window.calls.polylines,window.calls.activeLines])
+  assert.deepEqual(await latest(),[1,1,1,1])
+  const request = await page.evaluate(() => window.calls.routes[0])
+  assert.equal(request.intermediates.length,0)
+  assert(!JSON.stringify(request).includes('53.51'))
+  const update = async () => {
+    const response = page.waitForResponse(r => r.url()===api+'/rides/search')
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await response
+  }
+  assigned.location = {...assigned.location, latitude:53.55,longitude:-113.49}
+  await update()
+  await page.waitForFunction(() => document.querySelector('.ow-res-canvas [data-vehicle]')?.style.left==='160px')
+  assert.equal(await car.getAttribute('data-facing'), null)
+  assert.equal(await car.getAttribute('data-tag'), null)
+  assert.equal(await car.getAttribute('data-progress'), 'scheduled')
+  assert.equal(await car.evaluate(el => getComputedStyle(el, '::before').width), '20px')
+  assert.equal(await car.evaluate(el => getComputedStyle(el, '::before').backgroundImage.includes('fleet-cars') ||
+    getComputedStyle(el, '::before').backgroundImage.includes('image/svg')), true)
+  const end = await pins.nth(1).locator('.ow-pin-dot').boundingBox()
+  const gps = await car.boundingBox()
+  assert(Math.abs(end.x + end.width / 2 - gps.x - gps.width / 2) <= 0.5)
+  assert(Math.abs(end.y + end.height / 2 - gps.y - gps.height / 2) <= 0.5)
+  assert.deepEqual(await page.evaluate(() => window.calls.access), [
+    [{ lat: 53.54, lng: -113.51 }, { lat: 53.55, lng: -113.49 }],
+    [{ lat: 53.55, lng: -113.49 }, { lat: 53.56, lng: -113.49 }],
+  ])
+  assigned.lastLocation=assigned.location
+  delete assigned.location
+  await update()
+  await sheet.getByText(/Sample Driver · Last known location/).waitFor()
+  assert.equal(await car.getAttribute('data-last-known'),'')
+  assert.equal(await car.getAttribute('data-vehicle'),'busy')
+  delete assigned.lastLocation
+  await update()
+  await sheet.getByText(/Sample Driver · Location unavailable/).waitFor()
+  assert.equal(await car.count(),0)
+  ride.driverId='D2'
+  ride.progress='in_progress'
+  ride.version++
+  await update()
+  await sheet.getByText(/Unrelated Driver · Location updated/).waitFor()
+  assert.equal(await car.count(),1)
+  assert.equal(await car.getAttribute('data-vehicle'),'available')
+  assert.equal(await car.getAttribute('data-progress'), 'in_progress')
+  assert.equal(await car.evaluate(el => getComputedStyle(el,'::before').backgroundPositionX), '100%')
+  ride.progress='completed'
+  ride.version++
+  await update()
+  await car.waitFor({state:'detached'})
+  assert.deepEqual(await latest(),[1,1,1,1])
+  assert.deepEqual(await pins.allTextContents(),['A','B'])
+  await closeMap()
+  ride.progress='canceled'
+  await reopen()
+  await pins.nth(1).waitFor({state:'attached'})
+  assert.equal(await car.count(),0)
+  await closeMap()
+  ride.progress='arrived'
   await page.route(api + '/settings', async (r) => {
     const settings = await (await r.fetch()).json()
     await r.fulfill({ json: { ...settings, useLocalMaps: true } })
   })
   await open()
-  await sheet.locator('.street-pin').nth(1).waitFor()
+  await sheet.locator('.street-pin[data-stop]').nth(1).waitFor()
+  await car.waitFor()
+  assert.equal(await car.count(),1)
+  assert.deepEqual(await sheet.locator('.street-pin[data-stop]').allTextContents(),['A','B'])
   await button('Close').click()
   await sheet.waitFor({ state: 'detached' })
   const place = { address: 'Test Road', point: booking.pickupPoint }
@@ -630,7 +844,7 @@ async function checkReservationMap(page, base) {
   assert.equal(await pickup.inputValue(), place.address)
   assert.deepEqual(await page.evaluate(() => window.calls.libraries), [])
   assert(requests.length >= 4 && requests.every((m) => m === 'GET'))
-  console.log('Saved routes, partial stops, Google retry, quote measurements and explicit local maps passed.')
+  console.log('Active trip maps kept A, B and a separate assigned driver through GPS and status changes. Completed and canceled rides hid it.')
 }
 
 async function checkSavedPlaces(page, base, pickup) {
@@ -638,7 +852,15 @@ async function checkSavedPlaces(page, base, pickup) {
   assert.equal(base, 'http://127.0.0.1:18190')
   const api = base + '/api/dispatch/rides'
   const draft = page.getByRole('dialog', {name: 'New Booking'})
-  const selected = 'Northgate Centre, 137 Avenue NorthWest, Edmonton, AB, Canada'
+  const selected = 'Northgate Centre, 9499 137 Avenue Northwest, Edmonton, AB, Canada'
+  const west = 'West Edmonton Mall, 8882 170 Street Northwest, Edmonton, AB, Canada'
+  if (!process.env.WAYGON_TEST_MAP) {
+    // A fresh test host may have no optional municipal indexes.
+    await page.route(base + '/api/dispatch/places', r => r.fulfill({json:{ indexed:true, places:[
+      { name:'Northgate Centre', address:selected, point:{latitude:53.59,longitude:-113.49} },
+      { name:'West Edmonton Mall', address:west, point:{latitude:53.52,longitude:-113.62} },
+    ] }}))
+  }
   await pickup.fill('North Ga')
   const matches = draft.getByRole('listbox').getByRole('option')
   await matches.first().waitFor()
@@ -674,8 +896,8 @@ async function checkSavedPlaces(page, base, pickup) {
   assert(ride.fare.routePriced && !ride.reviewFare && !ride.fare.pendingEstimate)
   assert.equal(ride.events.length, 1)
   assert.equal(ride.booking.pickupPlaceId, 'POI_0')
-  assert.equal(ride.booking.pickup, 'Saved map pin')
-  assert.deepEqual(ride.booking.landmarkIds, ['POI_0'])
+  assert.equal(ride.booking.pickup, selected)
+  assert(!ride.booking.landmarkIds)
   assert.equal(ride.booking.destinationPlaceId, 'place_c')
   assert.equal(ride.booking.stops[0].placeId, 'place_b')
   assert.equal(ride.booking.destination, 'South sample street, Edmonton, Canada')
@@ -735,26 +957,24 @@ async function checkSavedPlaces(page, base, pickup) {
   assert(!recovered.fare.pendingEstimate && !recovered.reviewFare)
   assert.equal(recovered.fare.charges.total, 2888)
   // Pick two businesses, including a prediction without the street number.
-  // A saved driver label must never detach the destination from its place.
+  // Save independently sourced addresses while retaining both linked IDs.
   await page.getByRole('button', {name:id, exact:true}).click()
   await field.fill('West edmon')
   await sheet.getByRole('option', {name:/West Edmonton Mall/}).first().click()
-  const west = 'West Edmonton Mall, 125 Sample Avenue, Edmonton, AB, Canada'
   assert.equal(await field.inputValue(), west)
   const destination = sheet.getByRole('combobox', {name:'Destination',exact:true})
   await destination.fill('North Ga')
   await sheet.getByRole('listbox').getByRole('option').first().click()
   assert.equal(await destination.inputValue(), selected)
-  await sheet.getByText('Driver location labels',{exact:true}).click()
-  await sheet.getByLabel('Destination label for driver').fill('Main entrance by the flagpole')
+  assert.equal(await sheet.getByText('Driver location labels',{exact:true}).count(), 0)
   await update.click()
   await sheet.waitFor({state:'detached'})
   const updated = await read()
-  assert.equal(updated.booking.pickup, 'Saved map pin')
-  assert.equal(updated.booking.destination, 'Main entrance by the flagpole')
+  assert.equal(updated.booking.pickup, west)
+  assert.equal(updated.booking.destination, selected)
   assert.equal(updated.booking.pickupPlaceId, 'POI_west')
   assert.equal(updated.booking.destinationPlaceId, 'POI_0')
-  assert.deepEqual(updated.booking.landmarkIds, ['POI_0','POI_west'])
+  assert(!updated.booking.landmarkIds)
   assert.deepEqual(updated.placePoints.map(p => [p.placeId,p.latitude,p.longitude]).sort(), [
     ['POI_0',53.55,-113.49], ['POI_west',53.52,-113.61], ['place_b',53.55,-113.49],
   ])
@@ -768,6 +988,7 @@ async function checkSavedPlaces(page, base, pickup) {
   await sheet.locator('.ow-route-pin').nth(2).waitFor({state:'attached'})
   assert.equal(await field.inputValue(), west)
   assert.equal(await destination.inputValue(), selected)
+  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups), [], 'Known public labels survive a reload without Place Details')
   assert(await update.isDisabled())
   await sheet.getByRole('button', {name:'Close',exact:true}).last().click()
   await sheet.waitFor({state:'detached'})
@@ -850,7 +1071,10 @@ export async function checkMaps(context, base) {
   assert.equal(await page.evaluate(() => window.calls.routes.length), 1)
   assert.equal(await page.evaluate(() => window.calls.maps ?? 0), 0)
   await draft.getByLabel('Email', { exact: true }).fill('')
-  await draft.getByLabel('Driver', { exact: true }).selectOption({index: 1})
+  const assignment = draft.getByRole('combobox', {name:'Driver',exact:true})
+  await assignment.click()
+  await draft.getByRole('listbox', { name:'Choose a driver' }).getByRole('option').nth(1).click()
+  assert(await assignment.inputValue())
   await button('Book Ride').click()
   await draft.locator('input:invalid:focus').waitFor()
   await page.evaluate(() => { window.routeMeters = 9750; window.routeMillis = 810000 })
@@ -880,6 +1104,10 @@ export async function checkMaps(context, base) {
   assert.equal(request.destination.id, 'place_c')
   assert.equal(request.travelMode, 'DRIVING')
   assert(!JSON.stringify(request).includes('sample street'))
+  for (let n = 2; n <= 8; n++) await button('+ Add stop').click()
+  assert(await button('8 stop limit').isDisabled())
+  assert.equal(await draft.getByLabel('Stop 9', { exact:true }).count(),0)
+  for (let n = 8; n > 1; n--) await button('Remove stop ' + n).click()
   await pickup.fill('Revised pickup')
   await page.getByText('9.75 km · ~14 min · Excludes traffic').waitFor({ state: 'detached' })
   assert.equal(await button('Preview driving route').count(), 0)
@@ -891,6 +1119,12 @@ export async function checkMaps(context, base) {
   await prepareMaps(recovery, base, external, errors)
   await checkPlaceRecovery(recovery, base)
   await recovery.close()
+  // Playwright's clock is shared by all pages in a context.
+  const timing = await context.browser().newPage({ storageState: await context.storageState() })
+  timing.setDefaultTimeout(8000)
+  await prepareMaps(timing, base, external, errors)
+  await checkPlaceTiming(timing, base)
+  await timing.close()
   const phone = await context.browser().newPage({
     viewport: { width: 390, height: 740 },
     hasTouch: true,
@@ -940,6 +1174,8 @@ export async function checkMaps(context, base) {
         location: { latitude: 53.56, longitude: -113.5, sampledAt: '2026-12-27T03:00:00Z' },
       },
       { id: 'D4', name: 'Driver D4', online: true },
+      { id: 'D5', name: 'Driver D5', online: true,
+        lastLocation: { latitude: 53.51, longitude: -113.51, sampledAt: '2026-12-27T01:00:00Z' } },
     ]
     await r.fulfill({ json: board })
   })
@@ -952,7 +1188,14 @@ export async function checkMaps(context, base) {
     assert.equal(await marker.getAttribute('data-vehicle'), 'available')
     assert.equal(await gray.getAttribute('data-vehicle'), 'last')
     assert.equal(await busy.getAttribute('data-vehicle'), 'busy')
-    assert.equal(await target.locator('[data-vehicle]').count(), 3, 'No marker without GPS')
+    const stale = target.getByRole('button', { name: /Driver D5 · Available · Last known/ })
+    assert.equal(await stale.getAttribute('data-vehicle'), 'available')
+    assert.equal(await stale.evaluate(el => getComputedStyle(el).borderStyle), 'dashed')
+    assert.equal(await target.locator('[data-vehicle]').count(), 4, 'No marker without GPS')
+    for (const car of [marker, busy, stale]) {
+      assert.equal(await car.evaluate(el => parseFloat(getComputedStyle(el,'::before').backgroundPositionX)), 0)
+    }
+    assert.equal(await busy.evaluate(el => getComputedStyle(el,'::after').backgroundColor), 'rgb(237, 131, 31)')
     const size = await marker.evaluate(async el => {
       const car = getComputedStyle(el, '::before')
       const sprite = new Image()
@@ -960,7 +1203,7 @@ export async function checkMaps(context, base) {
       await sprite.decode()
       return [el.offsetWidth, el.offsetHeight, car.width, car.height, sprite.naturalWidth, sprite.naturalHeight]
     })
-    assert.deepEqual(size, [44, 44, '20px', '39px', 60, 39])
+    assert.deepEqual(size, [44, 44, '20px', '39px', 100, 39])
   }
   await checkCars()
   async function checkProfile(id, local = false) {

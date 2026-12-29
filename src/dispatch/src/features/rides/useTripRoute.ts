@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RideError } from '../../core/models/rides.ts'
-import { routeLocations } from '../../core/models/map.ts'
-import type { Booking, DrivingEstimate, PlacePoint, Point, Stop } from '../../core/models/rides.ts'
+import { routableCount, routeLocations } from '../../core/models/map.ts'
+import type { Booking, DrivingEstimate, PlacePoint, Point, Reservation, Stop } from '../../core/models/rides.ts'
 import type { Directions } from '../../core/repositories/operations.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
@@ -19,7 +19,7 @@ function useLocalRoute(stops: Stop[], enabled: boolean) {
   const key = JSON.stringify(stops.map((s) => s.point))
   const [attempt, retry] = useState(0)
   const [estimate, got] = useState<{ route?: Directions; error?: string; key: string; attempt: number }>()
-  const ready = enabled && stops.every((s) => s.point)
+  const ready = enabled && routableCount(stops.length) && stops.every((s) => s.point)
   useEffect(() => {
     if (!ready) return
     let active = true
@@ -67,10 +67,18 @@ function measurement(
 // One request per linked itinerary serves the map, the quote and the save.
 // Text, contact and pricing edits never go to directions. A saved trip may
 // also display individual pins while its itinerary is incomplete.
-export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved = false) {
+export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Reservation) {
   const { routing, localMaps, retryMaps } = useDesk()
-  const stops = waypoints(booking)
-  const linked = routeLocations(stops)
+  const selected = waypoints(booking)
+  const linked = routeLocations(selected)
+  const original = saved?.localPins && waypoints(saved.booking)
+  const stops = selected.map((stop, i) => {
+    if (!original || stop.point || stop.placeId || original[i]?.address !== stop.address) return stop
+    const pin = saved?.localPins?.find(p => p.index === i)
+    return pin ? { ...stop, point: pin.point } : stop
+  })
+  const approximate = stops.some((stop, i) => stop !== selected[i])
+  const mapped = !!linked || (approximate && !!routeLocations(stops))
   const { result, retry } = useGoogleRoute(
     routing && (saved || linked) ? routing : undefined,
     stops,
@@ -78,15 +86,18 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved = fa
     cached,
   )
   const local = useLocalRoute(stops, localMaps)
-  const estimate = result?.route
+  const previewEstimate = result?.route
     ? measurement('google', Math.round(result.route.kilometers * 1000), result.route.minutes)
     : local.route && measurement('local', local.route.meters, local.route.minutes)
+  // Address matches can inform a read-only quote. A save, a trip copy or
+  // zone pricing must never silently adopt those approximate pins.
+  const estimate = approximate ? undefined : previewEstimate
   const pending =
-    !!linked && (routing ? !result : localMaps ? local.ready && !local.route && !local.error : !retryMaps)
+    mapped && (routing ? !result : localMaps ? local.ready && !local.route && !local.error : !retryMaps)
   const retryDirections =
-    result?.failed || (result?.route && !estimate)
+    result?.failed || (result?.route && !previewEstimate)
       ? retry
-      : local.error || (local.route && !estimate)
+      : local.error || (local.route && !previewEstimate)
         ? local.retry
         : undefined
   const key = JSON.stringify(linked)
@@ -105,7 +116,7 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved = fa
   }, [key, pending, estimate])
   useLayoutEffect(() => () => waiting.current?.cancel(), [])
   function forSave() {
-    if (booking.distanceMeters && booking.durationMinutes) return Promise.resolve(undefined)
+    if (approximate || (booking.distanceMeters && booking.durationMinutes)) return Promise.resolve(undefined)
     if (!pending) return Promise.resolve(estimate)
     return new Promise<DrivingEstimate | undefined>((resolve, reject) => {
       const clear = () => {
@@ -127,6 +138,6 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved = fa
       }
     })
   }
-  return { result, retryDirections, stops, local, estimate, pending, linked, forSave }
+  return { result, retryDirections, stops, local, estimate, previewEstimate, approximate, mapped, pending, linked, forSave }
 }
 export type TripRouteData = ReturnType<typeof useTripRoute>

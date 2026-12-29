@@ -37,13 +37,13 @@ func registerAPI(mux *http.ServeMux, db *sql.DB, sessions *auth.Service, demo bo
 	}
 	config.Security = []map[string][]string{{"session": {}}}
 	api := humago.New(routes, config)
-	publish := rides.Register(api, routes, db, sessions.Active, rides.Dependencies{NotifyBooking: notifications.Booking, Wake: notifications.Wake, Estimate: pricing.Estimate, Redeem: pricing.Redeem, Calculate: pricing.Calculate, Record: finance.Record})
+	index := streets.Register(api, db != nil)
+	publish := rides.Register(api, routes, db, sessions.Active, rides.Dependencies{LocalPoint: index.LocalPoint, NotifyBooking: notifications.Booking, Wake: notifications.Wake, Estimate: pricing.Estimate, Redeem: pricing.Redeem, Calculate: pricing.Calculate, Record: finance.Record})
 	store := core.Store{DB: db, Publish: publish}
 	notifications.Register(api, publish)
 	fleet.Register(api, store, sessions.Revoke)
 	pricing.Register(api, store)
 	finance.Register(api, mux, store, providers)
-	streets.Register(api, db != nil)
 
 	// Keep auth decisions here. The Rides feature knows only the authenticated
 	// actor. Neither a request field nor a display name grants access.

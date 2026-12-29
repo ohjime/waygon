@@ -39,7 +39,7 @@
   outline: 2px solid #6fb0d1;
   outline-offset: -3px;
 }
-.street-map .street-pin {
+.street-map .street-pin:not([data-facing]) {
   position: absolute;
   display: flex;
   align-items: center;
@@ -65,7 +65,7 @@
 .street-pin:not(button) {
   pointer-events: none;
 }
-.street-pin:not([data-vehicle]):after {
+.street-pin:not([data-vehicle], [data-facing])::after {
   content: '';
   position: absolute;
   top: 100%;
@@ -90,21 +90,55 @@
   content: '';
   width: 20px;
   height: 39px;
-  background: url('./fleet-cars.svg') no-repeat left center / 60px 39px;
+  background: url('./fleet-cars.svg') no-repeat left center / 100px 39px;
+  transform: scale(var(--car-scale, 1));
   filter: drop-shadow(0 1px 1px #0004);
 }
-.street-map .street-pin[data-vehicle='busy']::before {
-  background-position: center;
+.street-map .street-pin:is([data-vehicle='available'], [data-vehicle='busy']) {
+  z-index: 1;
+}
+.street-map .street-pin[data-vehicle='busy']:not([data-progress])::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 1px;
+  border: 2px solid white;
+  background: #ed831f;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px #0006;
+}
+.street-map .street-pin[data-last-known]:not([data-vehicle='last'], [data-progress]) {
+  border: 2px dashed #596573;
+  background: #ffffffb3;
+}
+/* Fleet availability and a selected ride's progress are separate views. */
+.street-map .street-pin[data-progress='en_route']::before {
+  background-position: 75% center;
+}
+.street-map .street-pin[data-progress='arrived']::before {
+  background-position: 25% center;
+}
+.street-map .street-pin[data-progress='in_progress']::before {
+  background-position: right center;
 }
 .street-map .street-pin[data-vehicle='last']::before {
-  background-position: right center;
+  background-position: center center;
+}
+.street-map .street-pin[data-progress][data-last-known]::before {
+  outline: 1px dashed #596573;
+  outline-offset: 2px;
+}
+.street-map [hidden].street-pin[data-vehicle] {
+  display: none;
 }
 .street-map button[data-vehicle]:is(:hover, :focus-visible, [aria-pressed='true']) {
   background: #fff9;
   box-shadow: 0 0 0 2px #fff;
   outline: 2px solid #0069b1;
   outline-offset: 2px;
-  z-index: 1;
+  z-index: 2;
 }
 .street-zoom {
   position: absolute;
@@ -185,25 +219,84 @@
 
 .street-crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#083c6f;pointer-events:none;font-size:26px;text-shadow:0 0 3px #fff;line-height:1}
 .ow-reader{position:absolute;overflow:hidden;clip-path:inset(50%);width:1px;height:1px;white-space:nowrap}
-
-.ow-route-pin,
-.street-map .street-pin[data-stop] {
+/* Anchor the sharp tip at (left, top). Only the artwork rotates, so
+   stop letters and the adjacent labels stay upright in all directions. */
+.street-map [data-facing] {
+  --ink: #c3382b;
+  --angle: 0deg;
+  --dx: 0px;
+  --dy: -30px;
   position: absolute;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  transform: translate(-50%, -100%);
-  padding: 6px 0 0;
-  height: 38px;
-  width: 27px;
-  border: 0;
-  border-radius: 0;
-  background: url('./stop-pin.svg') no-repeat center / contain;
-  color: white;
-  font: 500 16px/17px Roboto, sans-serif;
-  box-shadow: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  z-index: 2;
+  transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy)));
   pointer-events: none;
+  color: white;
+  font: bold 14px/1 Arial, sans-serif;
+  filter: drop-shadow(0 1px 1px #243d5355);
 }
-.street-map .street-pin[data-stop]::after {
-  display: none;
+.street-map [data-facing]::before {
+  position: absolute;
+  z-index: -1;
+  content: '';
+  width: 24px;
+  height: 42px;
+  top: 0;
+  left: 0;
+  transform-origin: 12px 12px;
+  transform: rotate(var(--angle));
+  background: var(--ink);
+  mask: url('./stop-pin.svg') center / contain no-repeat;
+}
+.street-map [data-facing]::after {
+  position: absolute;
+  content: attr(data-tag);
+  bottom: 26px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+  background: var(--ink);
+  border: 1px solid white;
+  font: bold 11px/13px Arial, sans-serif;
+}
+.street-map [data-facing='up'] {
+  --angle: 180deg;
+  --dy: 30px;
+}
+.street-map [data-facing='up']::after {
+  bottom: auto;
+  top: 26px;
+}
+.street-map [data-facing='left'] {
+  --angle: 90deg;
+  --dy: 0px;
+  --dx: 30px;
+}
+.street-map [data-facing='left']::after {
+  bottom: auto;
+  left: 26px;
+}
+.street-map [data-facing='right'] {
+  --angle: -90deg;
+  --dy: 0px;
+  --dx: -30px;
+}
+.street-map [data-facing='right']::after {
+  bottom: auto;
+  right: 26px;
+}
+.ow-pin-dot {
+  position: absolute;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  left: calc(50% - var(--dx));
+  top: calc(50% - var(--dy));
+  transform: translate(-50%, -50%);
+  background: var(--ink);
+  border: 1.5px solid #fff;
+  border-radius: 50%;
 }

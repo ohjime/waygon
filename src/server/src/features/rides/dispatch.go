@@ -198,9 +198,17 @@ func (s *service) guests(ctx context.Context, in *guestSearch) (*response[matche
 	if len([]rune(q)) < 3 {
 		return nil, invalid("Type at least three characters.")
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT booking->'guest' FROM rides WHERE NOT archived AND
+	number := ""
+	if phone.MatchString(q) {
+		number = strings.Join(digits.FindAllString(q, -1), "")
+		if len(number) == 11 {
+			number = strings.TrimPrefix(number, "1")
+		}
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT booking->'guest' FROM rides WHERE NOT archived AND (
  strpos(lower(concat_ws(' ',booking#>>'{guest,firstName}',booking#>>'{guest,lastName}',booking#>>'{guest,phone}')),lower($1))>0
- GROUP BY booking->'guest' ORDER BY max(changed_at) DESC LIMIT 8`, q)
+ OR (length($2::text)>=3 AND strpos(regexp_replace(booking#>>'{guest,phone}','[^0-9]','','g'),$2)>0))
+ GROUP BY booking->'guest' ORDER BY max(changed_at) DESC LIMIT 8`, q, number)
 	if err != nil {
 		return nil, unavailable()
 	}
@@ -240,6 +248,15 @@ func (s *service) reservation(ctx context.Context, in *ridePath) (*response[Rese
 	}
 	if err != nil || json.Unmarshal(booking, &out.Booking) != nil {
 		return nil, unavailable()
+	}
+	if out.Source == "Trip CSV" || out.Source == "Trip CSV (Dispatch only)" {
+		b := out.Booking
+		out.LocalPins = s.localPins(b.Pickup, b.PickupPoint, b.Stops, b.Destination, b.DestinationPoint)
+		hints := destinationHints{}
+		hints.add(out.ID, len(b.Stops)+1, b.Destination, b.DestinationPlaceID, b.DestinationPoint, &out.LocalPins)
+		if hints.resolve(ctx, tx) != nil {
+			return nil, unavailable()
+		}
 	}
 	if out.readPlacePoints(ctx, tx) != nil {
 		return nil, unavailable()

@@ -85,6 +85,8 @@ function afterChange(ride: Ride, change?: ChangeTrip): Ride[] {
       destination,
       driverNotes: change.notes,
       stops: change.stops,
+      localPins: moved || JSON.stringify(ride.stops ?? []) !== JSON.stringify(change.stops)
+        ? ride.localPins?.filter(p => p.index === 0) : ride.localPins,
       reviewFare: ride.reviewFare || moved || JSON.stringify(ride.stops ?? []) !== JSON.stringify(change.stops),
       ...(moved ? { destinationPoint: undefined, destinationPlaceId: undefined } : {}),
     },

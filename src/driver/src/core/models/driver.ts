@@ -1,5 +1,7 @@
 import type { Ride } from './rides'
 
+export const maxStops = 8
+
 export type Permissions = {
   viewJobs: boolean
   acceptJobs: boolean

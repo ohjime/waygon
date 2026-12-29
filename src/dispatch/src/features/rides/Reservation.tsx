@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Draft, Reservation as Record } from '../../core/models/rides.ts'
-import { serviceFor } from '../../core/models/customer.ts'
+import { importedQuote, serviceFor } from '../../core/models/customer.ts'
 import { ReservationMap } from './ReservationMap.tsx'
 import { useTripRoute } from './useTripRoute.ts'
 import { ReservationContact, ReservationPricing } from './ReservationFields.tsx'
@@ -53,7 +53,7 @@ function Editor({
   }, [edit, ride, form])
   const { booking, driverId, version } = edit ?? ride
   const { references, book } = useDesk()
-  const route = useTripRoute(booking, ride.placePoints, true)
+  const route = useTripRoute(booking, ride.placePoints, ride)
   const { save, cancel, uncertain, error, clearError } = useSave(
     props,
     !!edit,
@@ -96,6 +96,11 @@ function Editor({
     show({ type, ride })
   }
   const service = serviceFor(booking, references?.services)
+  const fixedImport = ride.source?.startsWith('Trip CSV') && ride.fare?.source === 'Fixed CSV fare' &&
+    booking.serviceId === ride.booking.serviceId && JSON.stringify(booking.rates) === JSON.stringify(ride.booking.rates)
+  const quote = fixedImport
+    ? importedQuote(booking, references?.accounts.find((a) => a.id === booking.accountId), service)
+    : booking
   const stale = version !== ride.version || (confirm && confirm.version !== ride.version)
   const locked = saving || !!stale || !!uncertain
   const canCancel = ['scheduled', 'en_route', 'arrived'].includes(ride.progress)
@@ -171,7 +176,13 @@ function Editor({
             <ReservationContact {...fields} locked={locked} />
             <Pickup {...fields} saved={ride.booking} />
           </fieldset>
-          <ReservationMap route={route} booking={booking} />
+          <ReservationMap
+            progress={ride.progress}
+            route={route}
+            booking={booking}
+            driver={ride.driverId && !ride.archived && ride.progress !== 'completed' && ride.progress !== 'canceled'
+              ? driver : undefined}
+          />
           <fieldset key={'service-' + version + '-' + formKey} className="ow-res-service" disabled={locked}>
             <h3>
               <Icon name="gear" size={15} />
@@ -290,14 +301,14 @@ function Editor({
           </button>
           <hr />
           {!edit && (
-            <button type="button" onClick={() => book(repeatBooking(ride, false))}>
+            <button type="button" onClick={() => book(repeatBooking({ ...ride, booking: quote }, false))}>
               Book a Copy
             </button>
           )}
           {!edit && service?.data.roundTrip && ride.booking.destination && (
             <button
               type="button"
-              onClick={() => book(repeatBooking({ ...ride, routeEstimate: route.estimate }, true))}
+              onClick={() => book(repeatBooking({ ...ride, booking: quote, routeEstimate: route.estimate }, true))}
             >
               Book Return Trip
             </button>
@@ -431,7 +442,7 @@ function Editor({
         ) : (
           <Quote
             rideId={ride.id}
-            booking={booking}
+            booking={quote}
             booked={ride.fare?.pendingEstimate ? undefined : ride.fare?.charges.total}
             reviewFare={ride.billing === 'open' && ride.reviewFare && !ride.fare?.pendingEstimate}
             route={route}

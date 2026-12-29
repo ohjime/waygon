@@ -1,6 +1,7 @@
 import type { components } from '../generated/api'
 import { edmontonTime } from '../models/pickup'
 import { nextStage } from '../models/rides'
+import { maxStops } from '../models/driver'
 
 type Wire = components['schemas']
 
@@ -309,7 +310,7 @@ export function createMockRides(driverId = 'mock-driver') {
         ) {
           ride.stopsDone++
         } else if (change.action === 'update') {
-          if (!change.destination?.trim() || change.stops?.some((s) => !s.address.trim()))
+          if (!change.destination?.trim() || (change.stops?.length ?? 0) > maxStops || change.stops?.some((s) => !s.address.trim()))
             return invalid('Check the addresses.')
           ride.reviewFare ||=
             ride.destination !== change.destination ||

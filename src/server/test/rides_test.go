@@ -335,6 +335,50 @@ func TestRaceAndReassignment(t *testing.T) {
 	}
 }
 
+func TestDriverPresenceReadFailureIsRetryable(t *testing.T) {
+	db := testDatabase(t)
+	driver := account(t, db, "D1")
+	p := rides.Presence{Online: true, PresenceVersion: 1, ExpectedDriverID: driver.id}
+	// Fail only the presence lookup in this private, disposable schema.
+	if _, err := db.Exec("ALTER TABLE fleet_members RENAME COLUMN preferences TO paused_preferences"); err != nil {
+		t.Fatal(err)
+	}
+	driver.call(t, "POST", presencePath, p, 503)
+	if _, err := db.Exec("ALTER TABLE fleet_members RENAME COLUMN paused_preferences TO preferences"); err != nil {
+		t.Fatal(err)
+	}
+	driver.call(t, "POST", presencePath, p, 200)
+	p.PresenceVersion = 2
+	p.ExpectedDriverID = "different-driver"
+	driver.call(t, "POST", presencePath, p, 403)
+}
+
+func TestEightIntermediateStopsExcludePickupAndDestination(t *testing.T) {
+	db := testDatabase(t)
+	web, driver := account(t, db, "dispatch"), account(t, db, "D1")
+	settings := web.settings(t)
+	settings.Permissions.UpdateDetails = true
+	web.configure(t, settings)
+	b := guestBooking(driver.id)
+	for range 8 {
+		b.Booking.Stops = append(b.Booking.Stops, core.Stop{Address: "Sample stop"})
+	}
+	id := web.book(t, b)
+	web.call(t, "POST", webAPI+"quote", b.Booking, 200)
+	request := rides.ChangeTrip{DriverRevision: rides.DriverRevision{Revision: revision(1)}, Action: "update", Confirm: true, Destination: b.Booking.Destination, Stops: b.Booking.Stops, Notes: "Sample correction"}
+	driver.call(t, "POST", driverPath+id+"/actions", request, 200)
+	b.RequestID = rand.Text()
+	b.Booking.Stops = append(b.Booking.Stops, core.Stop{Address: "Extra stop"})
+	web.call(t, "POST", dispatchPath, b, 422)
+	web.call(t, "POST", webAPI+"quote", b.Booking, 422)
+	request.Revision = revision(2)
+	request.Stops = b.Booking.Stops
+	driver.call(t, "POST", driverPath+id+"/actions", request, 422)
+	if len(web.details(t, id).Booking.Stops) != 8 {
+		t.Fatal("driver edit exceeded stop cap")
+	}
+}
+
 func TestBookingValidationAndPresence(t *testing.T) {
 	db := testDatabase(t)
 	web, driver := account(t, db, "dispatch"), account(t, db, "D1")
@@ -389,8 +433,10 @@ func TestBookingValidationAndPresence(t *testing.T) {
 	}
 	driver.call(t, "POST", presencePath, rides.Presence{Online: true, PresenceVersion: 5, ExpectedDriverID: driver.id}, 200)
 	driver.call(t, "POST", claim, rides.DriverRevision{Revision: revision(1), ExpectedDriverID: driver.id}, 200)
-	if !strings.Contains(string(web.call(t, "POST", "/api/dispatch/guests/search", map[string]string{"query": "555"}, 200)), "P1") {
-		t.Fatal("guest lookup")
+	for _, q := range []string{"555", "5550100", "555 0100"} {
+		if !strings.Contains(string(web.call(t, "POST", "/api/dispatch/guests/search", map[string]string{"query": q}, 200)), "P1") {
+			t.Fatal("guest lookup", q)
+		}
 	}
 }
 

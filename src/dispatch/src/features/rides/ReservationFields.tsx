@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Booking, Reservation } from '../../core/models/rides.ts'
 import { money } from '../../core/models/display.ts'
+import { maxStops } from '../../core/models/map.ts'
 import { emptyRates } from '../../core/models/rates.ts'
 import { serviceFor } from '../../core/models/customer.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
@@ -88,16 +89,21 @@ export function ReservationPricing({
           Pricing
           <RateType value={rates} set={(rates) => change({ rates, hourly: undefined })} />
           <small>
-            {booking.rates ? 'Override' : (ride.fare?.source ?? 'Service rates')} · {ride.billing}
+            {booking.rates && ride.fare?.source !== 'Fixed CSV fare' ? 'Override' : (ride.fare?.source ?? 'Service rates')} · {ride.billing}
           </small>
         </h3>
-        {ride.billing !== 'open' && <p>Trip corrections won’t change the settled fare or billing history.</p>}
+        {ride.billing !== 'open' && <p>Trip corrections won’t change the recorded fare or billing history.</p>}
         <Pricing
           key={(booking.serviceId ?? '') + rates.mode}
           value={rates}
           set={(rates) => change({ rates, hourly: undefined })}
         >
-          <Payment booking={booking} change={change} />
+          <Payment
+            booking={booking}
+            change={change}
+            historical={ride.fare?.source === 'Fixed CSV fare' && booking.payment === ride.booking.payment &&
+              booking.accountId === ride.booking.accountId && booking.serviceId === ride.booking.serviceId}
+          />
         </Pricing>
         <Surcharges booking={booking} change={change} />
         {ride.fare && !ride.fare.pendingEstimate && (
@@ -129,10 +135,10 @@ export function ReservationPricing({
             <button
               className="desk-link"
               type="button"
-              disabled={(booking.stops?.length ?? 0) >= 12}
+              disabled={(booking.stops?.length ?? 0) >= maxStops}
               onClick={addStop}
             >
-              + Add stop
+              {(booking.stops?.length ?? 0) >= maxStops ? '8 stop limit' : '+ Add stop'}
             </button>
             <button className="desk-link" type="button" aria-expanded={pins} onClick={() => showPins(!pins)}>
               {pins ? 'Hide pin editor' : 'Edit route pins'}

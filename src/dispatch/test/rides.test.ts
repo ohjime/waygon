@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { routeLocations, frame, project } from '../src/core/models/map.ts'
+import { routeLocations, frame, project, driverPin, tripDirections } from '../src/core/models/map.ts'
+import { importedQuote, matchesCustomer, serviceFor } from '../src/core/models/customer.ts'
 import { createRideClient } from '../src/core/clients/rides.ts'
 import type { Board, RideRow } from '../src/core/models/rides.ts'
 import { createRideProvider } from '../src/core/providers/rides.ts'
@@ -20,7 +21,68 @@ import {
   timeZone,
 } from '../src/features/rides/format.ts'
 
+test('trip pins rotate around their actual tips with upright labels', () => {
+  const a = { x: 20, y: 80 }
+  assert.deepEqual(tripDirections([a, a]), ['down', 'up'])
+  assert.deepEqual(tripDirections([a, a, a]), ['down', 'up', 'left'])
+  assert.deepEqual(tripDirections([a, { x: 12, y: 65 }]), ['up', 'down'])
+  assert.deepEqual(tripDirections([a, { x: 110, y: 85 }]), ['down', 'down'])
+})
+
 const now = '2026-12-31T23:49:59-07:00'
+
+test('a driver reconnecting before GPS resumes is online at a clearly marked last known point', () => {
+  const fix = { latitude: 53.5, longitude: -113.5, sampledAt: now }
+  const driver = { id: 'd', name: 'Sample', vehicle: 'Van', online: true, busy: false, presenceVersion: 2 }
+  assert.equal(driverPin(driver), undefined)
+  assert.equal(driverPin({ ...driver, lastLocation: fix, online: false })?.vehicle, 'last')
+  for (const busy of [true, false]) {
+    const stale = driverPin({ ...driver, busy, lastLocation: fix })
+    assert.equal(stale?.vehicle, busy ? 'busy' : 'available')
+    assert.match(stale!.title, /Last known/)
+    assert.equal(stale?.lastKnown, true)
+    assert.equal(driverPin({ ...driver, busy, location: fix })?.lastKnown, false)
+  }
+})
+
+test('customer search finds shared and formatted phone numbers without choosing a rider', () => {
+  const profiles = ['+1 (780) 555-0111', '7805550111', '780-555-0112'].map((phone, i) => ({
+    id: String(i), data: { name: 'Person ' + i, phone },
+  }))
+  for (const query of ['7805550111', '+1 780-555-0111', '(780) 555 0111', '5550111']) {
+    assert.deepEqual(profiles.filter(c => matchesCustomer(query, c)), profiles.slice(0, 2))
+  }
+  assert.deepEqual(profiles.filter(c => matchesCustomer('Person 2', c)), profiles.slice(2))
+  assert.equal(matchesCustomer('A780', profiles[1]), false)
+})
+
+test('imported trips use current pricing for quotes and copies while keeping their original fixed snapshots', () => {
+  const service = { id: 'wheelchair', data: { name: 'Edmonton wheelchair', accountInvoices: true } }
+  const payer = { id: 'payer', data: { settlementMethods: ['Invoice'] } }
+  const booking = {
+    ...newDraft(now).booking, accountId: payer.id, service: ' Edmonton Wheelchair ',
+    rates: { mode: 'flat' as const, base: 3119, minimum: 0, distance: 0, duration: 0, unit: 'km' as const,
+      interval: 1, waiting: 0, grace: 0, extraPassenger: 0, tax: 0, tip: 0 },
+  }
+  const match = serviceFor(booking, [service])
+  assert.equal(match, service)
+  assert.equal(serviceFor({ ...booking, serviceId: 'archived' }, [service]), undefined)
+  const next = importedQuote(booking, payer, match)
+  assert.equal(next.serviceId, 'wheelchair')
+  const long = { ...booking, durationMinutes: 10081 }
+  assert.equal(importedQuote(long, payer, match).durationMinutes, undefined)
+  assert.equal(long.durationMinutes, 10081)
+  assert.equal(importedQuote({ ...long, durationMinutes: 10080 }, payer, match).durationMinutes, 10080)
+  assert.equal(next.payment, 'Invoice')
+  assert.equal(next.accountId, payer.id)
+  assert.equal(next.rates, undefined)
+  assert.equal(booking.rates.base, 3119)
+  assert.equal(booking.payment, 'External')
+  const personal = importedQuote({ ...booking, accountId: undefined }, undefined, match)
+  assert.equal(personal.payment, 'External')
+  assert.equal(personal.accountId, undefined)
+  assert.equal(personal.rates, undefined)
+})
 
 test('pickup times use the supplied fleet offset, including midnight, noon and a year rollover', () => {
   assert.equal(rideDay(now), 'Thu, December 31')
@@ -266,6 +328,8 @@ test('Google route requests preserve stop order and omit free-form passenger dat
   assert.deepEqual(routeLocations(stops), [{ placeId: 'place_one' }, pin, { placeId: 'place_three' }])
   assert.equal(routeLocations([stops[0], { address: 'manual' }, stops[2]]), null)
   assert.equal(routeLocations([stops[0]]), null)
+  assert.equal(routeLocations(Array(10).fill(stops[0]))?.length, 10)
+  assert.equal(routeLocations(Array(11).fill(stops[0])), null)
 })
 
 test('a local road detour fits the compact reservation map', () => {

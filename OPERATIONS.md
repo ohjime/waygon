@@ -2,7 +2,7 @@
 
 ## Quote a trip before booking
 
-Open **New Booking**, select the pickup and destination from the suggestions, and choose a service. Add any stops in travel order. Distance and driving time appear below the addresses when directions are available. Changing a stop recalculates both. The optional **External Trip ID** is between the pickup date and pickup address. **Get Quote** shows the estimated fare and trip time before you enter a name, phone number or driver. Adjust the service, passenger count or rates and quote again. A quote never books a trip or uses a coupon.
+Open **New Booking**, select the pickup and destination from the suggestions, and choose a service. Add up to eight intermediate stops in travel order. Pickup and destination are separate. Distance and driving time appear below the addresses when directions are available. Changing a stop recalculates both. The optional **External Trip ID** is between the pickup date and pickup address. **Get Quote** shows the estimated fare and trip time before you enter a name, phone number or driver. Adjust the service, passenger count or rates and quote again. A quote never books a trip or uses a coupon.
 
 Cancel, ×, Escape and a click outside a filled-in **New Booking** ask whether to discard the draft. This includes copies, returns and bookings opened from a customer or account. **Keep editing** returns to the form. **Discard draft** clears only that draft.
 
@@ -10,7 +10,7 @@ Cancel, ×, Escape and a click outside a filled-in **New Booking** ask whether t
 
 ## Assign a trip
 
-Use the green plus, select the passenger or enter a guest, and choose a service. Confirm the pickup time in Edmonton, pickup, stops, destination and fare. Select a driver to assign the ride as it is booked. A pending clock means that Dispatch is waiting for the Driver app to acknowledge the change. An offline driver can still have assigned rides.
+Use the green plus, select the passenger or enter a guest, and choose a service. Confirm the pickup time in Edmonton, pickup, stops, destination and fare. The passenger search accepts a formatted phone number. If several people share it, select the right person. Use **Pick A Driver** to search by driver or vehicle, then tap the driver or use the arrow keys and Enter. A pending clock means that Dispatch is waiting for the Driver app to acknowledge the change. An offline driver can still have assigned rides.
 
 To assign a vehicle, select a driver on the map or in **Drivers**. In **Public Profile → Vehicle**, select an active vehicle and save. **Add a vehicle** links another one without switching the current selection. You can also set the assigned driver in **Vehicles**. The first active assignment supplies a vehicle for the driver. End an active shift before changing the vehicle in use.
 
@@ -20,13 +20,13 @@ On a phone, select an icon in the collapsed rail to open its submenu on the righ
 
 ## Open a reservation
 
-Choose a suggestion in **Pickup Location**, **Destination** or a stop. Matches can appear anywhere in the result. The field fills in the full label and the map uses the selected place ID. Editing the text removes its link until you select another suggestion. For a business, enter a recognizable search term or add **Driver's Notes** with the entrance and pickup instructions. Outside the open trip, a driver or report may show your original words. The driver's Google Maps link includes the place ID.
+Enter at least three characters in **Pickup Location**, **Destination** or a stop. Google suggestions start after a 350 ms pause. Choose a suggestion. Matches can appear anywhere in the result. The field fills in the full label and the map uses the selected place ID. Editing the text removes its link until you select another suggestion. Waygon saves selected civic addresses and matched Edmonton venue names with their addresses. For a business available only from Google, select the linked address in the rides table or open its reservation to retrieve the live name. Loading, scrolling and refreshing the table never request places or routes. Offline drivers and exports receive the words you entered, with an ellipsis for a partial name. Use **Driver's Notes** for entrance and pickup instructions. The driver's Google Maps link includes the place ID.
 
 **Update** is gray until you edit the trip. Undo all edits to turn it gray again. Close, ×, Escape and the shaded area open **Unsaved changes** when there are edits. Choose **Go back**, **Discard changes** or **Update**. If a newer version arrived, review it before reapplying your edits.
 
 Dispatchers can correct trip details even after completion or cancellation. An active or completed ride must retain a driver and each completed stop needs an entry. Corrections to closed or void trips leave the fare and billing history intact. Editing a trip does not change the customer's profile.
 
-Select a row in **Rides**. The map opens automatically. A letter marks each linked endpoint and numbers mark intermediate stops. A complete set of linked stops gives a driving route when directions are available. Plain text alone cannot identify a pin reliably. Choose a suggestion or place a pin in **Actions → Pricing & stops**. Selecting a map provider belongs in **Settings → Integrations**. Google Maps is the default. The Edmonton development map requires an explicit selection.
+Select a row in **Rides**. The map opens automatically. **A** marks pickup, **B** marks drop-off and numbers mark intermediate stops. A dot under each tip marks the coordinate. Overlapping pins can turn to keep their labels visible. Where the road ends short of a pin, a dashed link shows the gap. It does not add driving distance. On an active assigned trip the car is green when scheduled, yellow en route, orange on arrival and coral in progress. Offline cars are gray. Check the location timestamp under the map. A driver update moves the marker without requesting a new route. A complete set of linked stops gives a driving route when directions are available. A missing import pin may have an approximate match in the Edmonton index. For a missing destination, Waygon can also match the same rider’s pickup at that full address. The caption identifies an approximate pin. Otherwise the map tells you which endpoint needs attention. Choose a suggestion or place a pin in **Actions → Pricing & stops**. Selecting a map provider belongs in **Settings → Integrations**. Google Maps is the default. The Edmonton development map requires an explicit selection.
 
 To see the map without opening a reservation, use **Settings → Integrations → Preview Google Maps**. The sample uses two fixed points in Edmonton and the same [labelled road map](https://developers.google.com/maps/documentation/javascript/maptypes) and route display as a reservation. The preview uses the configured Google Maps and Routes quotas. It creates no booking and requires no settings change. Google attribution identifies the live map. City of Edmonton attribution identifies the offline development view.
 
@@ -53,11 +53,13 @@ Zones can contain multiple shapes and postal areas. A pickup on a boundary is in
 
 ## Services and drivers
 
+Review newly imported services under **Pricing → Service Levels**. They start at CAD $25 flat, hidden from public booking requests. The service rate covers personal bookings. Edit the service and account rate group for a particular payer. **Get Quote** compares today's rates with the original imported fare without changing it. See [trip imports](docs/trip-import.md#pricing-imported-services) for older services.
+
 - In **Basic**, configure rates, fees, capacity, custom ride questions, booking windows and return trips. Set hourly pricing only if the service uses it. Reorder services with the handle or the Up and Down keys on the handle.
 - In **Vehicles**, choose the allowed types and required equipment. The vehicle needs enough seats and every checked feature. Verify the driver's selected vehicle before assignment. The same requirements apply to claims.
 - In **Vehicles** on the main rail, select a vehicle to change its status. End an active shift before taking its vehicle out of service.
 - Optional metered fares require Driver pricing permissions. When a service asks for a passenger count and the number differs from the reservation, Dispatch must review the charge. Leave commissions at the agreed fleet settings until the owner settles the policy.
-- Driver 0.2 can share foreground locations. A gray pin shows the last shared position and timestamp. It does not imply the driver is online or nearby. Suspension clears the pin. The app never requests background location.
+- Drivers can opt in to foreground location sharing. Online cars are green, including busy drivers marked with an orange badge. A dashed outline means the last fix has aged out. An offline driver with a previous position appears in gray. Check the timestamp before relying on it. Suspension clears the pin. The app never requests background location.
 
 ## Customers, corporate accounts and requests
 
@@ -74,7 +76,7 @@ Customers marked as registered have locked identity and contact fields. Only an 
 ## Billing, reports and communication
 
 - Review flagged charges in Billing. Select eligible charges for one account and period before issuing an invoice. Open the invoice to review line items, due date, payment reference and payment status. Use monthly presets or a custom range.
-- **Reports** shows the last six complete Sunday–Saturday weeks in the report time zone. Revenue uses billed charges by pickup date, including recorded cancellation fees. New and returning customer counts use linked customers with completed rides. Each week offers separate ride and driver revenue CSVs.
+- **Reports** shows the last six complete Sunday–Saturday weeks in the report time zone. Revenue uses billed charges by pickup date, including recorded cancellation fees. A completed trip can have a fare without proof of payment. The weekly view lists excluded import fares separately. **Billing → Settled** identifies payments confirmed by the export with unknown original payment dates. New and returning customer counts use linked customers with completed rides. Each week offers separate ride and driver revenue CSVs.
 - To choose another period, set **Start** and **End**, select **Ride Summary** or **Driver Summary** and choose **Custom Report (CSV)**. Each generated report is saved. **View Report History** opens the latest 250 snapshots for review or download.
 - Select a driver to view **Commissions**, **Ratings** or **Reports**. Commission changes apply to future fare closures. Driver reports export ride history and recorded online sessions. Online tracking starts with this release.
 - **Settings → Banking** stores a local institution label, last four digits and reconciliation email. Account changes and transfers belong in the Stripe dashboard. With an enabled connection and appropriate provider permissions, the page also retrieves account requirements and recent payouts. Billing retrieves Stripe disputes separately from local records. Reading these lists cannot settle a trip.

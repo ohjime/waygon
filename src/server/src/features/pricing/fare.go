@@ -214,7 +214,7 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 	if d.Corporate && q.AccountID == "" {
 		return f, core.Invalid("Select a corporate account for this service.")
 	}
-	if q.Payment == "Invoice" && !d.Corporate {
+	if q.Payment == "Invoice" && (q.AccountID == "" || (!d.Corporate && !d.AccountInvoices)) {
 		return f, core.Invalid("Invoicing requires a corporate service and account.")
 	}
 	if q.CustomerID != "" {

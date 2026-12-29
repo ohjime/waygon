@@ -1,5 +1,5 @@
 import { serviceFor } from '../../core/models/customer.ts'
-import { linkedPin } from '../../core/models/places.ts'
+import { maxStops } from '../../core/models/map.ts'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
 import { useState } from 'react'
 import type { Booking, Point, Stop } from '../../core/models/rides.ts'
@@ -33,7 +33,7 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
             key: String(i),
             title: stop.address,
             point: stop.point,
-            color: !i ? '#478337' : i === stops.length - 1 ? '#c44e46' : '#176082',
+            stop: true,
             text: !i ? 'A' : i === stops.length - 1 ? 'B' : String(i),
           },
         ],
@@ -71,8 +71,9 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
         ) : localMaps ? (
           <StreetMap
             compact
+            trip
             label="Reservation map"
-            route={route?.points}
+            route={route}
             pins={pins}
             reset={key}
             caption={
@@ -91,38 +92,6 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
         )}
       </div>
     </>
-  )
-}
-
-function DriverLabels({ booking, change }: Props) {
-  const ids = booking.landmarkIds
-  if (!ids?.length) return null
-  function field(name: string, id: string | undefined, address: string | undefined, edit: (value: string) => void) {
-    if (!id || !ids?.includes(id)) return null
-    return (
-      <label className="ow-book-field" key={name}>
-        {name} label for driver
-        <input
-          maxLength={300}
-          placeholder="Optional name or entrance"
-          value={address === linkedPin ? '' : address ?? ''}
-          onChange={(e) => edit(e.target.value.trimStart() || linkedPin)}
-        />
-      </label>
-    )
-  }
-  return (
-    <details className="ow-driver-labels">
-      <summary>Driver location labels</summary>
-      <p>Use a familiar name for offline directions and exports. The map pin stays the same.</p>
-      {field('Pickup', booking.pickupPlaceId, booking.pickup, (pickup) => change({ pickup }))}
-      {booking.stops?.map((stop, i, stops) =>
-        field('Stop ' + (i + 1), stop.placeId, stop.address, (address) =>
-          change({ stops: stops.map((s, j) => i === j ? { ...s, address } : s) }),
-        ),
-      )}
-      {field('Destination', booking.destinationPlaceId, booking.destination, (destination) => change({ destination }))}
-    </details>
   )
 }
 
@@ -281,16 +250,15 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
           </>
         )}
       </div>
-      <DriverLabels booking={booking} change={change} />
       {!saved && (
         <div className="ow-route-actions">
           <button
             className="desk-link"
             type="button"
-            disabled={stops.length >= 12}
+            disabled={stops.length >= maxStops}
             onClick={() => update({ stops: [...stops, { address: '' }] })}
           >
-            + Add stop
+            {stops.length >= maxStops ? '8 stop limit' : '+ Add stop'}
           </button>
           {booking.destination && (
             <button className="desk-link" type="button" onClick={swap}>

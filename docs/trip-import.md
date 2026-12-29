@@ -58,13 +58,17 @@ Refresh Dispatch after a successful commit. Running the preview again should sho
 | `ride_id`, `ride_external_id` | The source ride ID identifies retries. Waygon assigns a reservation number. The searchable external trip ID uses the separate external ID when present, otherwise the source ID. |
 | `customer_name`, `customer_phone`, `customer_email` | Reuse a customer by normalized phone or case-insensitive email. A shared email with conflicting phone numbers stops the file. Create an unregistered customer when missing. If the customer fields are all empty, try the passenger name and phone custom fields. |
 | `driver_identifier`, `driver_name`, `driver_phone`, `driver_email` | Match the driver reference or contact details. New drivers get pending fleet profiles and offline roster entries. They receive no login, credentials or invitation. Later provisioning with the pending username keeps the driver's trip history. |
-| `account_id`, `account_name` | Match by reference or account name. Create a missing account with the usual Invoice settlement option and no special rate group. A blank account leaves the trip retail. The payer belongs to that trip. Existing rates, profiles and permanent customer memberships stay unchanged. |
+| `account_id`, `account_name` | Match by reference or account name. Create a missing account with the usual Invoice settlement option. The service can have a rate for this payer. A blank account leaves the trip retail. The payer belongs to that trip. Existing rates, profiles and permanent customer memberships stay unchanged. |
 | `ride_pickupDate`, other ride dates | Timestamps with an offset preserve the instant. A time without an offset uses America/Edmonton. Use ISO dates or month/day/year with a time. For a repeated hour supply an explicit offset. Source booking, acceptance, arrival, start and end times populate history when available. |
 | `ride_startAddr`, `ride_endAddr` | Dispatch shows the exported names and addresses. Assigned drivers receive the same labels on eligible trips. |
-| `ride_start_coordinate`, `ride_end_coordinate` | Optional fleet-owned JSON pairs in [latitude, longitude] order set the pickup and destination pins directly. The importer makes no Google requests and needs no place IDs. Blank values, `null`, `[]` and `[0,0]` leave the address unpinned. Malformed and out-of-range pairs stop the file. If only the destination coordinates exist, the pair also serves as its label. |
+| `ride_start_coordinate`, `ride_end_coordinate` | Optional fleet-owned JSON pairs in [latitude, longitude] order set the pickup and destination pins directly. The importer makes no Google requests and needs no place IDs. Blank values, `null`, `[]` and `[0,0]` leave the address unpinned. Malformed and out-of-range pairs stop the file. An unnamed endpoint with a valid destination point reads **Destination**. |
 | `ride_duration_minutes`, `ride_waiting_time_minutes`, `ride_kilometers` | Store the original decimal measurements. Waygon displays whole minutes and stores distance in whole metres, rounded to the nearest unit. |
 | `ride_transaction_total` and components | The total is the fixed fare. Preserve the supplied subtotal, discount, tax, tip, tolls, waiting and other surcharge amounts separately. Current service fees and special account rates do not apply. |
-| `ride_status` | Completed trips and `Payment Complete` enter closed history. Canceled trips and no-shows are void. `Unpaid` requires a driver and an end time. Unknown states stop the import. |
+| `ride_status` | Completed trips, `Paid` and `Payment Complete` enter closed history. Only specific payment evidence creates a settlement. Canceled trips and no-shows are void. `Unpaid` requires a driver and an end time. Unknown states stop the import. |
+
+### Missing destination pins
+
+The reservation and assigned Driver map mark a local address match as approximate. When the Edmonton civic and venue indexes cannot place an imported destination, Waygon can use the same rider's imported pickup at that exact full address. It checks up to 32 recent selections. At least three quarters must agree within 75 metres. An ambiguous result stays unpinned. These hints never become booking coordinates, zone selections or payment data. Neither the importer nor the trip table sends addresses to a geocoder.
 
 ## Legacy exports
 
@@ -78,17 +82,45 @@ Refresh Dispatch after a successful commit. Running the preview again should sho
 
 When later trips in the same file supply a missing email or phone, the importer can fill it in for a newly created rider or driver. Existing profiles stay unchanged. Each reservation retains the rider details from its own row.
 
-The importer keeps the exported pickup, destination, service name, passenger count, booking agent, booker and driver and dispatcher notes. It does not replay chat, import banking records, redeem coupons, queue messages, issue invoices, create ledger entries or collect payments. Completed imports show the fare on the reservation and in permitted driver history. Financial reports based on posted ledger entries remain separate.
+The importer keeps the exported pickup, destination, service name, passenger count, booking agent, booker and driver and dispatcher notes. It does not replay chat, store bank or payment identifiers, redeem coupons, queue messages, issue invoices, calculate historical commissions or collect money.
+
+## Pricing imported services
+
+A new import creates a missing service using `service_type`, or **Imported trip** for an empty value. A transaction total describes one ride and cannot establish a rate schedule. Each new service starts at **CAD $25 flat**, available to Dispatch only. It defaults to External and permits Invoice for an eligible account. Review capacity, equipment and rates in **Pricing → Service Levels** before relying on a quote.
+
+Personal bookings use the service rate. An active payer with no applicable rate gets a service and account rate group initialized from that service. Existing rates, linked groups and invoice permissions take precedence. **Get Quote** on a fixed import uses today's catalogue for comparison. The reservation and any billing entry retain the original charges.
+
+To preview missing services and rate groups for earlier imports, use the existing ride data. This command takes no file and leaves reservations and accounts unchanged.
+
+```sh
+bin/import-trips --ssh --pricing-only
+```
+
+Review the counts and add `--apply` to create the missing rules. Rerunning the preview should show zero new rules. Omit `--ssh` to work against the local release.
+
+## Payments and weekly revenue
+
+**Billing → Settled** gets one separate entry for a closed, completed import marked `Paid` or `Payment Complete` with a positive CAD total and no conflicting evidence. This includes Account and Invoice payments under the fleet's reconciliation policy. A payment method by itself cannot establish collection. Unknown methods, refunds, credits, unresolved prepayments, conflicts and explicit dispute or invoice references require review. The ledger reference preserves the method, including on older rows without an attached account. Waygon never creates an invoice from the payment label. A bank deposit ID alone establishes neither settlement nor invoice status. The reviewed export layout has transaction and prepayment fields but no explicit settlement timestamp, invoice reference or dispute state. Waygon labels the original payment date unknown. The audit time records when Waygon learned of the payment.
+
+**Reports** totals ledger charges by pickup date. A completed trip still counts as a ride when payment is unknown. The weekly view shows the count and amount of excluded closed import fares separately. `Unpaid` remains open for Dispatch review.
+
+For rides imported before ledger support, preview each original export using its original money units and legacy mode. For a legacy export in dollars, run
+
+```sh
+bin/import-trips --ssh --legacy --billing-only "$file"
+```
+
+Add `--cents` for integer cent exports. Confirm the totals and eligibility before adding `--apply`. This mode matches the latest receipt, version and saved total. It skips changed, archived, disputed, unconfirmed or already billed rides. Repeating a file cannot create a second ledger entry. The command never contacts a payment processor.
 
 ## Coordinates for earlier imports
 
-Ordinary retries skip trips imported by a release that ignored coordinates. Use the original export and the same currency and legacy options to preview a separate update. For example, for a legacy export in CAD dollars, run
+Ordinary retries leave earlier imports unchanged. The coordinate repair can restore both endpoints or just the missing one, including a missing destination on a ride that already has a pickup. Use the original export and the same currency and legacy options to preview a separate update. For example, for a legacy export in CAD dollars, run
 
 ```sh
 bin/import-trips --ssh --legacy --coordinates-only "$file"
 ```
 
-This mode never creates trips or contacts. It matches the original source ID and every previously imported field. It skips unmatched, open, archived or subsequently edited rides and never overwrites an existing map link. Omit the open-trip flags. After reviewing the counts, add `--apply` to record the pins and one audit entry per matching closed or void ride. It leaves fares, times, assignments and notifications alone. A second pass skips those same pins.
+This mode never creates trips or contacts. It matches the original source ID and every previously imported field. It skips unmatched, open, archived or subsequently edited rides and never overwrites an existing map link. Omit the open-trip flags. After reviewing the counts, add `--apply` to record the pins and one audit entry per matching closed or void ride. It leaves fares, times, assignments and notifications alone. A second pass skips those same pins. A matching Edmonton civic address may also provide an approximate display pin. That preview leaves pricing, addresses and saved coordinates unchanged.
 
 ## Errors and retries
 

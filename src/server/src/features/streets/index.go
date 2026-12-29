@@ -1,5 +1,5 @@
 // Package streets looks up Edmonton addresses and approximates driving routes
-// locally. Only public civic addresses and road geometry enter this index.
+// locally. Only public civic addresses, named places and roads enter this index.
 package streets
 
 import (
@@ -39,6 +39,7 @@ type edge struct {
 type Index struct {
 	date      string
 	addresses []address
+	venues    []address
 	roads     []road
 	edges     [][]edge
 }
@@ -58,7 +59,7 @@ func Load(path string) (*Index, error) {
 }
 
 var punctuation = strings.NewReplacer(".", "", ",", " ", "-", " ", "–", " ", "—", " ", "’", "", "'", "")
-var streetTypes = map[string]string{"STREET": "ST", "AVENUE": "AVE", "BOULEVARD": "BLVD", "DRIVE": "DR", "ROAD": "RD", "CRESCENT": "CRES", "PLACE": "PL", "TRAIL": "TR", "COURT": "CRT", "TERRACE": "TERR", "PARKWAY": "PKWY", "CIRCLE": "CIR", "SQUARE": "SQ"}
+var streetTypes = map[string]string{"NORTHWEST": "NW", "NORTHEAST": "NE", "SOUTHWEST": "SW", "SOUTHEAST": "SE", "STREET": "ST", "AVENUE": "AVE", "BOULEVARD": "BLVD", "DRIVE": "DR", "ROAD": "RD", "CRESCENT": "CRES", "PLACE": "PL", "TRAIL": "TR", "COURT": "CRT", "TERRACE": "TERR", "PARKWAY": "PKWY", "CIRCLE": "CIR", "SQUARE": "SQ"}
 
 func key(raw string) string {
 	fields := strings.Fields(punctuation.Replace(strings.ToUpper(raw)))
@@ -89,6 +90,13 @@ const maxIndexBytes = 40 << 20
 func validCoordinate(lat, lon int) bool {
 	return lat > 53000000 && lat < 54000000 && lon > -114500000 && lon < -112500000
 }
+func parsePoint(pair string) (Point, bool) {
+	a, b, _ := strings.Cut(pair, ",")
+	lat, e1 := strconv.Atoi(a)
+	lon, e2 := strconv.Atoi(b)
+	return point(lat, lon), e1 == nil && e2 == nil && validCoordinate(lat, lon)
+}
+
 func read(reader io.Reader) (*Index, error) {
 	invalid := errors.New("invalid street index")
 	bounded := &io.LimitedReader{R: reader, N: maxIndexBytes + 1}
@@ -126,10 +134,8 @@ func read(reader io.Reader) (*Index, error) {
 			if len(fields) != 3 || len(fields[2]) > 600 || len(idx.addresses) >= 450000 {
 				return nil, invalid
 			}
-			a, b, _ := strings.Cut(fields[1], ",")
-			lat, e1 := strconv.Atoi(a)
-			lon, e2 := strconv.Atoi(b)
-			if e1 != nil || e2 != nil || !validCoordinate(lat, lon) {
+			p, ok := parsePoint(fields[1])
+			if !ok {
 				return nil, invalid
 			}
 			name := fields[2]
@@ -143,7 +149,7 @@ func read(reader io.Reader) (*Index, error) {
 			if idx.addresses == nil {
 				idx.addresses = make([]address, 0, 310000)
 			}
-			idx.addresses = append(idx.addresses, address{canonical, Place{Address: name, Point: point(lat, lon)}})
+			idx.addresses = append(idx.addresses, address{canonical, Place{Address: name, Point: p}})
 		case "R":
 			if len(fields) != 5 || len(fields[3]) > 560 || (fields[1] != "0" && fields[1] != "1") || len(idx.roads) >= 65000 {
 				return nil, invalid

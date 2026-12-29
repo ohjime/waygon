@@ -1,9 +1,15 @@
 /// <reference types="google.maps" />
-import { linkedPin, type PlaceText } from '../models/places.ts'
+import type { PlaceText } from '../models/places.ts'
 import type { PlacePoint } from '../models/rides.ts'
 
 type Places = () => Promise<google.maps.PlacesLibrary>
-type Selection = { label?: string; point?: PlacePoint; pending?: Promise<void>; readers: number }
+type Selection = {
+  label?: string
+  point?: PlacePoint
+  pending?: Promise<void>
+  wantsLabel?: boolean
+  readers: number
+}
 
 function predictionText(p: google.maps.places.PlacePrediction) {
   const label = p.text.text.trim()
@@ -33,16 +39,20 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     if (row) displayed.set(id, entry)
     else selected.set(id, entry)
     if (prediction) entry.label ??= predictionText(prediction).label
+    if (landmark) entry.wantsLabel = true
     if (entry.pending || (entry.point && (!landmark || entry.label))) return entry
-    const fetch = async () => {
+    let finished = false
+    const fetch = async (): Promise<void> => {
       const place = prediction ? prediction.toPlace() : new (await library()).Place({ id })
       // An autocomplete business result may only include the street name.
       // Get the numbered address in the same call as its coordinates.
-      const fields = !landmark ? ['location'] : prediction
+      const withLabel = entry.wantsLabel
+      const fields = !withLabel ? ['location'] : prediction
         ? ['location', 'formattedAddress']
         : ['location', 'displayName', 'formattedAddress']
       await place.fetchFields({ fields })
-      if (landmark) {
+      if (finished) return
+      if (withLabel) {
         const name = prediction?.mainText?.text.trim() || place.displayName?.trim() || prediction?.text.text.split(',')[0].trim()
         const address = place.formattedAddress?.trim()
         if (address) entry.label = name && !address.startsWith(name) ? name + ', ' + address : address
@@ -57,6 +67,10 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
           fetchedAt: new Date().toISOString(),
         }
       }
+      // The table may mount after a coordinates-only map request has left.
+      // Join it when possible, then ask for the name only if it is missing.
+      if (!withLabel && entry.wantsLabel && !entry.label &&
+          (selected.get(id) === entry || displayed.get(id) === entry)) await fetch()
     }
     // A provider outage cannot hold a dispatcher's save open indefinitely.
     let timer: ReturnType<typeof setTimeout>
@@ -66,6 +80,7 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     entry.pending = Promise.race([fetch(), timeout])
       .catch(() => {})
       .finally(() => {
+        finished = true
         clearTimeout(timer)
         entry.pending = undefined
       })
@@ -78,7 +93,7 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     // All visible occurrences of an ID share one request, including return
     // trips. Releasing the last cell drops its reference, even after failure.
     showLandmark(id: string, show: (label?: string) => void) {
-      const entry = displayed.get(id) ?? resolve(id, true, undefined, true)
+      const entry = resolve(id, true, undefined, true)
       entry.readers++
       let active = true
       void Promise.resolve(entry.pending).then(() => {
@@ -127,15 +142,15 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
               /^(?:#|unit\s+|suite\s+)?\d/i.test(parts.label) &&
               !p.types.includes('establishment'))
           const landmark = !civic || parts.label.length > 300
-          // Keep a complete name supplied by dispatch for offline use. A
-          // partial query is neither an address nor a fleet location name.
+          // Retain only the dispatcher's text for an unmatched business. Mark
+          // a fragment explicitly. Resolve the complete live label by ID.
           const typed = input.trim()
           const ownName = typed.localeCompare(parts.main.text.trim(), 'en', { sensitivity: 'accent' }) === 0
           return [
             {
               ...parts,
               landmark,
-              stop: { placeId: p.placeId, address: !landmark ? parts.label : ownName ? typed : linkedPin },
+              stop: { placeId: p.placeId, address: !landmark ? parts.label : ownName || typed.length >= 300 ? typed : typed + '…' },
               choose: () => resolve(p.placeId, landmark, p),
             },
           ]

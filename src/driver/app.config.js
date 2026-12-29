@@ -3,16 +3,6 @@
 module.exports = ({ config }) => {
   const android = process.env.WAYGON_FIREBASE_ANDROID
   const ios = process.env.WAYGON_FIREBASE_IOS
-  // Only capability flags belong in the public manifest. The config plugin
-  // reads the SDK credentials at native prebuild time.
-  const maps = { android: !!process.env.WAYGON_MAPS_ANDROID, ios: !!process.env.WAYGON_MAPS_IOS }
-  if (maps.android || maps.ios) {
-    config = {
-      ...config,
-      extra: { ...config.extra, waygonMaps: maps },
-      plugins: [...(config.plugins ?? []), './dev/native-maps.cjs'],
-    }
-  }
   // Room constructs WorkManager's database by reflection before React starts.
   // R8 can keep the class name while stripping its no-argument constructor.
   const buildProperties = [

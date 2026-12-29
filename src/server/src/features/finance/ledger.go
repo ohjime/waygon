@@ -132,6 +132,7 @@ type BillingEvent struct {
 	At        time.Time `json:"at"`
 }
 type LedgerEntry struct {
+	ImportedPaid       bool `json:"importedPaid,omitempty" doc:"The export marked this ride paid. SettledAt is the Waygon import time."`
 	CheckoutOpen       bool `json:"checkoutOpen"`
 	CheckoutUnresolved bool `json:"checkoutUnresolved"`
 	core.Saved
@@ -248,7 +249,7 @@ func (s service) page(ctx context.Context, q LedgerFilter) (*core.Response[Ledge
 		return nil, core.Unavailable()
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT l.ride_id,l.version,coalesce(d.name,''),concat_ws(' ',r.booking#>>'{guest,firstName}',r.booking#>>'{guest,lastName}'),
- coalesce(r.fare->>'account',''),coalesce(l.account_id::text,''),l.method,r.pickup_at,l.charges,l.adjustments,l.commission,l.flags,l.approved_at,l.recorded_at,l.settled_at,
+ coalesce(r.fare->>'account',''),coalesce(l.account_id::text,''),l.method,r.pickup_at,l.charges,l.adjustments,l.commission,l.flags,l.approved_at,l.recorded_at,l.settled_at,l.imported_paid,
  l.reference,coalesce(l.invoice_id,''),l.payout_at,l.payout_ref,
  EXISTS(SELECT 1 FROM hosted_payments hp WHERE hp.ride_id=l.ride_id AND hp.live AND hp.state IN ('creating','open')),
  EXISTS(SELECT 1 FROM hosted_payments hp WHERE hp.ride_id=l.ride_id AND hp.live AND hp.state='creating' AND hp.created_at<now()-interval '48 hours'),
@@ -270,7 +271,7 @@ func (s service) page(ctx context.Context, q LedgerFilter) (*core.Response[Ledge
 	for rows.Next() {
 		var r LedgerEntry
 		var charges, adjustments, flags, dispute []byte
-		if rows.Scan(&r.ID, &r.Version, &r.Driver, &r.Passenger, &r.Account, &r.AccountID, &r.Method, &r.PickupAt, &charges, &adjustments, &r.Commission, &flags, &r.ApprovedAt, &r.RecordedAt, &r.SettledAt, &r.Reference, &r.InvoiceID, &r.PayoutAt, &r.PayoutRef, &r.CheckoutOpen, &r.CheckoutUnresolved, &dispute) != nil ||
+		if rows.Scan(&r.ID, &r.Version, &r.Driver, &r.Passenger, &r.Account, &r.AccountID, &r.Method, &r.PickupAt, &charges, &adjustments, &r.Commission, &flags, &r.ApprovedAt, &r.RecordedAt, &r.SettledAt, &r.ImportedPaid, &r.Reference, &r.InvoiceID, &r.PayoutAt, &r.PayoutRef, &r.CheckoutOpen, &r.CheckoutUnresolved, &dispute) != nil ||
 			json.Unmarshal(charges, &r.Charges) != nil || json.Unmarshal(adjustments, &r.Adjustments) != nil || json.Unmarshal(flags, &r.Flags) != nil || (len(dispute) > 0 && json.Unmarshal(dispute, &r.Dispute) != nil) {
 			return nil, core.Unavailable()
 		}

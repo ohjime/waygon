@@ -3,6 +3,7 @@ package streets
 import (
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,5 +85,29 @@ func TestPublicStreetIndex(t *testing.T) {
 	t.Logf("Three pins, %d points, %dm, %dmin in %s", len(r.Body.Points), r.Body.Meters, r.Body.Minutes, time.Since(start))
 	if r.Body.Meters < 8500 || r.Body.Meters > 30000 || r.Body.Minutes < 9 || r.Body.Minutes > 80 {
 		t.Fatal("implausible route")
+	}
+}
+
+func TestRouteTouchesSavedPinsWithoutChargingForAccess(t *testing.T) {
+	idx, err := read(strings.NewReader(header + "R\t0\t4\tMain\t53540000,-113500000,53540000,-113490000\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(pins []Point) RouteEstimate {
+		r, e := idx.route(t.Context(), &struct{ Body Directions }{Directions{pins}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return r.Body
+	}
+	road := []Point{point(53540000, -113499000), point(53540000, -113495000), point(53540000, -113491000)}
+	off := []Point{point(53540100, -113499000), point(53539900, -113495000), point(53540200, -113491000)}
+	before, after := call(road), call(off)
+	if before.Meters != after.Meters || before.Minutes != after.Minutes || len(before.AccessSegments) != 0 {
+		t.Fatal("changed the driving estimate")
+	}
+	if len(after.Points) != 7 || after.Points[0] != off[0] || after.Points[3] != off[1] || after.Points[6] != off[2] ||
+		!slices.Equal(after.AccessSegments, []int{0, 2, 3, 5}) {
+		t.Fatalf("pins or access geometry lost: %+v", after)
 	}
 }

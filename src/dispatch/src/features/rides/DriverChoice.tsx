@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react'
 import { match } from '../../core/models/display.ts'
 import type { Driver } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
+import { State } from '../../core/ui/Status.tsx'
 import { useSuggestionMenu } from '../../core/ui/useSuggestionMenu.ts'
 import { Icon } from './Icons.tsx'
 
@@ -24,9 +25,10 @@ export function DriverChoice({ allowUnassigned, drivers, driverId, assign }: Pro
     .filter((d) => match(query ?? '', d.name, d.vehicle))
     .map((d) => ({
       id: d.id,
-      text: [d.name, d.vehicle, d.online ? 'Online' : 'Offline'].filter(Boolean).join(' · '),
+      text: [d.name, d.vehicle].filter(Boolean).join(' · '),
+      status: !d.online ? 'offline' : d.busy ? 'busy' : 'online',
     }))
-  if (!query && allowUnassigned) options.unshift({ id: '', text: 'No driver assigned · ' + available })
+  if (!query && allowUnassigned) options.unshift({ id: '', text: 'No driver assigned · ' + available, status: '' })
   const menu = useSuggestionMenu(open, options.length)
   function close() {
     search(null)
@@ -48,9 +50,7 @@ export function DriverChoice({ allowUnassigned, drivers, driverId, assign }: Pro
             aria-label="Driver"
             ref={input}
             autoComplete="off"
-            placeholder={
-              open ? 'Search drivers or vehicles' : 'No driver assigned. Click to select a driver...'
-            }
+            placeholder={open ? 'Search drivers or vehicles' : 'No driver assigned. Search drivers or vehicles'}
             value={query ?? (selected?.name || (driverId ? 'Assigned driver' : ''))}
             aria-controls={open ? list : undefined}
             aria-expanded={open}
@@ -109,7 +109,8 @@ export function DriverChoice({ allowUnassigned, drivers, driverId, assign }: Pro
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => choose(d.id)}
             >
-              {d.text}
+              <span>{d.text}</span>
+              {d.status && <State value={d.status} />}
             </button>
           ))}
         </div>

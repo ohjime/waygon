@@ -114,8 +114,8 @@ export function LiveMap({ openDriver }: { openDriver: (id: string) => void }) {
             )}
           </div>
           <p>
-            {pins.length} of {drivers.length} shown on map · Green cars are available, orange cars are busy
-            and gray cars show the last shared position.
+            {pins.length} of {drivers.length} shown on map · Green cars are online. An orange dot means busy.
+            A dashed ring marks an older GPS fix. Gray cars are offline.
           </p>
         </aside>
       </div>

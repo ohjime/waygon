@@ -140,6 +140,7 @@ export type Board = {
 }
 export type Reservation = Ride &
   Draft & {
+    localPins?: { index: number; point: Point }[]
     fare?: Fare
     archived: boolean
     reviewFare: boolean

@@ -120,3 +120,26 @@ text"`
 		}
 	}
 }
+
+func TestPaymentEvidenceConflicts(t *testing.T) {
+	for _, record := range []struct {
+		prepaid, charged, settled, total string
+		cents, review                    bool
+	}{
+		{"", "", "", "25.00", false, false},
+		{"false", "false", "", "25.00", false, false},
+		{"true", "false", "", "25.00", false, true},
+		{"true", "0", "", "25.00", false, true},
+		{"true", "true", "no", "25.00", false, true},
+		{"true", "true", "yes", "25.00", false, false},
+		{"true", "24.00", "", "25.00", false, true},
+		{"true", "25", "", "25.00", false, false},
+		{"true", "2500", "", "2500", true, false},
+	} {
+		row := map[string]string{"ride_prepaid": record.prepaid, "ride_prepaid_charged": record.charged,
+			"ride_transaction_settled": record.settled, "ride_transaction_total": record.total}
+		if got := needsReview(func(key string) string { return row[key] }, record.cents); got != record.review {
+			t.Errorf("review=%v for %+v", got, record)
+		}
+	}
+}

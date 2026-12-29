@@ -11,7 +11,6 @@ import { Openings, Updates } from './Updates'
 import type { Shift } from './shift'
 import { nextStop } from '../../core/models/rides'
 import { usePosition } from './map/usePosition'
-import { hasMap } from './map/TripMap'
 
 type Props = {
   shift: Shift
@@ -72,7 +71,8 @@ export function Rides({ shift, mock, onExpired, repository, profile, settings, u
       ? state.available.find((r) => r.id === selected.id)
       : undefined
   if (selected && !item && state.saving !== selected.id) view(undefined)
-  const preview = assigned && hasMap(nextStop(assigned).station?.point, mock)
+  const target = assigned && nextStop(assigned)
+  const preview = target?.station?.point ?? target?.localPoint
   const location = usePosition(shift, active && !state.ending, foreground, !!preview)
   const now = state.updatedAt ?? 0
   const current = canView ? tab : 'My Rides'

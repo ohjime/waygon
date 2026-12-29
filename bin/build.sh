@@ -16,6 +16,10 @@ if [ -f env/map/edmonton-v2.gz ] && [ ! -L env/map/edmonton-v2.gz ]; then
     cp env/map/edmonton-v2.gz "$context/map/"
     chmod 644 "$context/map/edmonton-v2.gz"
 fi
+if [ -f env/map/edmonton-venues-v1.gz ] && [ ! -L env/map/edmonton-venues-v1.gz ]; then
+    cp env/map/edmonton-venues-v1.gz "$context/map/"
+    chmod 644 "$context/map/edmonton-venues-v1.gz"
+fi
 if [ -f env/map/postal-v1.zip ] && [ ! -L env/map/postal-v1.zip ]; then
     cp env/map/postal-v1.zip "$context/map/"
     chmod 644 "$context/map/postal-v1.zip"

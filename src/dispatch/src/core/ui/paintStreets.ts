@@ -1,6 +1,5 @@
 import { type Area, type Drawing, project, type View, type Size, type Ring, clamp } from '../models/map.ts'
-import type { Point } from '../models/rides.ts'
-import type { StreetMap } from '../repositories/operations.ts'
+import type { Directions, StreetMap } from '../repositories/operations.ts'
 
 const palette = ['#f7c966', '#fde2aa', '#fffef1', '#ffffff', '#ffffff']
 const tripPalette = ['#a8bad5', '#b7c8e0', '#e2e9f2', '#ffffff', '#ffffff']
@@ -44,7 +43,7 @@ export function paintStreets(
   size: Size,
   view: View,
   data: StreetMap | null,
-  route: Point[],
+  route: Directions | undefined,
   ring?: Ring,
   areas?: Area[],
   drawing?: Drawing,
@@ -58,8 +57,8 @@ export function paintStreets(
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   const labels: Label[] = []
-  const xy = (p: Point) => project(view, size, p)
-  const trip = route.length >= 2
+  const xy = (p: View['center']) => project(view, size, p)
+  const trip = (route?.points.length ?? 0) >= 2
   const colors = trip ? tripPalette : palette
   const layers = colors.map(() => new Path2D())
   for (const { name, coordinates: c, level } of data?.streets ?? []) {
@@ -146,15 +145,27 @@ export function paintStreets(
       ctx.stroke()
     }
   }
-  if (trip) {
-    ctx.beginPath()
-    route.forEach((p, i) => {
-      const { x, y } = xy(p)
-      if (!i) ctx.moveTo(x, y)
-      else ctx.lineTo(x, y)
+  if (trip && route) {
+    const access = new Set(route.accessSegments)
+    const roads = new Path2D()
+    const links = new Path2D()
+    const points = route.points.map(xy)
+    points.forEach(({ x, y }, i) => {
+      if (!i) return
+      const path = access.has(i - 1) ? links : roads
+      const a = points[i - 1]
+      path.moveTo(a.x, a.y)
+      path.lineTo(x, y)
     })
     ctx.lineWidth = 6
     ctx.strokeStyle = '#348effbb'
-    ctx.stroke()
+    ctx.stroke(roads)
+    if (access.size) {
+      ctx.lineWidth = 3
+      ctx.strokeStyle = '#2173d9'
+      ctx.setLineDash([4, 5])
+      ctx.stroke(links)
+      ctx.setLineDash([])
+    }
   }
 }

@@ -239,8 +239,21 @@
 .ow-book-override + h3 {
   margin: 12px 0 3px;
 }
-.ow-book-service > .ow-book-choice {
+.ow-book-service .ow-driver-choice {
   margin-bottom: 10px;
+}
+.ow-book-service .ow-driver-choice label {
+  margin: 0;
+}
+.ow-book-service .ow-driver-choice label svg {
+  top: 8px;
+}
+.ow-book-service .ow-driver-choice label > span::after {
+  bottom: 13px;
+}
+.ow-book-service .ow-driver-choice input {
+  padding: 5px 26px 5px 32px;
+  text-overflow: ellipsis;
 }
 .ow-book-foot {
   height: 42px;

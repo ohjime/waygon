@@ -171,7 +171,7 @@ type ChangeTrip struct {
 	Action      string      `json:"action" enum:"reject,cancel,update,stop"`
 	Confirm     bool        `json:"confirm"`
 	Destination string      `json:"destination,omitempty" maxLength:"300"`
-	Stops       []core.Stop `json:"stops,omitempty" nullable:"false" maxItems:"12"`
+	Stops       []core.Stop `json:"stops,omitempty" nullable:"false" maxItems:"8"`
 	Notes       string      `json:"notes,omitempty" maxLength:"1500"`
 }
 

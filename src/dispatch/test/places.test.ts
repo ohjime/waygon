@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { matchedParts, placeIds, withLegacyLandmarks } from '../src/core/models/places.ts'
+import { localVenue, matchedParts, placeIds, withLegacyLandmarks } from '../src/core/models/places.ts'
 import { googlePlaces } from '../src/core/clients/googlePlaces.ts'
 import {
   newDraft,
@@ -103,7 +103,7 @@ test('only the selected prediction requests details and repeated lookups share w
   assert.equal(tokens.size, 1)
   assert.equal(predictions, 0)
   assert.equal(details, 0)
-  assert.deepEqual(s.stop, { placeId: 'example', address: 'Saved map pin' })
+  assert.deepEqual(s.stop, { placeId: 'example', address: 'Clin…' })
   assert.equal((await search('Clinic'))[0].stop.address, 'Clinic')
   s.choose()
   assert.equal(maps.label('example'), 'Clinic, Cedar Avenue, Edmonton, AB, Canada')
@@ -185,4 +185,49 @@ test('a restored itinerary clears dirty state and dropped links cannot follow a 
   assert(!sameDraft({ ...saved, driverId: 'D1' }, saved))
   assert(!sameDraft({ ...saved, booking: { ...booking, passengers: 2 } }, saved))
   assert.deepEqual(repeatBooking(saved, true).booking.landmarkIds, ['a', 'b'])
+})
+
+test('public venue labels require the full name, Edmonton and an unambiguous matching street', () => {
+  const mall = { name: 'Sample Centre', address: 'Sample Centre, 123 Birch Avenue Northwest, Edmonton, AB, Canada' }
+  const other = { ...mall, address: mall.address.replace('123', '456') }
+  const road = 'Birch Ave NW, Edmonton, AB, Canada'
+  assert.equal(localVenue(mall.name, road, [mall]), mall.address)
+  assert.equal(localVenue(mall.name, road, [mall, other]), undefined)
+  assert.equal(localVenue(mall.name, '123 ' + road, [mall, other]), mall.address)
+  assert.equal(localVenue('Sample', road, [mall]), undefined)
+  assert.equal(localVenue(mall.name, road.replace('Edmonton', 'Calgary'), [mall]), undefined)
+  assert.equal(localVenue(mall.name, road.replace('Birch', 'Elm'), [mall]), undefined)
+})
+
+test('a pin lookup does not suppress a later landmark label', async () => {
+  const requests: string[][] = []
+  let release = () => {}
+  let signal = () => {}
+  const started = new Promise<void>(done => { signal = done })
+  const library = {
+    Place: class {
+      displayName = 'Example Mall'
+      formattedAddress = '123 Example Street, Edmonton, AB, Canada'
+      location = { toJSON: () => ({ lat: 53.5, lng: -113.5 }) }
+      async fetchFields({ fields }: { fields: string[] }) {
+        requests.push(fields)
+        if (fields.length === 1) {
+          signal()
+          await new Promise<void>(done => { release = done })
+        }
+      }
+    },
+  }
+  const maps = googlePlaces(async () => library as unknown as google.maps.PlacesLibrary, { lat: 53, lng: -113 })
+  const pin = maps.point('example')
+  await started
+  const label = maps.landmark('example')
+  release()
+  assert.equal((await pin)?.latitude, 53.5)
+  assert.equal(await label, 'Example Mall, 123 Example Street, Edmonton, AB, Canada')
+  assert.deepEqual(requests, [['location'], ['location', 'displayName', 'formattedAddress']])
+  requests.length = 0
+  const both = await Promise.all([maps.point('second'), maps.landmark('second')])
+  assert.equal(both[1], 'Example Mall, 123 Example Street, Edmonton, AB, Canada')
+  assert.deepEqual(requests, [['location', 'displayName', 'formattedAddress']])
 })

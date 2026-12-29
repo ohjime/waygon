@@ -1,9 +1,7 @@
-import Constants from 'expo-constants'
 import { useState } from 'react'
 import {
   ActivityIndicator,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,31 +10,14 @@ import {
   useWindowDimensions,
 } from 'react-native'
 import type { Point, Stop } from '../../../core/models/driver'
-import type { Ride } from '../../../core/models/rides'
+import { locationLabel, type Ride } from '../../../core/models/rides'
 import { pickupTime } from '../../../core/models/pickup'
 import { useTheme } from '../../../core/ui/Appearance'
 import { Floating, Icon, IconButton } from '../../../core/ui/Navigation'
 import { Sheet } from '../../../core/ui/controls'
 import { useStyles } from '../../../core/ui/styles'
 import { LocalMap, covered } from './LocalMap'
-import { NativeMap } from './NativeMap'
 import type { MapPosition } from './usePosition'
-
-export function mapProvider(
-  mock: boolean,
-  platform = Platform.OS,
-  expoGo = __DEV__ && Constants.executionEnvironment === 'storeClient',
-  keys: Partial<Record<typeof Platform.OS, boolean>> | undefined = Constants.expoConfig?.extra?.waygonMaps,
-) {
-  if (mock) return 'offline'
-  if (expoGo) return platform === 'ios' ? 'apple' : 'google'
-  if (keys?.[platform] === true) return 'google'
-  return platform === 'ios' ? 'apple' : 'offline'
-}
-
-export function hasMap(point: Point | undefined, mock: boolean) {
-  return !!point && (mapProvider(mock) !== 'offline' || covered(point))
-}
 
 function MyLocation({ position, compact }: { position: MapPosition; compact: boolean }) {
   const { palette: c } = useTheme()
@@ -71,21 +52,19 @@ type Props = {
   position: MapPosition
   station?: Stop
   target: string
-  mock: boolean
+  localPoint?: Point
   navigate: () => void
 }
 
-export function TripMap({ ride, station, target, mock, navigate, position }: Props) {
+export function TripMap({ ride, station, target, localPoint, navigate, position }: Props) {
   const { palette: c } = useTheme()
   const styles = useStyles()
   const { width, height, fontScale } = useWindowDimensions()
   const [dismissed, dismiss] = useState('')
   const [reading, read] = useState(false)
   const [inset, measure] = useState(76)
-  const point = station?.point
-  const provider = mapProvider(mock)
-  const native = provider !== 'offline'
-  const mapped = point && hasMap(point, mock)
+  const point = station?.point ?? localPoint
+  const mapped = !!point
   const short = height / fontScale < 500
   const compact = width / fontScale < 365
   const notes = ride.driverNotes.trim()
@@ -110,28 +89,17 @@ export function TripMap({ ride, station, target, mock, navigate, position }: Pro
       )}
       {mapped ? (
         <View style={styles.grow}>
-          {native ? (
-            <NativeMap
-              key={point.latitude + '/' + point.longitude}
-              point={point}
-              driver={position.fix}
-              target={target}
-              bottom={inset}
-              google={provider === 'google'}
-            />
-          ) : (
-            <LocalMap point={point} driver={position.fix} target={target} bottom={inset} />
-          )}
+          <LocalMap progress={ride.progress} point={point} driver={position.fix} target={target} bottom={inset} />
           <View style={[s.navigate, short && { flexDirection: 'row' }]} pointerEvents="box-none">
             <Floating interactive>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Navigate"
+                accessibilityLabel="Go to Google Maps"
                 onPress={navigate}
                 style={s.button}
               >
                 <Icon name="directions" size={21} color={c.primary} />
-                {!short && <Text style={styles.tag}>Navigate</Text>}
+                {!short && <Text style={styles.tag}>Go to</Text>}
               </Pressable>
             </Floating>
             {short && !!notes && (
@@ -145,9 +113,9 @@ export function TripMap({ ride, station, target, mock, navigate, position }: Pro
               </Floating>
             )}
             {!position.fix && <MyLocation position={position} compact={short} />}
-            {!!position.fix && !native && !covered(position.fix) && (
+            {(!covered(point) || (!!position.fix && !covered(position.fix))) && (
               <Text style={[s.outside, { backgroundColor: c.field, color: c.muted }]}>
-                You’re outside the offline map
+                Outside local street coverage
               </Text>
             )}
           </View>
@@ -157,19 +125,19 @@ export function TripMap({ ride, station, target, mock, navigate, position }: Pro
           <Icon name={ride.progress === 'completed' ? 'check' : 'pin'} size={32} color={c.primary} />
           <Text style={styles.label}>{ride.progress === 'completed' ? 'Trip completed' : target}</Text>
           <Text style={[styles.title, { textAlign: 'center' }]} selectable>
-            {station?.address || ride.destination || 'Check with Dispatch'}
+            {locationLabel(station?.address || ride.destination || 'Check with Dispatch', target)}
           </Text>
-          {!!point && <Text style={styles.small}>Outside the offline map</Text>}
+          {station && <Text style={styles.small}>Local pin unavailable</Text>}
           {station && (
             <Floating interactive>
               <Pressable
                 style={s.button}
                 accessibilityRole="button"
-                accessibilityLabel="Navigate"
+                accessibilityLabel="Go to Google Maps"
                 onPress={navigate}
               >
                 <Icon name="directions" size={22} color={c.primary} />
-                <Text style={styles.tag}>Navigate</Text>
+                <Text style={styles.tag}>Go to</Text>
               </Pressable>
             </Floating>
           )}
@@ -180,9 +148,9 @@ export function TripMap({ ride, station, target, mock, navigate, position }: Pro
         style={[mapped && s.overlay, { paddingBottom: 30 }]}
         onLayout={(event) => measure(Math.ceil(event.nativeEvent.layout.height) + 5)}
       >
-        {mapped && !native && (
+        {mapped && (
           <Text maxFontSizeMultiplier={1.15} style={[s.credit, { color: c.muted, backgroundColor: c.field }]}>
-            City of Edmonton · Statistics Canada
+            {localPoint && !station?.point ? 'Approximate pin · ' : ''}City of Edmonton · Statistics Canada
           </Text>
         )}
         <View style={s.chips}>

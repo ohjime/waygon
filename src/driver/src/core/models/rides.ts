@@ -23,6 +23,7 @@ export type Ride = Job & {
   driverNotes: string
   progress: Stage
   payment: string
+  localPins?: { index: number; point: Point }[]
   pickupPoint?: Point
   destinationPoint?: Point
   pickupPlaceId?: string
@@ -80,21 +81,29 @@ export class RideFailure extends Error {
     super(reason)
   }
 }
-export function nextStop(ride: Ride): { target: string; station?: Stop } {
+// Older Android clients can still receive a linked point without a name.
+export function locationLabel(address: string, target: string) {
+  return address === 'Saved map pin' ? target + ' name unavailable' : address
+}
+
+// A public parcel is a preview, never a substitute for a selected pin
+// or a destination_place_id when handing the trip to Google Maps.
+export function nextStop(ride: Ride): { target: string; station?: Stop; localPoint?: Point } {
   if (ride.progress === 'completed') return { target: 'Completed' }
-  if (ride.progress === 'scheduled' || ride.progress === 'en_route' || ride.progress === 'arrived') {
-    return {
-      target: 'Pickup',
-      station: { address: ride.pickup, point: ride.pickupPoint, placeId: ride.pickupPlaceId },
-    }
-  }
+  // Arrived still means waiting at pickup. The confirmed start swipe
+  // advances both the map and the external directions destination.
+  const pickup = ride.progress !== 'in_progress'
   const next = ride.stops?.[ride.stopsDone]
-  if (next) return { target: 'Stop ' + (ride.stopsDone + 1), station: next }
-  return {
-    target: 'Drop-off',
-    station: ride.destination
+  const index = pickup ? 0 : next ? ride.stopsDone + 1 : (ride.stops?.length ?? 0) + 1
+  const station = pickup
+    ? { address: ride.pickup, point: ride.pickupPoint, placeId: ride.pickupPlaceId }
+    : next ?? (ride.destination
       ? { address: ride.destination, point: ride.destinationPoint, placeId: ride.destinationPlaceId }
-      : undefined,
+      : undefined)
+  return {
+    target: pickup ? 'Pickup' : next ? 'Stop ' + index : 'Drop-off',
+    station,
+    localPoint: station && !station.point ? ride.localPins?.find(p => p.index === index)?.point : undefined,
   }
 }
 

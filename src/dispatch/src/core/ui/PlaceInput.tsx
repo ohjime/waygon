@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { matchedParts, type PlaceText } from '../models/places.ts'
+import { localVenue, matchedParts, placeFallback, type PlaceText } from '../models/places.ts'
 import logo from './google-maps.svg'
 import type { Stop } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
@@ -76,7 +76,7 @@ export function PlaceInput({
   const session = useRef<{ maps: Routing; run: Search } | null>(null)
   const id = stop.placeId && landmarkIds?.includes(stop.placeId) ? stop.placeId : undefined
   const place = usePlaceLabel(maps, id)
-  const display = place.label || stop.address
+  const display = place.label || (id ? placeFallback(stop.address) : stop.address)
   useLayoutEffect(() => {
     const field = inputRef.current
     if (stop.placeId && field && field === document.activeElement) {
@@ -113,7 +113,20 @@ export function PlaceInput({
           let rows: Suggestion[]
           if (maps) {
             if (session.current?.maps !== maps) session.current = { maps, run: maps.autocomplete() }
+            // The city lookup only receives the operator's query, under the
+            // same pause as Places. Don't block autocomplete on a slow index.
+            const venues = /^\d/.test(input) ? undefined : operations.places(input).catch(() => [])
             rows = await session.current.run(input)
+            if (valid && venues && rows.some((row) => row.landmark)) {
+              let timer: ReturnType<typeof setTimeout>
+              const limit = new Promise<[]>(done => { timer = setTimeout(() => done([]), 250) })
+              const local = await Promise.race([venues, limit])
+              clearTimeout(timer!)
+              rows = rows.map(row => {
+                const address = row.landmark && localVenue(row.main.text, row.secondary?.text ?? '', local)
+                return address ? { ...row, landmark: false, stop: { ...row.stop, address } } : row
+              })
+            }
           } else {
             rows = (await operations.places(input)).map((stop) => ({
               label: stop.address,

@@ -7,12 +7,13 @@ import { TripRoute } from './RouteMap.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
 import {
   serviceFor,
+  matchesCustomer,
   withAccount,
   withCustomer,
   withService,
   allowedPayments,
 } from '../../core/models/customer.ts'
-import { match, nameOf } from '../../core/models/display.ts'
+import { nameOf } from '../../core/models/display.ts'
 import { Icon } from './Icons.tsx'
 import { DriverChoice } from './DriverChoice.tsx'
 import type { Entry } from '../../core/repositories/operations.ts'
@@ -46,7 +47,7 @@ function GuestSearch({
   const profiles =
     query.trim().length >= 2
       ? (references?.customers
-          .filter((c) => match(query, nameOf(c.data), c.data.phone, c.data.email, c.data.reference))
+          .filter((c) => matchesCustomer(query, c))
           .slice(0, 6) ?? [])
       : []
   const [matches, setMatches] = useState<Guest[]>([])
@@ -96,7 +97,7 @@ function GuestSearch({
         className="ow-book-choice"
         type="search"
         aria-label="Search existing passengers"
-        placeholder="Search for an existing customer here..."
+        placeholder="Search by name, phone, email or customer ID"
         maxLength={100}
         value={query}
         onChange={(e) => {
@@ -518,43 +519,10 @@ export function Assignment({
   assign: (id: string) => void
   detail?: boolean
 }) {
-  const permissions = useDesk().references?.settings.permissions
   return (
     <>
       <h3>{detail ? <Icon name="wheel" size={18} /> : <span aria-hidden="true">◉</span>}Driver</h3>
-      {detail ? (
-        <DriverChoice
-          allowUnassigned={allowUnassigned}
-          driverId={driverId}
-          drivers={drivers}
-          assign={assign}
-        />
-      ) : (
-        <select
-          className="ow-book-choice"
-          aria-label="Driver"
-          value={driverId}
-          onChange={(e) => assign(e.target.value)}
-        >
-          <option value="">
-            No driver assigned
-            {permissions &&
-              (permissions.viewJobs
-                ? permissions.acceptJobs
-                  ? ' · Eligible drivers can claim'
-                  : ' · Drivers can view only'
-                : ' · Dispatch only')}
-          </option>
-          {driverId && !drivers.some((d) => d.id === driverId) && (
-            <option value={driverId}>Assigned driver</option>
-          )}
-          {drivers.map((d) => (
-            <option key={d.id} value={d.id}>
-              {[d.name, d.vehicle, d.online ? 'Online' : 'Offline'].filter(Boolean).join(' · ')}
-            </option>
-          ))}
-        </select>
-      )}
+      <DriverChoice allowUnassigned={allowUnassigned} driverId={driverId} drivers={drivers} assign={assign} />
       {drivers.some((driver) => driver.id === driverId && !driver.online) && (
         <p className="ow-assignment-status">Driver offline. Changes will appear when the app reconnects.</p>
       )}
@@ -574,7 +542,7 @@ export function Assignment({
   )
 }
 
-export function Payment({ booking, change }: Fields) {
+export function Payment({ booking, change, historical = false }: Fields & { historical?: boolean }) {
   const { references } = useDesk()
   const account = references?.accounts.find((v) => v.id === booking.accountId)
   const service = serviceFor(booking, references?.services)
@@ -603,13 +571,15 @@ export function Payment({ booking, change }: Fields) {
       <label className="ow-book-field">
         Payment Method
         <select
-          value={methods.includes(booking.payment) ? booking.payment : ''}
+          value={historical || methods.includes(booking.payment) ? booking.payment : ''}
           required
           onChange={(e) => change({ payment: e.target.value as Booking['payment'] })}
         >
-          {!methods.includes(booking.payment) && (
+          {!methods.includes(booking.payment) && (historical ? (
+            <option value={booking.payment} disabled>{booking.payment} (imported)</option>
+          ) : (
             <option value="">{methods.length ? 'Choose payment' : 'Select corporate service'}</option>
-          )}
+          ))}
           {methods.map((m) => (
             <option key={m}>{m}</option>
           ))}

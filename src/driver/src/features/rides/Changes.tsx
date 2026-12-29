@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Text, View } from 'react-native'
 import type { Ride } from '../../core/models/rides'
-import type { ChangeTrip, Permissions, Stop } from '../../core/models/driver'
+import { maxStops, type ChangeTrip, type Permissions, type Stop } from '../../core/models/driver'
 import { Action, Field, Link, Problem, Sheet } from '../../core/ui/controls'
 import { useStyles } from '../../core/ui/styles'
 import type { Shift } from './shift'
@@ -50,7 +50,7 @@ export function Changes({ ride: latest, shift, kind, disabled, connected, close,
   const dirty = edited || notes !== ride.driverNotes
   const editing = kind === 'update'
   const invalid =
-    editing && (!dirty || (!!ride.destination && !destination.trim()) || stops.some((s) => !s.address.trim()))
+    editing && (!dirty || stops.length > maxStops || (!!ride.destination && !destination.trim()) || stops.some((s) => !s.address.trim()))
   const requestClose = () => {
     if (((editing && dirty) || uncertain) && !discard && !stale) ask(true)
     else close()
@@ -146,7 +146,11 @@ export function Changes({ ride: latest, shift, kind, disabled, connected, close,
               </View>
             ),
           )}
-          {stops.length < 12 && <Link label="Add stop" onPress={() => set([...stops, { address: '' }])} />}
+          {stops.length < maxStops ? (
+            <Link label="Add stop" onPress={() => set([...stops, { address: '' }])} />
+          ) : (
+            <Text style={styles.small}>Up to {maxStops} intermediate stops</Text>
+          )}
           <Field label="Destination" maxLength={300} value={destination} onChangeText={change} />
           <Field label="Driver notes" multiline maxLength={1500} value={notes} onChangeText={write} />
           {edited && <Text style={styles.small}>Route changes require fare review by Dispatch.</Text>}

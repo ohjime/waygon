@@ -63,7 +63,7 @@ type TripOptions struct {
 	ServiceID          string      `json:"serviceId,omitempty" maxLength:"36"`
 	PickupPoint        *Point      `json:"pickupPoint,omitempty"`
 	DestinationPoint   *Point      `json:"destinationPoint,omitempty"`
-	Stops              []Stop      `json:"stops,omitempty" nullable:"false" maxItems:"12"`
+	Stops              []Stop      `json:"stops,omitempty" nullable:"false" maxItems:"8"`
 	DistanceMeters     int         `json:"distanceMeters,omitempty" minimum:"0" maximum:"9999999"`
 	DurationMinutes    int         `json:"durationMinutes,omitempty" minimum:"0" maximum:"10080"`
 	Surcharges         []Surcharge `json:"surcharges,omitempty" nullable:"false" maxItems:"12"`

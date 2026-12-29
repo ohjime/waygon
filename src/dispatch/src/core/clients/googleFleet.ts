@@ -1,5 +1,5 @@
 /// <reference types="google.maps" />
-import { edmonton, type MapPin } from '../models/map.ts'
+import { edmonton, googleCarScale, type MapPin } from '../models/map.ts'
 import type { MountMap } from './googleRoadmap.ts'
 
 const center = { lat: edmonton.latitude, lng: edmonton.longitude }
@@ -38,6 +38,7 @@ export function fleetMap(
     }
     draw() {
       const xy = this.getProjection()?.fromLatLngToDivPixel(this.location)
+      this.button.style.setProperty('--car-scale', String(googleCarScale(map.getZoom(), map.getCenter()?.lat())))
       if (xy) Object.assign(this.button.style, { left: xy.x + 'px', top: xy.y + 'px' })
     }
     update(pin: MapPin, active: boolean) {
@@ -45,6 +46,7 @@ export function fleetMap(
       this.button.textContent = pin.text
       if (pin.vehicle) this.button.dataset.vehicle = pin.vehicle
       else delete this.button.dataset.vehicle
+      this.button.toggleAttribute('data-last-known', !!pin.lastKnown)
       this.button.title = pin.title
       this.button.setAttribute('aria-label', pin.title)
       this.button.setAttribute('aria-pressed', String(active))

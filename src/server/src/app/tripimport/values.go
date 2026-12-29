@@ -142,8 +142,12 @@ func measurement(s string, places, limit int) (int, error) {
 	return value, nil
 }
 
+func normalizedStatus(status string) string {
+	return strings.ToLower(strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(status)), " "))
+}
+
 func state(status string) (progress, billing string, err error) {
-	switch strings.ToLower(strings.Join(strings.Fields(strings.NewReplacer("_", " ", "-", " ").Replace(status)), " ")) {
+	switch normalizedStatus(status) {
 	case "complete", "completed", "finished", "closed", "paid", "payment complete":
 		return "completed", "closed", nil
 	case "unpaid":

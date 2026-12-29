@@ -55,8 +55,14 @@ func (s *service) presence(ctx context.Context, in *struct{ Body Presence }) (*r
 	}
 	defer tx.Rollback()
 	var member, vehicle string
-	if tx.QueryRowContext(ctx, `SELECT id,coalesce(preferences->>'vehicleId','') FROM fleet_members WHERE subject=$1 AND role='driver' AND NOT disabled FOR SHARE`, actor.Subject).Scan(&member, &vehicle) != nil {
+	err = tx.QueryRowContext(ctx, `SELECT id,coalesce(preferences->>'vehicleId','') FROM fleet_members WHERE subject=$1 AND role='driver' AND NOT disabled FOR SHARE`, actor.Subject).Scan(&member, &vehicle)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, huma.Error403Forbidden("The driver account is unavailable.")
+	}
+	// A database interruption is not a revoked identity. Reject the request
+	// and let the app reconnect without prompting for new credentials.
+	if err != nil {
+		return nil, unavailable()
 	}
 	if p.Online {
 		config, err := core.Settings(ctx, tx)
@@ -226,10 +232,19 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
 			if m.Charges != nil && settings.Permissions.ViewCommission {
 				m.Commission = settings.Billing.Commission.Estimate(*m.Charges)
 			}
+			m.LocalPins = s.localPins(m.Pickup, m.PickupPoint, m.Stops, m.Destination, m.DestinationPoint)
 			m.PickupAt = m.PickupAt.In(fleetTime)
 			out.Mine = append(out.Mine, m)
 		}
 		if mine.Err() != nil {
+			return nil, unavailable()
+		}
+		hints := destinationHints{}
+		for i := range out.Mine {
+			m := &out.Mine[i]
+			hints.add(m.ID, len(m.Stops)+1, m.Destination, m.DestinationPlaceID, m.DestinationPoint, &m.LocalPins)
+		}
+		if hints.resolve(ctx, tx) != nil {
 			return nil, unavailable()
 		}
 		p := out.Permissions

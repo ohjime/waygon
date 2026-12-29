@@ -2,7 +2,7 @@ import type { ComponentType } from 'react'
 import NativeSegments, { type SegmentedControlProps } from '@react-native-segmented-control/segmented-control'
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { countdown, edmontonTime, pickupDay, pickupTime } from '../../core/models/pickup'
-import type { Job, Ride, Stage } from '../../core/models/rides'
+import { locationLabel, type Job, type Ride, type Stage } from '../../core/models/rides'
 import { useTheme } from '../../core/ui/Appearance'
 import { Avatar, Icon } from '../../core/ui/Navigation'
 import type { ShiftState } from './shift'
@@ -127,6 +127,8 @@ export function RideRow({
   const narrow = width / fontScale < 250
   const ride = 'progress' in item ? item : undefined
   const hasDestination = !!(ride || item.destination)
+  const pickup = locationLabel(item.pickup, 'Pickup')
+  const destination = item.destination && locationLabel(item.destination, 'Drop-off')
   const status = pending
     ? 'Saved'
     : ride && ride.progress !== 'scheduled'
@@ -138,8 +140,8 @@ export function RideRow({
       accessibilityLabel={[
         pickupTime(item.pickupAt),
         status,
-        item.pickup,
-        item.destination,
+        pickup,
+        destination,
         ride?.passenger ?? item.service,
       ]
         .filter(Boolean)
@@ -182,10 +184,10 @@ export function RideRow({
           </View>
           <View style={{ flex: 1, gap: 4 }}>
             <Text numberOfLines={1} style={[s.address, { fontWeight: '700', color: c.navy }]}>
-              {item.pickup}
+              {pickup}
             </Text>
             <Text numberOfLines={1} style={[s.address, { color: hasDestination ? c.navy : c.muted }]}>
-              {item.destination || (ride ? 'Check with Dispatch' : item.service)}
+              {destination || (ride ? 'Check with Dispatch' : item.service)}
             </Text>
           </View>
         </View>

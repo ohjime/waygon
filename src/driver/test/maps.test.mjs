@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-test('Maps SDK inputs stay on their own native platform and out of the public Expo manifest', () => {
+test('Driver builds remain local without native map keys, even on a previously configured build host', () => {
   const folder = mkdtempSync(join(tmpdir(), 'waygon-maps-test-'))
   const env = {
     PATH: process.env.PATH,
@@ -32,12 +32,12 @@ test('Maps SDK inputs stay on their own native platform and out of the public Ex
       env['WAYGON_MAPS_' + platform.toUpperCase()] = path
     }
     const manifest = config('public')
-    assert.deepEqual(manifest.extra.waygonMaps, { android: true, ios: true })
+    assert.equal(manifest.extra?.waygonMaps, undefined)
     const builds = config('introspect')._internal.modResults
     for (const platform of ['android', 'ios']) {
       const other = platform === 'android' ? 'ios' : 'android'
       assert.equal(JSON.stringify(manifest).includes(marker(platform)), false)
-      assert.equal(JSON.stringify(builds[platform]).includes(marker(platform)), true)
+      assert.equal(JSON.stringify(builds[platform]).includes(marker(platform)), false)
       assert.equal(JSON.stringify(builds[other]).includes(marker(platform)), false)
     }
   } finally {

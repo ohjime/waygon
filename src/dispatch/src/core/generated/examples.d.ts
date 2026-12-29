@@ -1995,6 +1995,8 @@ export interface components {
             driver: string;
             flags: string[];
             id: string;
+            /** @description The export marked this ride paid. SettledAt is the Waygon import time. */
+            importedPaid?: boolean;
             invoiceId: string;
             method: string;
             passenger: string;
@@ -2031,6 +2033,11 @@ export interface components {
             high?: number;
             /** Format: int64 */
             low?: number;
+        };
+        LocalPin: {
+            /** Format: int64 */
+            index: number;
+            point: components["schemas"]["Point"];
         };
         Location: {
             /** Format: double */
@@ -2119,6 +2126,7 @@ export interface components {
             editableFees?: components["schemas"]["EditableFee"][];
             extension: string;
             id: string;
+            localPins?: components["schemas"]["LocalPin"][];
             /** Format: int64 */
             messages: number;
             passenger: string;
@@ -2232,6 +2240,7 @@ export interface components {
         };
         Place: {
             address: string;
+            name?: string;
             point: components["schemas"]["Point"];
         };
         PlacePoint: {
@@ -2532,6 +2541,7 @@ export interface components {
             events: components["schemas"]["RideEvent"][];
             fare?: components["schemas"]["Fare"];
             id: string;
+            localPins?: components["schemas"]["LocalPin"][];
             /** Format: date-time */
             pickupAt: string;
             /** @description Temporary Google pin positions, separate from operator-selected points. */
@@ -2602,6 +2612,8 @@ export interface components {
             version: number;
         };
         RouteEstimate: {
+            /** @description Indices of line segments from a selected coordinate to the road. Excluded from driving distance and time. */
+            accessSegments?: number[] | null;
             /** Format: int64 */
             meters: number;
             /** Format: int64 */
@@ -2610,6 +2622,7 @@ export interface components {
         };
         Rule: {
             accountId?: string;
+            accountInvoices?: boolean;
             /** Format: int64 */
             advanceDays?: number;
             /** Format: int64 */
@@ -2625,6 +2638,7 @@ export interface components {
             description?: string;
             destinationRequired?: boolean;
             destinationZone?: string;
+            dispatchOnly?: boolean;
             driverMeter?: boolean;
             ends?: string;
             fees?: components["schemas"]["TimedFee"][];
@@ -2834,6 +2848,10 @@ export interface components {
             /** Format: int64 */
             riderCanceled: number;
             to: string;
+            /** Format: int64 */
+            unpostedFares?: number;
+            /** Format: int64 */
+            unpostedTrips?: number;
         };
         WeeklyReports: {
             weeks: components["schemas"]["Week"][];

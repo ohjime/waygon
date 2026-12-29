@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { stopLocation, type RouteLocation } from '../models/map.ts'
+import { routableCount, stopLocation, type MapPin, type RouteLocation } from '../models/map.ts'
 import type { Point, Stop, PlacePoint } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
 import { GoogleMap } from './GoogleMap.tsx'
@@ -40,10 +40,10 @@ export function useGoogleRoute(
     }
     const deadline = setTimeout(() => finish({ maps, key, failed: true }), 10_000)
     const timer = setTimeout(async () => {
-      const complete = mode !== 'pins' && locations.every((p) => p !== null)
+      const complete = mode !== 'pins' && routableCount(locations.length) && locations.every((p) => p !== null)
       if (complete) {
         try {
-          const route = await maps.route(locations, mode)
+          const route = await maps.route(locations, mode, JSON.parse(pins) as RouteLocation[])
           finish({ maps, key, drawing: route.draw ? route : undefined, route })
           return
         } catch {
@@ -71,24 +71,33 @@ export function useGoogleRoute(
 export function GoogleCanvas({
   maps,
   data,
+  vehicle,
   pick,
 }: {
   maps: Routing
   data?: Drawing
+  vehicle?: MapPin
   pick?: (point: Point) => void
 }) {
   const handler = useRef(pick)
   useEffect(() => {
     handler.current = pick
   }, [pick])
+  const previous = useRef<{ chart: Chart; data?: Drawing; editing: boolean } | null>(null)
   const editing = !!pick
   const draw = useCallback(
     (chart: Chart) => {
-      chart.select(editing ? (point) => handler.current?.(point) : undefined)
+      const last = previous.current
+      const redraw = last?.chart !== chart || last.data !== data
+      chart.vehicle(vehicle, redraw)
+      if (last?.chart !== chart || last.editing !== editing)
+        chart.select(editing ? (point) => handler.current?.(point) : undefined)
+      previous.current = { chart, data, editing }
+      if (!redraw) return
       if (data) data.draw(chart)
       else chart.clear()
     },
-    [data, editing],
+    [data, editing, vehicle],
   )
   return (
     <GoogleMap

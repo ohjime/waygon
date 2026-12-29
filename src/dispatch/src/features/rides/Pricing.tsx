@@ -224,7 +224,7 @@ export function Quote({
   // Price the reviewed draft once per ride version, including any unsaved edits.
   const [booking] = useState(draft)
   const needsRoute = !booking.distanceMeters || !booking.durationMinutes
-  const { estimate } = route
+  const { previewEstimate: estimate } = route
   const date = new Date(booking.pickupLocal.slice(0, 10) + 'T00:00:00Z').toLocaleDateString('en-CA', {
     dateStyle: 'medium',
     timeZone: 'UTC',
@@ -264,6 +264,7 @@ export function Quote({
           <p role="alert">The route changed during the trip. Review the fare before closing the ride.</p>
         )}
         {rideId && <h3>Current quote</h3>}
+        {route.approximate && <p>Map preview uses an approximate address match.</p>}
       </div>
       {needsRoute && route.pending ? (
         <p role="status">Finding driving distance and time…</p>

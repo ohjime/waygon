@@ -91,7 +91,7 @@ function entryColumns(section: Section) {
     },
     {
       label: 'Settled',
-      value: (r) => when(r.settledAt),
+      value: (r) => r.importedPaid ? 'Paid in export · date unknown' : when(r.settledAt),
       sortValue: (r) => Date.parse(r.settledAt ?? '') || 0,
     },
     { label: 'Reference', value: (r) => r.reference },

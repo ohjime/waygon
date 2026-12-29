@@ -38,6 +38,20 @@ export function ServiceFields({ data: d, change }: Edit) {
           })
         }
       />
+      {!d.corporate && (
+        <>
+          <Toggle
+            label="Allow invoices with an eligible account"
+            value={!!d.accountInvoices}
+            change={(accountInvoices) => change({ accountInvoices })}
+          />
+          <Toggle
+            label="Hide from online booking requests"
+            value={!!d.dispatchOnly}
+            change={(dispatchOnly) => change({ dispatchOnly })}
+          />
+        </>
+      )}
       <Toggle
         label="Require a destination"
         value={!!d.destinationRequired}

@@ -301,7 +301,7 @@ func (b *batch) resolve(ctx context.Context, kind string, c fleet.Contact, open 
 				c.Name = b.directory.accountName(cmp.Or(c.Name, "Account "+c.Reference))
 				data.Name = c.Name
 				// Same settlement default as a new Dispatch account. Leave
-				// RateGroupID empty so future trips use ordinary service rates.
+				// RateGroupID free for any future named zone-rate group.
 				data.SettlementMethods = []string{"Invoice"}
 				b.summary.Accounts++
 			} else {

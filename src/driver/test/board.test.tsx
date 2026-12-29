@@ -1,7 +1,7 @@
 import { mockPolicy } from '../src/core/clients/mockRides'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { act, fireEvent, render, screen } from '@testing-library/react-native'
-import { ActionSheetIOS, Appearance, Platform, type ActionSheetIOSOptions } from 'react-native'
+import { ActionSheetIOS, Appearance, Linking, Platform, processColor, type ActionSheetIOSOptions } from 'react-native'
 import { App } from '../src/app/App'
 import { createRepositories } from '../src/app/bootstrap'
 import { edmontonTime } from '../src/core/models/pickup'
@@ -9,11 +9,10 @@ import type { Work } from '../src/core/models/rides'
 import { sections } from '../src/features/rides/RideBoard'
 import { createShift } from '../src/features/rides/shift'
 import { covered, fit, project } from '../src/features/rides/map/LocalMap'
-import { pinLift } from '../src/features/rides/map/Markers'
-import { mapProvider } from '../src/features/rides/map/TripMap'
+import { carScale, DriverCar, LocationPin, pinHeight, pinUp } from '../src/features/rides/map/Markers'
 import * as Location from 'expo-location'
 import { signedIn } from './rideFixtures'
-import { advance, back, button } from './driverUI'
+import { advance, back, button, layoutMap } from './driverUI'
 
 jest.mock(
   'react-native-safe-area-context',
@@ -188,18 +187,35 @@ test('the offline preview has real local coverage and does not invent out-of-reg
   expect(covered({ latitude: 0, longitude: 0 })).toBe(false)
 })
 
-test('only configured native builds use Google, and Mock never requests map tiles', () => {
-  for (const platform of ['ios', 'android'] as const) {
-    expect(mapProvider(true, platform, true, { android: true, ios: true })).toBe('offline')
-    expect(mapProvider(false, platform, false, { [platform]: true })).toBe('google')
+test('neighbourhood and across-town views include actual road paths and labels without a directions request', async () => {
+  const permission = { granted: true } as Location.LocationPermissionResponse
+  jest.mocked(Location.getForegroundPermissionsAsync).mockResolvedValueOnce(permission)
+  let change: (position: Location.LocationObject) => void = () => {}
+  jest.mocked(Location.watchPositionAsync).mockImplementationOnce(async (_, receive) => {
+    change = receive
+    return { remove: jest.fn() }
+  })
+  const calls = await board()
+  await press('Northview Centre')
+  await layoutMap()
+  for (const [latitude, longitude] of [[53.5376,-113.5042],[53.5925,-113.6234]]) {
+    await act(async () => change({ coords: { latitude, longitude }, timestamp: Date.now() } as Location.LocationObject))
+    expect(await screen.findByLabelText('Your location')).toBeTruthy()
+    expect(screen.getByLabelText('Pickup location')).toBeTruthy()
+    // Road geometry comes from metre-grid polylines in the bundled tiles.
+    const map = screen.getByLabelText('Local trip map')
+    for (const tag of ['A', 'Pickup']) {
+      expect(map.queryAll(({ props }) => props.content === tag).length).toBeGreaterThan(0)
+    }
+    const roads = map.queryAll(({ props }) => typeof props.d === 'string' && /^M[0-9M ,\-]{100,}/.test(props.d))
+    const names = map.queryAll(({ props }) => /\b\d{1,3} (Ave|St|Rd|Dr)\b/.test(String(props.content)))
+    expect(roads.length).toBeGreaterThan(2)
+    expect(names.length).toBeGreaterThan(0)
   }
-  expect(mapProvider(false, 'ios', false, { android: true })).toBe('apple')
-  expect(mapProvider(false, 'android', false, { ios: true })).toBe('offline')
-  expect(mapProvider(false, 'android', true, {})).toBe('google')
-  expect(mapProvider(false, 'ios', true, {})).toBe('apple')
+  expect(calls.mock.calls.some(([path]) => /route|directions|streets|places/.test(path))).toBe(false)
 })
 
-test('car and hailing rider fit clear of the badge row, including after a long pickup approach', () => {
+test('driver and labelled target pins fit clear of the badge row, including after a long pickup approach', () => {
   const pickup = { latitude: 53.5436, longitude: -113.4896 }
   for (const driver of [
     { latitude: 53.5376, longitude: -113.5042 },
@@ -217,29 +233,51 @@ test('car and hailing rider fit clear of the badge row, including after a long p
         const y = (offset.y - camera.y) / camera.resolution + size.height / 2
         expect(x).toBeGreaterThan(42)
         expect(x).toBeLessThan(size.width - 75)
-        expect(y).toBeGreaterThan(85)
+        const up = pinUp(
+          (project(driver).x - project(pickup).x) / camera.resolution,
+          (project(driver).y - project(pickup).y) / camera.resolution,
+        )
+        const isCar = point === driver && driver !== pickup
+        expect(y).toBeGreaterThan(isCar ? 20 : up ? 5 : pinHeight)
+        expect(y + (isCar ? 20 : up ? pinHeight : 5)).toBeLessThanOrEqual(size.height - 90)
         expect(y).toBeLessThan(size.height - 85)
       }
     }
   }
 })
 
-test('the hailing rider stays readable as the car reaches or passes underneath the pickup', () => {
-  expect(pinLift(150, -30)).toBe(0)
-  expect(pinLift(0, 50)).toBe(0)
-  for (const x of [-32, 0, 32]) {
-    for (let y = -95; y <= 50; y++) {
-      const lift = pinLift(x, y)
-      expect(Math.hypot(x, y + 32 + lift)).toBeGreaterThanOrEqual(45)
-    }
+test('a pin can turn over while its dot and the fleet car stay on their actual coordinates', async () => {
+  expect(pinUp(0, -25)).toBe(true)
+  expect(pinUp(0, 25)).toBe(false)
+  expect(pinUp(60, -25)).toBe(false)
+  expect(pinUp(0, -90)).toBe(false)
+  for (const up of [false, true]) {
+    const screen = await render(<LocationPin x={130} y={90} up={up} target="Drop-off" />)
+    const marker = screen.getByLabelText('Drop-off location')
+    const dot = marker.queryAll(({ props }) => Number(props.r) === 4)[0]
+    expect(marker.props.style.left + Number(dot.props.cx)).toBe(130)
+    expect(marker.props.style.top + Number(dot.props.cy)).toBe(90)
+    expect(marker.queryAll(({ props }) => props.content === 'B')).not.toHaveLength(0)
+    await screen.unmount()
   }
+  expect(carScale(0.8)).toBeLessThan(carScale(4))
+  expect(carScale(16)).toBe(1)
+  const car = await render(<DriverCar x={190} y={102} progress="in_progress" resolution={1} />)
+  const marker = car.getByLabelText('Your location')
+  expect(marker.props.style.left + 10).toBe(190)
+  expect(marker.props.style.top + 19.5).toBe(102)
+  expect(marker.queryAll(({ props }) => props.fill?.payload === processColor('#ed6553'))).not.toHaveLength(0)
+  expect(marker.queryAll(({ props }) => !!props.content)).toHaveLength(0)
 })
 
 test('a short map at 200% text size keeps both markers above the measured badge area', () => {
   const pickup = { latitude: 53.5436, longitude: -113.4896 }
   const size = { width: 320, height: 227 }
   const bottom = 106
+  const close = { ...pickup, latitude: 53.5433 }
+  expect(fit(pickup, close, size, bottom).resolution).toBeLessThan(2)
   for (const driver of [
+    close,
     { latitude: 53.5376, longitude: -113.5042 },
     { latitude: 53.61, longitude: -113.47 },
     pickup,
@@ -249,10 +287,11 @@ test('a short map at 200% text size keeps both markers above the measured badge 
       x: (project(point).x - camera.x) / camera.resolution + size.width / 2,
       y: (project(point).y - camera.y) / camera.resolution + size.height / 2,
     }))
-    const lift = pinLift(car.x - rider.x, car.y - rider.y)
-    expect(car.y + 27).toBeLessThanOrEqual(size.height - bottom + 0.5)
-    expect(rider.y).toBeLessThan(size.height - bottom)
-    expect(rider.y - 54 - lift).toBeGreaterThan(0)
+    const up = pinUp(car.x - rider.x, car.y - rider.y)
+    expect(car.y - 20).toBeGreaterThan(0)
+    expect(car.y + 20).toBeLessThanOrEqual(size.height - bottom)
+    expect(rider.y - (up ? 5 : pinHeight)).toBeGreaterThan(0)
+    expect(rider.y + (up ? pinHeight : 5)).toBeLessThanOrEqual(size.height - bottom)
     for (const marker of [rider, car]) {
       expect(marker.x).toBeGreaterThan(141)
       expect(marker.x).toBeLessThan(235)
@@ -263,6 +302,7 @@ test('a short map at 200% text size keeps both markers above the measured badge 
 test('a pickup is visible without permission, and Show me can be declined without blocking the ride', async () => {
   await board()
   await press('Northview Centre')
+  await layoutMap()
   expect(await screen.findByLabelText('Pickup location')).toBeTruthy()
   expect(screen.queryByLabelText('Your location')).toBeNull()
   expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
@@ -288,14 +328,24 @@ test('map-only GPS shows the driver through arrival, follows the next target and
   const calls = await board()
   expect(Location.getForegroundPermissionsAsync).not.toHaveBeenCalled()
   await press('Northview Centre')
+  await layoutMap()
+  const directions = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+  await button('Go to Google Maps')
+  expect(directions).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=53.5436%2C-113.4896&travelmode=driving&dir_action=navigate')
   expect(await screen.findByLabelText('Your location')).toBeTruthy()
   expect(screen.getByLabelText('Pickup location')).toBeTruthy()
   expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
   await advance('Mark en route')
   await advance('Mark arrived')
-  expect(await screen.findByLabelText('Pickup location')).toBeTruthy()
+  expect(screen.getByLabelText('Pickup location')).toBeTruthy()
+  expect(screen.queryByLabelText('Drop-off location')).toBeNull()
+  await button('Go to Google Maps')
+  expect(directions).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=53.5436%2C-113.4896&travelmode=driving&dir_action=navigate')
   await advance('Start trip')
   expect(await screen.findByLabelText('Drop-off location')).toBeTruthy()
+  expect(screen.queryByLabelText('Pickup location')).toBeNull()
+  await button('Go to Google Maps')
+  expect(directions).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=53.5211%2C-113.5291&travelmode=driving&dir_action=navigate')
   expect(screen.getByLabelText('Your location')).toBeTruthy()
   await back()
   expect(remove).toHaveBeenCalledTimes(1)
@@ -313,8 +363,31 @@ test('an address without coordinates offers directions but never starts a locati
     delete work.mine[0].pickupPoint
   })
   await press('Northview Centre')
-  expect(await screen.findByLabelText('Navigate')).toBeTruthy()
+  expect(await screen.findByLabelText('Go to Google Maps')).toBeTruthy()
   expect(screen.queryByLabelText('Recenter map')).toBeNull()
   expect(Location.getForegroundPermissionsAsync).not.toHaveBeenCalled()
   expect(Location.watchPositionAsync).not.toHaveBeenCalled()
+})
+
+test('a local parcel previews the linked stop without replacing its navigation destination', async () => {
+  const directions = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+  await board((work) => {
+    const ride = work.mine[0]
+    delete ride.pickupPoint
+    ride.pickupPlaceId = 'sample-place'
+    ride.localPins = [{ index: 0, point: { latitude: 53.52, longitude: -113.62 } }]
+    ride.stops = [{ address: 'Example stop', point: { latitude: 53.54, longitude: -113.5 } }]
+  })
+  await press('Northview Centre')
+  await layoutMap()
+  expect(await screen.findByLabelText('Pickup location')).toBeTruthy()
+  expect(screen.getByText(/Approximate pin/)).toBeTruthy()
+  await button('Go to Google Maps')
+  expect(directions).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=Northview%20Centre&destination_place_id=sample-place&travelmode=driving&dir_action=navigate')
+  await advance('Mark en route')
+  await advance('Mark arrived')
+  expect(screen.getByLabelText('Pickup location')).toBeTruthy()
+  await advance('Start trip')
+  expect(await screen.findByLabelText('Stop 1 location')).toBeTruthy()
+  expect(screen.queryByText(/Approximate pin/)).toBeNull()
 })

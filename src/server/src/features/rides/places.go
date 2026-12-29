@@ -52,7 +52,7 @@ func savePlacePoints(ctx context.Context, tx *sql.Tx, ride string, b Booking, po
 	if len(points) == 0 {
 		return nil
 	}
-	// Bulk upsert, one round trip even with twelve intermediate stops.
+	// Bulk upsert, one round trip even with eight intermediate stops.
 	raw, err := json.Marshal(points)
 	if err != nil {
 		return invalid("Invalid coordinates.")
@@ -105,4 +105,26 @@ func ExpirePlacePoints(ctx context.Context, db *sql.DB) {
 		case <-tick.C:
 		}
 	}
+}
+
+// These are independent, local civic matches for display only. Keep them
+// outside the booking so a note edit cannot change route pricing.
+func (s *service) localPins(pickup string, a *core.Point, stops []core.Stop, destination string, b *core.Point) []LocalPin {
+	if s.LocalPoint == nil {
+		return nil
+	}
+	var pins []LocalPin
+	add := func(i int, address string, point *core.Point) {
+		if point == nil && address != "" {
+			if p := s.LocalPoint(address); p != nil {
+				pins = append(pins, LocalPin{Index: i, Point: *p})
+			}
+		}
+	}
+	add(0, pickup, a)
+	for i, stop := range stops {
+		add(i+1, stop.Address, stop.Point)
+	}
+	add(len(stops)+1, destination, b)
+	return pins
 }

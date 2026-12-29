@@ -164,15 +164,27 @@ func (s *service) quote(ctx context.Context, in *struct {
 	Body   QuoteRequest
 	RideID string `query:"rideId" maxLength:"32"`
 }) (*response[core.Fare], error) {
-	at, err := in.Body.validateTrip(nil)
-	if err != nil {
-		return nil, err
-	}
 	tx, err := s.snapshot(ctx)
 	if err != nil {
 		return nil, unavailable()
 	}
 	defer tx.Rollback()
+	at, err := in.Body.validateTrip(nil)
+	if err != nil && in.RideID != "" {
+		// A repeated local hour is ambiguous for a new booking. For an
+		// unchanged imported pickup we already have the exact UTC instant.
+		var original time.Time
+		lookup := tx.QueryRowContext(ctx, `SELECT pickup_at FROM rides
+ WHERE id=$1 AND import_data IS NOT NULL AND booking->>'pickupLocal'=$2`, in.RideID, in.Body.PickupLocal).Scan(&original)
+		if lookup == nil {
+			at, err = in.Body.validateTrip(&original)
+		} else if !errors.Is(lookup, sql.ErrNoRows) {
+			return nil, unavailable()
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
 	request := in.Body.fareRequest(at)
 	request.QuoteOnly = true
 	if in.Body.Guest != nil && request.Coupon != "" {

@@ -489,6 +489,24 @@ test('a plain permission denial during a claim also clears the current shift', a
   expect(shift.snapshot()).toMatchObject({ expired: true, active: false, mine: [], available: [], notices: [] })
 })
 
+test('a temporary presence outage does not sign out a working driver', async () => {
+  const server = await signedIn()
+  let unavailable = false
+  const shift = connect((path, options) =>
+    unavailable && path.endsWith('/presence')
+      ? Promise.resolve(new Response(null, { status: 503 }))
+      : server(path, options),
+  )
+  await shift.start()
+  const owner = shift.snapshot().driverId
+  unavailable = true
+  await shift.refresh()
+  expect(shift.snapshot()).toMatchObject({ driverId: owner, expired: false, active: true, connected: false })
+  unavailable = false
+  await shift.refresh()
+  expect(shift.snapshot()).toMatchObject({ driverId: owner, expired: false, active: true, connected: true })
+})
+
 test('a confirmed presence timeout preserves work and can reconnect without discarding pending steps', async () => {
   const server = await signedIn()
   let expired = false

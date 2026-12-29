@@ -67,6 +67,8 @@ type ZoneRate struct {
 }
 
 type Rule struct {
+	DispatchOnly        bool             `json:"dispatchOnly,omitempty"`
+	AccountInvoices     bool             `json:"accountInvoices,omitempty"`
 	VehicleTypes        []string         `json:"vehicleTypes,omitempty" nullable:"false" maxItems:"9"`
 	Requirements        []string         `json:"requirements,omitempty" nullable:"false" maxItems:"3"`
 	HourlyRate          int              `json:"hourlyRate,omitempty" minimum:"0" maximum:"9999999"`

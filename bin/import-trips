@@ -4,7 +4,9 @@
 set -eu
 usage() {
     cat <<'EOF'
-Usage: bin/import-trips [--ssh] [--dry-run | --apply] [--cents] [--legacy] [--coordinates-only | --hold-open | --live-upcoming | --include-open] FILE.csv
+Usage: bin/import-trips [--ssh] [--dry-run | --apply] [--cents] [--legacy] [--coordinates-only | --billing-only | --hold-open | --live-upcoming | --include-open] FILE.csv
+
+       bin/import-trips [--ssh] [--dry-run | --apply] --pricing-only
 
 Preview one ride export against the local Waygon database by default.
   --ssh           Stream from this machine to the production Waygon host.
@@ -13,6 +15,8 @@ Preview one ride export against the local Waygon database by default.
   --cents         Amounts are integer cents instead of CAD dollars.
   --legacy        Handle shared contacts and historical export exceptions.
   --coordinates-only  Fill missing pins on unchanged closed or void imports only.
+  --pricing-only  Create missing services and account rates for previous imports. No file.
+  --billing-only  Post confirmed paid amounts on unchanged imported rides only.
   --hold-open     Keep open trips in Dispatch with no driver visibility.
   --live-upcoming Make only future scheduled pickups live for drivers.
   --include-open  Allow open trips to enter live dispatch on apply.
@@ -22,12 +26,14 @@ fail() { echo "$1" >&2; exit 1; }
 
 remote=no
 flags=
+pricing=no
 digest=
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --help|-h) usage; exit 0 ;;
         --ssh) remote=yes ;;
-        --dry-run|--apply|--cents|--include-open|--hold-open|--live-upcoming|--legacy|--coordinates-only) flags="$flags $1" ;;
+        --pricing-only) pricing=yes; flags="$flags $1" ;;
+        --dry-run|--apply|--cents|--include-open|--hold-open|--live-upcoming|--legacy|--coordinates-only|--billing-only) flags="$flags $1" ;;
         --stream=*) digest=${1#--stream=} ;;
         --) shift; break ;;
         -*) usage >&2; exit 2 ;;
@@ -35,7 +41,10 @@ while [ "$#" -gt 0 ]; do
     esac
     shift
 done
-if [ -n "$digest" ]; then
+if [ "$pricing" = yes ]; then
+    [ "$#" = 0 ] && [ -z "$digest" ] || fail 'Pricing uses the existing imported trips without a CSV.'
+    exec < /dev/null
+elif [ -n "$digest" ]; then
     [ "$remote" = no ] && [ "$#" = 0 ] || fail 'Invalid stream options.'
 else
     [ "$#" = 1 ] || { usage >&2; exit 2; }
@@ -48,13 +57,18 @@ else
     digest=${digest%% *}
     exec < "$1"
 fi
-case "$digest" in *[!0-9a-f]*) fail 'Invalid transfer checksum.' ;; esac
-[ "${#digest}" = 64 ] || fail 'Invalid transfer checksum.'
+stream=
+if [ "$pricing" = no ]; then
+    case "$digest" in *[!0-9a-f]*) fail 'Invalid transfer checksum.' ;; esac
+    [ "${#digest}" = 64 ] || fail 'Invalid transfer checksum.'
+    stream=" --stream=$digest"
+fi
 if [ "$remote" = yes ]; then
     exec ssh -T -o StrictHostKeyChecking=yes -o RemoteCommand=none waygon \
-        "cd /opt/waygon-production && test -f env/.env.production && bin/import-trips --stream=$digest$flags"
+        "cd /opt/waygon-production && test -f env/.env.production && bin/import-trips$stream$flags"
 fi
 
+if [ "$pricing" = no ]; then flags="--sha256=$digest $flags"; fi
 cd "$(dirname "$0")/.."
 if [ -f env/.env.production ]; then
     exec 9>>env/.deploy.lock
@@ -62,4 +76,4 @@ if [ -f env/.env.production ]; then
 fi
 # The one-off release container has the restricted database connection only.
 # shellcheck disable=SC2086
-exec sh bin/compose.sh run --rm --no-deps -T -e GOMEMLIMIT=80MiB release import-trips --sha256="$digest" $flags
+exec sh bin/compose.sh run --rm --no-deps -T -e GOMEMLIMIT=80MiB release import-trips $flags

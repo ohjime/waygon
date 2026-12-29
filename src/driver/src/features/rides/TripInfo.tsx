@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { money, type Permissions } from '../../core/models/driver'
 import { pickupLabel } from '../../core/models/pickup'
-import type { Job, Ride } from '../../core/models/rides'
+import { locationLabel, type Job, type Ride } from '../../core/models/rides'
 import { useTheme } from '../../core/ui/Appearance'
 import { Icon, type SymbolName } from '../../core/ui/Navigation'
 import { useStyles } from '../../core/ui/styles'
@@ -71,7 +71,7 @@ export function TripInfo({
       <Info
         icon="pin"
         title="Pickup"
-        detail={item.pickup}
+        detail={locationLabel(item.pickup, 'Pickup')}
         press={target === 'Pickup' ? navigate : undefined}
       />
       {ride?.stops?.map((stop, n) => {
@@ -81,7 +81,7 @@ export function TripInfo({
             key={n}
             icon="pin"
             title={name + (n < ride.stopsDone ? ' · Done' : '')}
-            detail={stop.address}
+            detail={locationLabel(stop.address, name)}
             press={target === name ? navigate : undefined}
           />
         )
@@ -90,7 +90,7 @@ export function TripInfo({
         <Info
           icon="destination"
           title="Drop-off"
-          detail={item.destination || 'Check with Dispatch'}
+          detail={item.destination ? locationLabel(item.destination, 'Drop-off') : 'Check with Dispatch'}
           press={target === 'Drop-off' ? navigate : undefined}
         />
       )}

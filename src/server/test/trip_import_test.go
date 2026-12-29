@@ -133,7 +133,7 @@ func TestTripImportPreviewApplyRetry(t *testing.T) {
 	db := testDatabase(t)
 	other := strings.NewReplacer("trip-A", "trip-B", "ext-A", "ext-B", "+1 (780) 555-0100", "7805550100", "alex@", "ALEX@", "Completed", "Cancelled").Replace(tripRow)
 	file := tripHeader + tripRow + tripRow + other
-	want := tripimport.Summary{Completed: 1, Canceled: 1, Riders: 1, Drivers: 1, Accounts: 1, Duplicates: 1}
+	want := tripimport.Summary{Services: 1, AccountRates: 1, Completed: 1, Canceled: 1, Riders: 1, Drivers: 1, Accounts: 1, Duplicates: 1}
 	got, err := tripimport.Import(t.Context(), db, strings.NewReader(file), tripimport.Options{})
 	if err != nil || got != want {
 		t.Fatal("preview", got, err)
@@ -285,7 +285,7 @@ func TestTripImportPartialContacts(t *testing.T) {
 	file := tripHeader + first + second + third
 	for _, opts := range []tripimport.Options{{}, applyOptions(file)} {
 		got, err := tripimport.Import(t.Context(), db, strings.NewReader(file), opts)
-		if err != nil || got != (tripimport.Summary{Completed: 3, Riders: 1, Accounts: 1, Drivers: 1}) {
+		if err != nil || got != (tripimport.Summary{Services: 1, AccountRates: 1, Completed: 3, Riders: 1, Accounts: 1, Drivers: 1}) {
 			t.Fatal("partial contacts", got, err)
 		}
 	}
@@ -395,7 +395,7 @@ func TestTripImportOffsetAndSparseCanceledRide(t *testing.T) {
 	opts := applyOptions(file)
 	opts.Cents = true
 	result, err := tripimport.Import(t.Context(), db, strings.NewReader(file), opts)
-	if err != nil || result != (tripimport.Summary{Riders: 1, Accounts: 1, Canceled: 1}) {
+	if err != nil || result != (tripimport.Summary{Services: 1, AccountRates: 1, Riders: 1, Accounts: 1, Canceled: 1}) {
 		t.Fatal(result, err)
 	}
 	web := account(t, db, "dispatch")
@@ -404,6 +404,15 @@ func TestTripImportOffsetAndSparseCanceledRide(t *testing.T) {
 		t.Fatal("unexpected assignment or price")
 	}
 	r := web.details(t, rows[0].ID)
+	q := r.Booking
+	q.Rates, q.Payment = nil, "Invoice"
+	web.call(t, "POST", webAPI+"quote", q, 422)
+	quoted := read[core.Fare](t, web.call(t, "POST", webAPI+"quote?rideId="+r.ID, q, 200))
+	if quoted.Charges.Total != 2500 {
+		t.Fatal("could not reprice the recorded pickup hour")
+	}
+	q.PickupLocal = "2025-11-02T01:30"
+	web.call(t, "POST", webAPI+"quote?rideId="+r.ID, q, 422)
 	edit := rides.UpdateRide{Booking: r.Booking, Revision: revision(r.Version)}
 	edit.Booking.InternalNotes = "Time unchanged"
 	web.call(t, "PUT", dispatchPath+"/"+r.ID, edit, 200)
@@ -427,7 +436,7 @@ func TestTripImportLegacySharedContacts(t *testing.T) {
 	preview := tripimport.Options{Legacy: true}
 	for _, mode := range []tripimport.Options{preview, opts} {
 		got, err := tripimport.Import(t.Context(), db, strings.NewReader(file), mode)
-		if err != nil || got != (tripimport.Summary{Riders: 2, Accounts: 2, Drivers: 2, Completed: 3}) {
+		if err != nil || got != (tripimport.Summary{Services: 1, AccountRates: 2, Riders: 2, Accounts: 2, Drivers: 2, Completed: 3, Settlements: 3}) {
 			t.Fatal("legacy preview or apply", got, err)
 		}
 	}
@@ -448,7 +457,7 @@ func TestTripImportLegacySharedContacts(t *testing.T) {
 	later := tripHeader + strings.Replace(second, "trip-B", "trip-D", 1)
 	opts = applyOptions(later)
 	opts.Legacy = true
-	if got, err := tripimport.Import(t.Context(), db, strings.NewReader(later), opts); err != nil || got != (tripimport.Summary{Completed: 1}) {
+	if got, err := tripimport.Import(t.Context(), db, strings.NewReader(later), opts); err != nil || got != (tripimport.Summary{Completed: 1, Settlements: 1}) {
 		t.Fatal("subsequent export duplicated a shared contact", got, err)
 	}
 }
@@ -460,7 +469,7 @@ func TestTripImportLegacyClockAndMissingDriver(t *testing.T) {
 	opts := applyOptions(file)
 	opts.Legacy = true
 	got, err := tripimport.Import(t.Context(), db, strings.NewReader(file), opts)
-	if err != nil || got != (tripimport.Summary{Riders: 1, Completed: 1, WithoutDriver: 1, ClockExceptions: 2}) {
+	if err != nil || got != (tripimport.Summary{Services: 1, Riders: 1, Completed: 1, WithoutDriver: 1, ClockExceptions: 2, Settlements: 1}) {
 		t.Fatal("legacy clock exceptions", got, err)
 	}
 	checkImportCount(t, db, `rides WHERE driver_id IS NULL AND billing='closed' AND progress='completed'
@@ -494,7 +503,7 @@ func TestTripImportDispatchOnly(t *testing.T) {
 	opts := applyOptions(file)
 	opts.Legacy, opts.HoldOpen = true, true
 	got, err := tripimport.Import(t.Context(), db, strings.NewReader(file), opts)
-	if err != nil || got != (tripimport.Summary{Open: 3, Held: 3, Canceled: 1, Accounts: 1, Riders: 1}) {
+	if err != nil || got != (tripimport.Summary{Services: 1, AccountRates: 1, Open: 3, Held: 3, Canceled: 1, Accounts: 1, Riders: 1}) {
 		t.Fatal(got, err)
 	}
 	work := driver.work(t)
@@ -539,7 +548,7 @@ func TestTripImportLiveUpcoming(t *testing.T) {
 		t.Fatal("ambiguous live flags accepted")
 	}
 	got, err := tripimport.Import(t.Context(), db, strings.NewReader(file), opts)
-	if err != nil || got != (tripimport.Summary{Open: 2, Held: 1, Riders: 1}) {
+	if err != nil || got != (tripimport.Summary{Services: 1, Open: 2, Held: 1, Riders: 1}) {
 		t.Fatal(got, err)
 	}
 	checkImportCount(t, db, "rides WHERE pickup_at<now() AND import_data->>'dispatchOnly'='true'", 1)

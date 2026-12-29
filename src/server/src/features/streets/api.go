@@ -6,6 +6,7 @@ import (
 	"log"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -14,21 +15,25 @@ import (
 	"github.com/ohjime/waygon/src/server/src/core"
 )
 
-func Register(api huma.API, runtime bool) {
+func Register(api huma.API, runtime bool) *Index {
 	var index *Index
 	if path := os.Getenv("WAYGON_MAP_FILE"); runtime && path != "" {
 		var err error
 		index, err = Load(path)
 		if err != nil {
 			log.Print("Edmonton map is unavailable. Manual addresses remain enabled.")
+		} else if err := index.loadVenues(filepath.Join(filepath.Dir(path), "edmonton-venues-v1.gz")); err != nil {
+			log.Print("Public venue names unavailable. Civic addresses remain enabled.")
 		}
 	}
 	huma.Post(api, "/api/dispatch/places", index.places)
 	huma.Post(api, "/api/dispatch/streets", index.view)
 	huma.Post(api, "/api/dispatch/route", index.route)
+	return index
 }
 
 type Place struct {
+	Name    string `json:"name,omitempty"`
 	Address string `json:"address"`
 	Point   Point  `json:"point"`
 }
@@ -48,7 +53,7 @@ func (idx *Index) places(ctx context.Context, in *struct{ Body Lookup }) (*core.
 	}
 	seen := make(map[string]bool)
 	lookup := func(prefix string) {
-		at, _ := slices.BinarySearchFunc(idx.addresses, prefix, func(a address, q string) int { return cmp.Compare(a.key, q) })
+		at := searchStart(idx.addresses, prefix)
 		for i := at; i < len(idx.addresses) && len(out.Places) < 8 && strings.HasPrefix(idx.addresses[i].key, prefix); i++ {
 			if i%256 == 0 && ctx.Err() != nil {
 				return
@@ -61,6 +66,17 @@ func (idx *Index) places(ctx context.Context, in *struct{ Body Lookup }) (*core.
 		}
 	}
 	lookup(q)
+	if prefix := venueKey(in.Body.Query); len(prefix) >= 3 {
+		for _, v := range idx.venues[searchStart(idx.venues, prefix):] {
+			if len(out.Places) >= 16 || !strings.HasPrefix(v.key, prefix) {
+				break
+			}
+			if !seen[v.Address] {
+				out.Places = append(out.Places, v.Place)
+				seen[v.Address] = true
+			}
+		}
+	}
 	// While a dispatcher is typing "Aven", do not lose the AVE results.
 	if n := strings.LastIndexByte(q, ' '); n > 0 && len(q[n+1:]) >= 3 && len(out.Places) < 8 {
 		for full, short := range streetTypes {
@@ -129,20 +145,21 @@ func (idx *Index) view(ctx context.Context, in *struct{ Body Viewport }) (*core.
 }
 
 type Directions struct {
-	Points []Point `json:"points" minItems:"2" maxItems:"14"`
+	Points []Point `json:"points" minItems:"2" maxItems:"10"`
 }
 type RouteEstimate struct {
-	Points  []Point `json:"points" nullable:"false"`
-	Meters  int     `json:"meters"`
-	Minutes int     `json:"minutes"`
+	AccessSegments []int   `json:"accessSegments,omitempty" doc:"Indices of line segments from a selected coordinate to the road. Excluded from driving distance and time."`
+	Points         []Point `json:"points" nullable:"false"`
+	Meters         int     `json:"meters"`
+	Minutes        int     `json:"minutes"`
 }
 
 func (idx *Index) route(ctx context.Context, in *struct{ Body Directions }) (*core.Response[RouteEstimate], error) {
 	if idx == nil {
 		return nil, core.Invalid("Street estimates are unavailable. Enter a manual distance and duration.")
 	}
-	if len(in.Body.Points) < 2 || len(in.Body.Points) > 14 {
-		return nil, core.Invalid("Choose two to fourteen points.")
+	if len(in.Body.Points) < 2 || len(in.Body.Points) > 10 {
+		return nil, core.Invalid("Choose pickup, destination and up to eight intermediate stops.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -175,16 +192,36 @@ func (idx *Index) route(ctx context.Context, in *struct{ Body Directions }) (*co
 	for hit := last; hit.previous != nil; hit = hit.previous {
 		legs = append(legs, hit.leg)
 	}
+	// Include the exact pins in the display path. Access segments join a
+	// driveway or building to the snapped road and never change the fare.
 	var result path
-	for _, leg := range slices.Backward(legs) {
+	var access []int
+	result.add(in.Body.Points[0])
+	join := func(p Point) {
+		last := len(result.points) - 1
+		if distance(result.points[last], p) < .01 {
+			result.points[last] = p
+			return
+		}
+		access = append(access, last)
+		result.add(p)
+	}
+	for i, leg := range slices.Backward(legs) {
 		result.meters += leg.meters
 		result.minutes += leg.minutes
-		for _, p := range leg.points {
-			result.add(p)
+		if len(leg.points) > 0 {
+			start := leg.points[0]
+			if distance(result.points[len(result.points)-1], start) >= .01 {
+				join(start)
+			}
+			for _, p := range leg.points[1:] {
+				result.add(p)
+			}
 		}
+		join(in.Body.Points[len(legs)-i])
 	}
 	if len(result.points) > maxPathPoints || result.meters < .5 || result.minutes <= 0 {
 		return nil, core.Invalid("These points need a manual distance and duration. Check the pins.")
 	}
-	return core.Result(RouteEstimate{Points: result.points, Meters: int(math.Round(result.meters)), Minutes: int(math.Ceil(result.minutes))}), nil
+	return core.Result(RouteEstimate{Points: result.points, AccessSegments: access, Meters: int(math.Round(result.meters)), Minutes: int(math.Ceil(result.minutes))}), nil
 }

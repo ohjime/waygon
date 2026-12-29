@@ -6,7 +6,7 @@ import { App } from '../src/app/App'
 import { createRepositories } from '../src/app/bootstrap'
 import type { Send } from '../src/core/clients/http'
 import { pickupLabel } from '../src/core/models/pickup'
-import { advance, back, button } from './driverUI'
+import { advance, back, button, layoutMap } from './driverUI'
 import { signal, signedIn } from './rideFixtures'
 
 jest.mock(
@@ -271,6 +271,7 @@ test('showing my car resumes a private watch in the foreground and clears it on 
   await render(<App startMode="local" connect={(mode) => createRepositories(mode, send)} />)
   await press('Go online')
   await press('Northview Centre')
+  await layoutMap()
   await button('Show my location')
   expect(await screen.findByLabelText('Your location')).toBeTruthy()
   expect(watch).toHaveBeenCalledTimes(1)

@@ -211,7 +211,7 @@ test('mock profile selects a vehicle offline, never opens other apps and records
   await press('Close')
   await back()
   await press('Northview Centre')
-  await button('Navigate')
+  await button('Go to Google Maps')
   await button('Call rider')
   expect(screen.getByText(/Mock keeps calls/)).toBeTruthy()
   expect(open).not.toHaveBeenCalled()

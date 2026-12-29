@@ -53,7 +53,7 @@ func availableWidget(ctx context.Context, tx *sql.Tx, channel string) (Schedule,
 	return Schedule{PhoneOptional: config.PhoneOptional, Company: config.Company, Phone: config.Phone, Theme: widget.Theme, OpenMinute: config.OpenMinute, CloseMinute: config.CloseMinute, FleetNow: time.Now().In(fleetTime), Services: []PublicService{}}, nil
 }
 
-const retail = `kind='service' AND NOT archived AND coalesce(data->>'corporate','false')='false'`
+const retail = `kind='service' AND NOT archived AND coalesce(data->>'corporate','false')='false' AND coalesce(data->>'dispatchOnly','false')='false'`
 
 func (s *service) schedule(ctx context.Context, in *channelPath) (*response[Schedule], error) {
 	tx, err := s.snapshot(ctx)

@@ -1,4 +1,5 @@
 import type { Booking, DrivingEstimate } from '../../core/models/rides.ts'
+import { maxStops } from '../../core/models/map.ts'
 import logo from '../../core/ui/google-maps.svg'
 import { RouteRetry } from '../../core/ui/GoogleTrip.tsx'
 import type { TripRouteData } from './useTripRoute.ts'
@@ -19,7 +20,9 @@ export function DrivingSummary({
   route: TripRouteData
   metered?: boolean
 }) {
-  const { estimate, pending, linked, retryDirections: retry } = route
+  const { previewEstimate: estimate, pending, mapped, retryDirections: retry } = route
+  if ((booking.stops?.length ?? 0) > maxStops)
+    return <div className="ow-drive-summary" role="status">Routes support up to {maxStops} intermediate stops.</div>
   const { distanceMeters, durationMinutes } = measurements(booking, estimate)
   const automatic = estimate && (!booking.distanceMeters || !booking.durationMinutes)
   if (
@@ -49,7 +52,7 @@ export function DrivingSummary({
       )}
       {(!booking.distanceMeters || !booking.durationMinutes) && pending && <span>Calculating drive…</span>}
       {retry && <RouteRetry retry={retry} />}
-      {!linked && !retry && !distanceMeters && !durationMinutes && (
+      {!mapped && !retry && !distanceMeters && !durationMinutes && (
         <span>Select each address from the suggestions for a driving estimate.</span>
       )}
       {metered && !pending && !estimate && !distanceMeters && !durationMinutes && (

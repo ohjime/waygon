@@ -139,7 +139,7 @@
   --nav-hover: #2e7232;
   width: calc(100% - 20px);
   height: 38px;
-  margin: 0 auto 29px;
+  margin: 9.5px auto 19.5px;
   background: var(--green);
   border-radius: 0;
   box-shadow: 0 1px 1px #0002;

@@ -52,7 +52,7 @@ function Location({ driver }: { driver?: Driver }) {
       </div>
       {sample && (
         <small>
-          {pin?.vehicle === 'last' ? 'Last known' : 'GPS'} · {when(sample.sampledAt)}
+          {pin?.lastKnown ? 'Last known' : 'GPS'} · {when(sample.sampledAt)}
         </small>
       )}
     </section>

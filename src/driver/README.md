@@ -26,7 +26,7 @@ The [Android module](modules/waygon-sign-in/) requests an [ephemeral Custom Tab]
 
 [DeviceApproval](src/features/auth/DeviceApproval.tsx) polls at the interval from Go, backs off on network failures and slow-down responses, and stops on cancellation, expiry or a mode change. Only Keycloak receives the password. The production app accepts the verification page at `auth.waygon.dev`. The app stores its own HTTP-only Waygon session cookie separately from the approval window.
 
-A shift refresh validates your session. Off shift, returning to the foreground also checks it. Activity on Home can trigger another check after five minutes. A temporary network failure leaves an open session in place, with a retry on later use. Keycloak's idle timeout is 30 minutes and Waygon requires a fresh sign-in after eight hours. The app sends no background keep-alives to bypass those limits.
+A shift refresh validates your session. Off shift, returning to the foreground also checks it. Activity on Home can trigger another check after five minutes. A temporary network or presence database failure leaves an open session in place, with a retry on later use. The server silently renews short-lived credentials for a valid session. A revoked login still denies access. Keycloak's idle timeout is 30 minutes and Waygon requires a fresh sign-in after eight hours. The app sends no background keep-alives to bypass those limits.
 
 ## Ride board and appearance
 
@@ -46,26 +46,13 @@ In **Settings → Appearance**, **System** follows the device by default. **Ligh
 
 ## Maps and location
 
-The green hailing rider marks the pickup through arrival. Starting the ride changes the target to the next stop or drop-off. The blue car shows the phone's current foreground fix. The map frames both points, leaving space for the pickup and distance badges. Pan or zoom to inspect the streets. Recenter restores automatic framing. The distance is the trip estimate from Dispatch. Driver does not calculate a route or estimate driving time from GPS.
+The bundled Edmonton-area street map works in Mock, Local and Production, including Expo Go. The fleet car marks the phone's foreground position. It is green for an assigned pickup, yellow en route, orange on arrival and coral in progress. Zooming in shrinks the artwork around the fix. The green **A** pickup marker remains through **Mark arrived**. Swiping **Start trip** changes the target to the next outstanding stop or **Drop-off**. Only the car and the current stop appear. The pointed marker touches a dot at the stop. The label turns away from an approaching car. An approximate address match is identified under the map. Pan or zoom to inspect streets and tap **Recenter** to restore automatic framing. The distance badge comes from Dispatch. The preview draws no route and makes no Google map or directions requests.
 
 **Show me** requests foreground permission if needed. With permission, opening a mapped ride starts the local watch. Closing the ride, leaving the foreground or losing the fix clears the local marker. No GPS is needed to use the other ride controls. Mock uses a fictional location and makes no permission request.
 
-**Share location** on the board is a separate opt-in. While sharing, Dispatch receives updates from the same foreground watch. Sharing pauses in the background and the app asks Go to clear the live fix. Loss of signal can delay clearing. Dispatch keeps a gray last-known point with its timestamp until replaced or erased by suspension. This historical fix never qualifies the driver for a nearby job.
+**Share location** on the board is a separate opt-in. While sharing, Dispatch receives updates from the same foreground watch. Sharing pauses in the background and the app asks Go to clear the live fix. Loss of signal can delay clearing. Dispatch keeps a timestamped last-known point until replaced or erased by suspension. Online cars stay green even with an older fix. Offline cars are gray. This historical fix never qualifies the driver for a nearby job.
 
-**Settings → Directions** selects the external app for **Navigate**. It can use Google Maps, Waze or the platform default independently of the embedded map. For an address without coordinates or outside offline coverage, the ride shows the address and directions action instead of guessing a pin.
-
-### Embedded providers
-
-| Runtime | Ride preview |
-| --- | --- |
-| Mock | Bundled Edmonton-area street map, including the airport |
-| Expo Go, connected | Apple Maps on iOS and Google Maps on Android |
-| Native build, connected | Google Maps when built with a platform-specific Maps SDK key. Otherwise Apple Maps on iOS and the bundled map on Android |
-
-For the [Google Maps native SDK setup](https://docs.expo.dev/versions/latest/sdk/map-view/), use separate restricted client keys for the Android package plus signing certificate SHA-1 and the iOS bundle ID. Both app IDs are `com.openwagon.mobile`. Keep these files private and outside the repository. Do not reuse Dispatch browser or server credentials.
-
-* The signed Android build reads the optional `~/.local/share/waygon/android/maps.key` with mode 0600. Its contents are included in the build input checksum. The verifier checks the native manifest and the absence of this key from the JavaScript bundle.
-* Other native prebuilds accept `WAYGON_MAPS_ANDROID` and `WAYGON_MAPS_IOS` as absolute paths to the corresponding key files. The public Expo configuration receives only capability flags. A change requires a new native build. A native client key is present in the app binary and needs application and SDK restrictions.
+**Go to** opens Google Maps for the current pickup, stop or destination outside Driver. **Settings → Directions** still selects the app for **Navigate** in trip details. Google navigation can use a linked place ID. A locally matched civic address is marked approximate and never replaces the navigation target. If the app has no usable pin it shows the address and **Go to**. Outside the bundled street area it retains the available pins and indicates the coverage limit.
 
 [The offline map generator](dev/local-map.py) rebuilds the bundled overview and street grid from public geometry. It omits house numbers and uses no Google tiles, fleet data or customer records. The generator is optional for builds. The local map contains information licensed under the [Open Government Licence – City of Edmonton](https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/). Adapted from Statistics Canada, [National Road Network, Alberta](https://open.canada.ca/data/en/dataset/3d282116-e556-400c-9306-ca1a3cada77f), edition 17.0 (2024). This does not constitute an endorsement by Statistics Canada of this product. See the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence).
 
@@ -83,7 +70,7 @@ During a signal loss, only already loaded trips can progress. Wait for the saved
 
 ## Verify
 
-Run `make test-driver`, `make bundle-driver` and `make check`. The last check uses the real local Keycloak device flow through the Metro adapter, with separate browser and API cookie jars. For the private Android sheet, test the installed signed build on an authorized phone. Verify cancellation, completion, app restart and separation from any existing browser sign-in. On iOS, check the system session in Expo Go. See [the mobile handoff](../../docs/plan/gemini/03-expo-agent-brief.md).
+Run `make test-driver`, `make bundle-driver` and `make check`. Use `WAYGON_CHECK_DRIVER_RENEWAL=1 make check` to include a wait beyond the five-minute token lifetime, then validate identity and work before logout. The check uses the real local Keycloak device flow through the Metro adapter, with separate browser and API cookie jars. For the private Android sheet, test the installed signed build on an authorized phone. Verify cancellation, completion, app restart and separation from any existing browser sign-in. On iOS, check the system session in Expo Go. See [the mobile handoff](../../docs/plan/gemini/03-expo-agent-brief.md).
 
 ## Publish a Driver update
 
@@ -93,6 +80,6 @@ Use the authorized build machine. [The release tool](../../bin/android.py) expec
 2. For each new mobile release, increase **both** `expo.version` and `expo.android.versionCode` in [app.json](app.json). Run `make driver-apk` from the repository root. It checks generated files, tests Driver and the Android sign-in module, builds the Android production bundle in a disposable directory, signs it and checks the certificate and contents. Recheck with `make driver-verify`.
 3. Review and commit the changes, push main and deploy the matching server before announcing the mobile release. From a clean checkout run `make driver-publish` to publish the APK and SHA-256 file for that commit. This creates a GitHub release tagged `driver-v<version>`. It refuses reused versions and changed inputs. Link the release and state whether a phone update is needed. A web-only change does not require a new APK.
 
-Android starts WorkManager before React renders the sign-in screen. Room calls the public zero-argument constructor of `WorkDatabase_Impl` by reflection. The [Android keep rule](app.config.js) protects that constructor from the release optimizer. `make driver-verify` checks the compiled APK for it. If WorkManager or Room changes, verify a cold start on an authorized device before updating this check.
+The local map removes the Maps SDK and its WorkManager dependency. `make driver-verify` checks the installed code and manifest inside the APK. If another dependency includes WorkManager, it must still have the public `WorkDatabase_Impl` constructor protected by the [Android keep rule](app.config.js). Room uses this constructor at startup.
 
 For local native configuration, `WAYGON_FIREBASE_ANDROID` and `WAYGON_FIREBASE_IOS` point to platform-specific Firebase client files. The Android release tool supplies its own path. Expo Go never loads native Firebase. Apple push requires a signing team and separate APNs setup. See [the Firebase client](src/core/clients/notifications.ts) and [app configuration](app.config.js).

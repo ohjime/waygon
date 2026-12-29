@@ -23,6 +23,7 @@ func Prepare(db *sql.DB) error {
 func current(ctx context.Context) core.Actor { return core.Current(ctx) }
 
 type Dependencies struct {
+	LocalPoint    func(string) *core.Point
 	NotifyBooking func(context.Context, *sql.Tx, string, bool, bool) error
 	Redeem        func(context.Context, *sql.Tx, core.Fare, core.FareRequest) error
 	Wake          func(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error
@@ -104,7 +105,7 @@ type Guest struct {
 type Rates = core.Rates
 
 type Booking struct {
-	LandmarkIDs  []string `json:"landmarkIds,omitempty" nullable:"false" maxItems:"14" doc:"Linked Google place IDs whose current business name and address are resolved when the trip opens."`
+	LandmarkIDs  []string `json:"landmarkIds,omitempty" nullable:"false" maxItems:"10" doc:"Linked Google place IDs whose current business name and address are resolved when the trip opens."`
 	EmailConsent bool     `json:"emailConsent,omitempty" doc:"Passenger authorized email notices for this booking."`
 	core.TripOptions
 	Guest          Guest  `json:"guest"`
@@ -195,7 +196,16 @@ type RideEvent struct {
 	OccurredAt time.Time `json:"occurredAt"`
 	RecordedAt time.Time `json:"recordedAt"`
 }
+
+// LocalPin is a display-only local address match. Never send it back to booking,
+// zone pricing or the driver's editing form as an exact map selection.
+type LocalPin struct {
+	Index int        `json:"index" minimum:"0"`
+	Point core.Point `json:"point"`
+}
+
 type Reservation struct {
+	LocalPins   []LocalPin   `json:"localPins,omitempty" nullable:"false"`
 	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" doc:"Temporary Google pin positions, separate from operator-selected points."`
 	ReviewFare  bool         `json:"reviewFare"`
 	StopsDone   int          `json:"stopsDone"`
@@ -227,6 +237,7 @@ type EditableFee struct {
 	Amount int    `json:"amount"`
 }
 type MyRide struct {
+	LocalPins          []LocalPin    `json:"localPins,omitempty" nullable:"false"`
 	DriverMeter        bool          `json:"driverMeter,omitempty"`
 	ConfirmPassengers  bool          `json:"confirmPassengers,omitempty"`
 	EditableFees       []EditableFee `json:"editableFees,omitempty" nullable:"false"`

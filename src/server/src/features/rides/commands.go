@@ -29,7 +29,7 @@ type DrivingEstimate struct {
 type CreateRide struct {
 	RouteEstimate    *DrivingEstimate `json:"routeEstimate,omitempty" doc:"Automatic driving estimate. Explicit trip measurements take priority."`
 	AllowPendingFare bool             `json:"allowPendingFare,omitempty" doc:"If a required route estimate is missing, reserve the trip for Dispatch fare review."`
-	PlacePoints      []PlacePoint     `json:"placePoints,omitempty" nullable:"false" maxItems:"14"`
+	PlacePoints      []PlacePoint     `json:"placePoints,omitempty" nullable:"false" maxItems:"10"`
 	IntakeID         string           `json:"intakeId,omitempty" maxLength:"36"`
 	RequestID        string           `json:"requestId" pattern:"^[A-Za-z0-9_-]{16,80}$"`
 	Booking          Booking          `json:"booking"`
@@ -39,7 +39,7 @@ type UpdateRide struct {
 	RouteEstimate    *DrivingEstimate `json:"routeEstimate,omitempty" doc:"Automatic driving estimate. Explicit trip measurements take priority."`
 	AllowPendingFare bool             `json:"allowPendingFare,omitempty" doc:"If a required route estimate is missing, reserve the trip for Dispatch fare review."`
 	Revision
-	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" maxItems:"14"`
+	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" maxItems:"10"`
 	Booking     Booking      `json:"booking"`
 	DriverID    string       `json:"driverId,omitempty" maxLength:"36"`
 }

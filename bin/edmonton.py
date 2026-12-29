@@ -1,9 +1,10 @@
-"""Build Waygon's local map from two public City of Edmonton datasets.
+"""Build Waygon's local map from public City of Edmonton datasets.
 
 Contains information licensed under the Open Government Licence – City of Edmonton.
 https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/
 No customer input is sent to the data portal. Download only public road
-geometry and the civic address of each parcel. Omit individual suites.
+geometry, civic parcels, public landmark names and commercial addresses.
+Do not use transit stop coordinates, private addresses or personal contacts.
 """
 
 import argparse
@@ -12,6 +13,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import time
 from urllib import error, parse, request
@@ -85,13 +87,72 @@ def addresses():
             yield f"A\t{point}\t{number} {name}\n"
 
 
+def venues():
+    # ETS landmarks have a civic address and many nearby bus stops. Never
+    # substitute the location of a bus stop for the building it serves.
+    seen = set()
+    for dataset, name_key, address_key in [
+        ("9j6k-uzig", "landmark_name", "address"),
+        ("qhi4-bdpu", "business_name", "business_address"),
+    ]:
+        fields = f"{name_key},{address_key}"
+        where = f"{address_key} IS NOT NULL AND {name_key} IS NOT NULL"
+        if dataset == "qhi4-bdpu":
+            fields += ",latitude,longitude"
+            where += " AND business_address NOT LIKE '<%'"
+        for row in rows(dataset, "distinct " + fields, where, fields):
+            name = clean(row.get(name_key))
+            civic = clean(row.get(address_key)).rsplit(", ", 1)[-1].replace(" - ", " ")
+            if not name or name.startswith("<") or not re.fullmatch(r"\d+[A-Za-z]? .+ (?:NW|SW|NE|SE)", civic, re.I):
+                continue
+            key = (name.casefold(), civic.casefold())
+            if key not in seen:
+                seen.add(key)
+                # Public business licence points cover many suites that do
+                # not have a separately numbered parcel in the land index.
+                point = ""
+                if row.get("latitude") and row.get("longitude"):
+                    point = coords(row["latitude"], row["longitude"])
+                yield f"{name.title() if name.isupper() else name}\t{civic.title()}\t{point}\n"
+
+
+def build_venues(folder):
+    target = folder / "edmonton-venues-v1.gz"
+    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as temp:
+        path = Path(temp.name)
+    try:
+        with gzip.open(path, "wt", compresslevel=5, encoding="utf8") as out:
+            out.write("Waygon-Edmonton-Venues-1\n")
+            count = 0
+            for line in venues():
+                out.write(line)
+                count += 1
+            if count < 2000:
+                raise ValueError("Incomplete public places. Kept the previous index.")
+        path.chmod(0o644)
+        os.replace(path, target)
+        print(f"Indexed {count} public places", flush=True)
+    finally:
+        path.unlink(missing_ok=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ensure", action="store_true", help="Keep the current index if present.")
+    parser.add_argument("--venues-only", action="store_true", help="Only refresh the public place names.")
     args = parser.parse_args()
     folder = Path(__file__).resolve().parents[1] / "env" / "map"
     folder.mkdir(exist_ok=True)
     folder.chmod(0o755)
+    if not args.ensure or not (folder / "edmonton-venues-v1.gz").is_file():
+        try:
+            build_venues(folder)
+        except (error.URLError, TimeoutError, ValueError):
+            if not args.ensure:
+                raise
+            print("Public place refresh unavailable. Existing street coverage is unchanged.")
+    if args.venues_only:
+        return
     target = folder / "edmonton-v2.gz"
     if args.ensure and target.is_file():
         return
