@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 
 
@@ -89,6 +90,17 @@ def validate_private():
             re.fullmatch(r"\d+\.\d+\.\d+", VERSION), "Check the Android package and version.")
 
 
+def verify_work_database(apk, sdk):
+    # A class name in DEX isn't enough. Room calls the public no-arg constructor
+    # during provider startup, before any JavaScript or sign-in UI can run.
+    exported = subprocess.check_output([sdk / "dexdump", "-e", "-l", "xml", apk])
+    api = ET.fromstring(b"<dex>" + exported + b"</dex>")
+    constructors = api.findall(".//constructor[@type='androidx.work.impl.WorkDatabase_Impl']"
+                               "[@static='false'][@visibility='public']")
+    require(any(c.find("parameter") is None for c in constructors),
+            "Missing WorkDatabase_Impl() in the release APK. Check the Room constructor keep rule.")
+
+
 def verify(apk, sdk):
     # Only the owner of the previously provisioned key can publish an update.
     signed = capture(sdk / "apksigner", "verify", "--verbose", "--print-certs", apk)
@@ -108,6 +120,7 @@ def verify(apk, sdk):
         require(permission not in details, "Unexpected permission " + permission)
     require("android.permission.INTERNET" in details and "android.permission.POST_NOTIFICATIONS" in details,
             "Missing network or notification permissions.")
+    verify_work_database(apk, sdk)
     with zipfile.ZipFile(apk) as file:
         bundle = file.read("assets/index.android.bundle")
         manifest = file.read("AndroidManifest.xml")

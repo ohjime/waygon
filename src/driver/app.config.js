@@ -13,7 +13,18 @@ module.exports = ({ config }) => {
       plugins: [...(config.plugins ?? []), './dev/native-maps.cjs'],
     }
   }
-  if (!android && !ios) return config
+  // Room constructs WorkManager's database by reflection before React starts.
+  // R8 can keep the class name while stripping its no-argument constructor.
+  const buildProperties = [
+    'expo-build-properties',
+    {
+      android: {
+        extraProguardRules: '-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }',
+      },
+      ...(ios && { ios: { useFrameworks: 'static' } }),
+    },
+  ]
+  if (!android && !ios) return { ...config, plugins: [...(config.plugins ?? []), buildProperties] }
   return {
     ...config,
     ...(android && {
@@ -44,7 +55,7 @@ module.exports = ({ config }) => {
         android ? { android: { notificationIcon: 'notification_icon' } } : {},
       ],
       ...(android ? ['./dev/notification-icon.cjs'] : []),
-      ...(ios ? [['expo-build-properties', { ios: { useFrameworks: 'static' } }]] : []),
+      buildProperties,
     ],
   }
 }
