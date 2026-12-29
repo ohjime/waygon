@@ -15,11 +15,7 @@
   height: 44px;
   margin: 0 0 10px;
   border-radius: 0;
-  background: #5bb85d;
   box-shadow: none;
-}
-.ow-rides[data-collapsed='true'] .ow-new:hover {
-  background: #439f46;
 }
 .ow-rides[data-collapsed='true'] .ow-nav-list {
   display: grid;

@@ -100,14 +100,13 @@
   background: #fff4db;
 }
 .ow-sidebar {
-  --blue: #0069b1;
-  --deep: #004d83;
-  --active: #00355b;
+  --nav-submenu: #85121b;
+  --nav-hover: var(--nav-submenu);
   grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--blue);
+  background: #a61923;
   color: #fff;
   font-family: Roboto, Arial, sans-serif;
   box-shadow: 1px 0 5px #0002;
@@ -137,26 +136,23 @@
   background: transparent;
 }
 .ow-sidebar .ow-new {
+  --nav-hover: #2e7232;
   width: calc(100% - 20px);
   height: 38px;
   margin: 0 auto 29px;
-  background: #54a855;
+  background: var(--green);
   border-radius: 0;
   box-shadow: 0 1px 1px #0002;
   flex-shrink: 0;
 }
-.ow-sidebar .ow-new:hover {
-  background: #2e7232;
-}
 .ow-nav-list {
-  --nav-hover: var(--deep);
   flex: 1;
   overflow: auto;
   scrollbar-width: thin;
 }
 .ow-nav-list :is(.ow-group, .ow-filter) {
-  --nav-hover: #1377b8;
-  background: var(--deep);
+  --nav-hover: #be2c38;
+  background: var(--nav-submenu);
 }
 .ow-sidebar .ow-filter {
   padding-left: 30px;
@@ -164,26 +160,26 @@
   font-weight: 400;
 }
 .ow-nav-list button[aria-current='page'] {
-  --nav-hover: #075f9c;
-  background: var(--active);
-  box-shadow: inset 4px 0 #9be2ff;
+  --nav-hover: #951420;
+  background: #5b0c14;
+  box-shadow: inset 4px 0 white;
   font-weight: 500;
 }
-.ow-nav-list button:enabled:is(:active, :focus-visible) {
+.ow-sidebar button:enabled:is(:active, :focus-visible) {
   background: var(--nav-hover);
 }
-.ow-nav-list button:focus-visible {
+.ow-sidebar button:focus-visible {
   outline: 2px solid white;
   outline-offset: -3px;
 }
 @media (any-hover: hover) {
-  .ow-nav-list button:enabled:hover {
+  .ow-sidebar button:enabled:hover {
     background: var(--nav-hover);
   }
 }
 .ow-sidebar .ow-collapse {
   justify-content: flex-end;
-  background: #1b8ed6;
+  background: #b5222e;
   height: 28px;
   gap: 6px;
   flex: none;
@@ -269,7 +265,7 @@
   box-shadow:0 3px 8px #0002;
   overflow-y:auto;
   max-height:calc(100dvh - 8px);
-  background:var(--deep);
+  background:var(--nav-submenu);
 }
 .ow-rides[data-collapsed='true'] .ow-sidebar .ow-flyout button {
   padding:0 15px;

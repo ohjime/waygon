@@ -673,6 +673,28 @@ async function checkMobileNavigation(page) {
   const collapse = button(sidebar, 'Collapse')
   const booking = button(sidebar, 'New Booking')
   const logo = sidebar.getByRole('img', { name: 'Royal Wagon', exact: true })
+  const background = async (item, green = false) => {
+    const [foreground, color] = await item.evaluate(el => {
+      const style = getComputedStyle(el)
+      return [style.color, style.backgroundColor]
+    })
+    assert.equal(foreground, 'rgb(255, 255, 255)')
+    const rgb = color.match(/\d+/g).map(Number)
+    const [r, g, b] = rgb
+    assert.ok(green ? g > Math.max(r, b) : r > 2 * Math.max(g, b), color)
+    const [red, greenChannel, blue] = rgb.map(v => v / 255).map(v =>
+      v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+    )
+    const luminance = 0.2126 * red + 0.7152 * greenChannel + 0.0722 * blue
+    assert.ok(1.05 / (luminance + 0.05) >= 4.5, 'White navigation text needs sufficient contrast on ' + color)
+    return color
+  }
+  const checkPalette = async toggle => {
+    await background(sidebar)
+    await background(toggle)
+    await background(booking, true)
+    assert.equal(await logo.evaluate(img => getComputedStyle(img).filter), 'brightness(0) invert(1)')
+  }
   const checkExpandedBrand = async bookingTop => {
     const ratio = await logo.evaluate(async img => {
       await img.decode()
@@ -681,7 +703,7 @@ async function checkMobileNavigation(page) {
     const mark = await logo.boundingBox()
     const nav = await sidebar.boundingBox()
     assert.equal(await sidebar.locator('.ow-brand').textContent(), '')
-    assert.equal(await logo.evaluate(img => getComputedStyle(img).filter), 'brightness(0) invert(1)')
+    await checkPalette(collapse)
     assert.equal((await booking.boundingBox()).y, bookingTop)
     assert.ok(Math.abs(mark.x + mark.width / 2 - nav.width / 2) < 1)
     assert.equal(Math.round(mark.y), 10)
@@ -694,7 +716,6 @@ async function checkMobileNavigation(page) {
     const current = button(sidebar, 'Unsettled')
     const other = button(sidebar, 'Settled')
     await page.mouse.move(310, 12)
-    const background = item => item.evaluate(n => getComputedStyle(n).backgroundColor)
     const colors = [await background(current), await background(other)]
     await other.hover()
     colors.push(await background(other))
@@ -709,6 +730,7 @@ async function checkMobileNavigation(page) {
   await button(sidebar, 'All').click()
   await page.setViewportSize({ width: 390, height: 844 })
   await expand.waitFor()
+  await checkPalette(expand)
   const rail = await sidebar.boundingBox()
   assert.equal((await logo.boundingBox()).width, 42)
   assert.equal((await booking.boundingBox()).y, 62)
