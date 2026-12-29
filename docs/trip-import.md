@@ -1,0 +1,87 @@
+# Import a trip CSV over SSH
+
+Use [bin/import-trips](../bin/import-trips) with the Waygon release that includes this command and its database migration. It runs in a one-off container using the application database role. There is no browser step. One invocation handles one UTF-8 CSV, including quoted commas and multiline fields.
+
+## From the computer with the export
+
+Set `file` to the actual filename. Keep the file outside the checkout. Preview sends it through the `waygon` SSH connection and reads the fleet in a read-only transaction. The remote command receives the stream and its checksum. It keeps no CSV copy.
+
+```sh
+cd ~/apps/waygon
+file="$HOME/Downloads/rides.csv"
+bin/import-trips --ssh "$file"
+```
+
+Check the new trip, rider, driver and account counts, skipped duplicates and currency units. **Amounts default to CAD dollars.** For a file in integer cents, include `--cents` on both commands. The same input of `1250` means $1,250.00 by default or $12.50 with `--cents`.
+
+After checking the preview, commit the file with the same options and `--apply`.
+
+```sh
+bin/import-trips --ssh --apply "$file"
+```
+
+For a historical export with upcoming work, use the same options for preview and apply.
+
+```sh
+bin/import-trips --ssh --legacy --live-upcoming "$file"
+bin/import-trips --ssh --legacy --live-upcoming --apply "$file"
+```
+
+Open trips need an explicit policy before applying. The default preview reports counts without enabling work.
+
+| Option | Driver access |
+| --- | --- |
+| `--live-upcoming` | Make only scheduled pickups after the import begins available to drivers. If a pickup passes before commit, the whole file rolls back for a fresh preview. |
+| `--hold-open` | Keep all open records in Dispatch only. |
+| `--include-open` | Allow all scheduled and active work, including overdue pickups. |
+
+Live trips follow the usual assignment, claim and visibility rules. A zero total stays zero. Unpaid completed trips always remain open for Dispatch review. Held trips have a “Dispatch only” source label, stay off driver work lists and cannot be claimed. Repeating an import cannot change an existing trip’s visibility.
+
+## From a server terminal
+
+If the file is already on the server, use a private path outside the repository. The command without `--ssh` uses the database configured in **that checkout**. On a developer machine this targets the local fleet.
+
+```sh
+ssh waygon
+cd /opt/waygon-production
+file="$HOME/private/rides.csv"
+bin/import-trips "$file"
+bin/import-trips --apply "$file"
+```
+
+Refresh Dispatch after a successful commit. Running the preview again should show zero new trips for the same file.
+
+## What the importer creates
+
+| CSV data | Waygon behavior |
+| --- | --- |
+| `ride_id`, `ride_external_id` | The source ride ID identifies retries. Waygon assigns a reservation number. The searchable external trip ID uses the separate external ID when present, otherwise the source ID. |
+| `customer_name`, `customer_phone`, `customer_email` | Reuse a customer by normalized phone or case-insensitive email. A shared email with conflicting phone numbers stops the file. Create an unregistered customer when missing. If the customer fields are all empty, try the passenger name and phone custom fields. |
+| `driver_identifier`, `driver_name`, `driver_phone`, `driver_email` | Match the driver reference or contact details. New drivers get pending fleet profiles and offline roster entries. They receive no login, credentials or invitation. Later provisioning with the pending username keeps the driver's trip history. |
+| `account_id`, `account_name` | Match by reference or account name. Create a missing account with the usual Invoice settlement option and no special rate group. A blank account leaves the trip retail. The payer belongs to that trip. Existing rates, profiles and permanent customer memberships stay unchanged. |
+| `ride_pickupDate`, other ride dates | Timestamps with an offset preserve the instant. A time without an offset uses America/Edmonton. Use ISO dates or month/day/year with a time. For a repeated hour supply an explicit offset. Source booking, acceptance, arrival, start and end times populate history when available. |
+| `ride_duration_minutes`, `ride_waiting_time_minutes`, `ride_kilometers` | Store the original decimal measurements. Waygon displays whole minutes and stores distance in whole metres, rounded to the nearest unit. |
+| `ride_transaction_total` and components | The total is the fixed fare. Preserve the supplied subtotal, discount, tax, tip, tolls, waiting and other surcharge amounts separately. Current service fees and special account rates do not apply. |
+| `ride_status` | Completed trips and `Payment Complete` enter closed history. Canceled trips and no-shows are void. `Unpaid` requires a driver and an end time. Unknown states stop the import. |
+
+## Legacy exports
+
+`--legacy` handles specific historical exceptions. Review the counts in the preview.
+
+- Match a named rider by normalized name and phone. Use the name with email when the phone is missing. Keep distinct names separate on shared family and facility numbers. Each secondary unregistered profile may reuse only that imported number. Ordinary phone uniqueness still applies.
+- Match drivers by full name and phone or corroborating email when historical driver numbers have been reused. Keep each source driver identifier with the trip. A closed historical trip with no driver details stays unassigned. A started ride or an unpaid completed ride still needs a driver.
+- Match corporate payers by source ID. If two IDs share a name, add a number to distinguish their directory names. Every fare keeps the original account name.
+- Interpret offset-free export dates such as `Nov 2, 2025 1:15 AM` in Edmonton. Retain exceptional clock labels in the private import record. A repeated hour uses its first occurrence. A nonexistent spring time cannot be a pickup. For other events in that clock gap, retain the label without making up an instant.
+- Preserve historical durations up to a year, including the exact supplied minutes. A blank duration stays blank in the source record. The booking displays zero when no duration is available. The reservation displays up to 1,500 characters of driver notes, with longer originals retained privately. Separate passenger name and phone fields are preserved with the trip.
+
+When later trips in the same file supply a missing email or phone, the importer can fill it in for a newly created rider or driver. Existing profiles stay unchanged. Each reservation retains the rider details from its own row.
+
+The importer keeps the exported pickup, destination, service name, passenger count, booking agent, booker and driver and dispatcher notes. It does not replay chat, import banking records, redeem coupons, queue messages, issue invoices, create ledger entries or collect payments. Completed imports show the fare on the reservation and in permitted driver history. Financial reports based on posted ledger entries remain separate.
+
+## Errors and retries
+
+- The header must include `ride_id`, `ride_startAddr`, `ride_pickupDate`, `ride_duration_minutes`, `ride_transaction_total` and `ride_status`. Column order is flexible. A trip needs a rider identity. A missing total is accepted only for void trips, which then show zero.
+- If a person lacks a stronger identifier, the importer can match a unique name. Conflicting matches, unsupported dates, invalid prices, malformed rows and changed copies of an imported ride stop the file. Diagnostics use record numbers and field names. The header is record 1. A quoted multiline field belongs to one record.
+- Preview is the default, also spelled `--dry-run`. Apply checks the file checksum and commits all new records together. An interrupted or invalid input rolls back the file. If SSH disconnects after the commit, preview the same file again. Identical trips within and across files are skipped. A retry never overwrites a later Waygon correction.
+
+For an upgrade, use the normal release migration before importing. It keeps existing drivers, permits roster history before first sign-in, narrows the missing-driver exception to closed imports, and preserves the primary customer phone constraint. Back up operational data first and verify the restore in isolation.

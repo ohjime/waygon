@@ -25,7 +25,7 @@ var fleetTime = func() *time.Location {
 var phone = regexp.MustCompile(`^\+?[0-9(). -]+$`)
 var digits = regexp.MustCompile(`[0-9]`)
 
-func (b *Booking) validate() (time.Time, error) {
+func (b *Booking) validate(fixedPickup *time.Time) (time.Time, error) {
 	g := &b.Guest
 	g.FirstName = strings.TrimSpace(g.FirstName)
 	g.LastName = strings.TrimSpace(g.LastName)
@@ -48,10 +48,10 @@ func (b *Booking) validate() (time.Time, error) {
 			return time.Time{}, invalid("Enter a valid email or leave it blank.")
 		}
 	}
-	return b.validateTrip()
+	return b.validateTrip(fixedPickup)
 }
 
-func (b *Booking) validateTrip() (time.Time, error) {
+func (b *Booking) validateTrip(fixedPickup *time.Time) (time.Time, error) {
 	b.Pickup = strings.TrimSpace(b.Pickup)
 	b.Destination = strings.TrimSpace(b.Destination)
 	if b.Pickup == "" {
@@ -76,6 +76,14 @@ func (b *Booking) validateTrip() (time.Time, error) {
 		b.LandmarkIDs = slices.Compact(b.LandmarkIDs)
 	}
 	const layout = "2006-01-02T15:04"
+	if fixedPickup != nil {
+		// The editor has minute precision. Keep the imported seconds and
+		// offset, even when this local time occurred twice.
+		if b.PickupLocal != fixedPickup.In(fleetTime).Format(layout) {
+			return time.Time{}, invalid("Keep the imported pickup time.")
+		}
+		return *fixedPickup, nil
+	}
 	at, err := time.ParseInLocation(layout, b.PickupLocal, fleetTime)
 	if err != nil || at.Year() < 2000 || at.Year() > 2100 || at.Format(layout) != b.PickupLocal {
 		return time.Time{}, invalid("Choose a valid pickup time in Edmonton.")
@@ -156,7 +164,7 @@ func (s *service) quote(ctx context.Context, in *struct {
 	Body   QuoteRequest
 	RideID string `query:"rideId" maxLength:"32"`
 }) (*response[core.Fare], error) {
-	at, err := in.Body.validateTrip()
+	at, err := in.Body.validateTrip(nil)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +225,15 @@ func (c command) price(ctx context.Context, tx *sql.Tx, deps Dependencies, at ti
 
 func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies) (change, error) {
 	var a change
-	at, err := c.Booking.validate()
+	var lock lockedRide
+	var err error
+	if c.Action == "updated" {
+		lock, err = c.lock(ctx, tx, "")
+		if err != nil {
+			return a, err
+		}
+	}
+	at, err := c.Booking.validate(lock.fixedPickup)
 	if err != nil {
 		return a, err
 	}
@@ -227,11 +243,8 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	var previous core.Fare
 	fresh := true
 	if c.Action == "updated" {
-		lock, lockErr := c.lock(ctx, tx, "")
-		if lockErr != nil {
-			return a, lockErr
-		}
-		if c.Driver == "" && lock.progress != "scheduled" && lock.progress != "canceled" {
+		missingFromExport := lock.fixedPickup != nil && lock.billing == "closed" && lock.driver == ""
+		if c.Driver == "" && lock.progress != "scheduled" && lock.progress != "canceled" && !missingFromExport {
 			return a, invalid("A ride that has started must have a driver.")
 		}
 		a.previous = lock.driver
@@ -255,11 +268,15 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 				return a, err
 			}
 		}
+		termsChanged := !reflect.DeepEqual(old.fareRequest(at), c.Booking.fareRequest(at))
+		if lock.fixedPickup != nil && termsChanged {
+			return a, invalid("Keep the imported measurements and fare terms.")
+		}
 		// Correcting the trip record cannot reopen billing, change a posted
 		// fare, redeem a coupon again or wake a former driver.
-		fresh = !a.historical && (len(prior) == 0 || previous.PendingEstimate && c.RouteEstimate != nil ||
+		fresh = lock.fixedPickup == nil && !a.historical && (len(prior) == 0 || previous.PendingEstimate && c.RouteEstimate != nil ||
 			old.PickupLocal != c.Booking.PickupLocal || old.Pickup != c.Booking.Pickup || old.Destination != c.Booking.Destination ||
-			!reflect.DeepEqual(old.fareRequest(at), c.Booking.fareRequest(at)))
+			termsChanged)
 	} else if err := c.Booking.checkCustomer(ctx, tx); err != nil {
 		return a, err
 	}
@@ -355,13 +372,16 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	return a, nil
 }
 
-type lockedRide struct{ progress, billing, driver string }
+type lockedRide struct {
+	progress, billing, driver string
+	fixedPickup               *time.Time
+}
 
 func (c command) lock(ctx context.Context, tx *sql.Tx, driver string) (lockedRide, error) {
 	var l lockedRide
 	var version int
-	err := tx.QueryRowContext(ctx, `SELECT version,progress,billing,COALESCE(driver_id::text,'')
- FROM rides WHERE id=$1 AND ($2='' OR driver_id::text=$2) FOR UPDATE`, c.ID, driver).Scan(&version, &l.progress, &l.billing, &l.driver)
+	err := tx.QueryRowContext(ctx, `SELECT version,progress,billing,COALESCE(driver_id::text,''),CASE WHEN import_data IS NOT NULL THEN pickup_at END
+ FROM rides r WHERE id=$1 AND ($2='' OR (driver_id::text=$2 AND `+driverVisible+`)) FOR UPDATE`, c.ID, driver).Scan(&version, &l.progress, &l.billing, &l.driver, &l.fixedPickup)
 	if errors.Is(err, sql.ErrNoRows) {
 		return l, notFound()
 	}

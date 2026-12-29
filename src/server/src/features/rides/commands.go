@@ -207,6 +207,12 @@ func (s *service) run(ctx context.Context, tx *sql.Tx, c command) (*response[Cha
 }
 
 func (s *service) record(ctx context.Context, tx *sql.Tx, action string, a change) error {
+	if action == "updated" || action == "canceled" || action == "deleted" {
+		var visible bool
+		if err := tx.QueryRowContext(ctx, `SELECT `+driverVisible+` FROM rides r WHERE id=$1`, a.ID).Scan(&visible); err != nil || !visible {
+			return err
+		}
+	}
 	notify := func(driver, kind string) error {
 		var source string
 		err := tx.QueryRowContext(ctx, `INSERT INTO ride_notices(ride_id,version,driver_id,kind) VALUES($1,$2,$3,$4) RETURNING id`, a.ID, a.Version, driver, kind).Scan(&source)

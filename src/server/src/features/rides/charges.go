@@ -105,6 +105,14 @@ func prepareBill(ctx context.Context, tx *sql.Tx, c command, l lockedRide, setti
 			return out, invalid("Ask Dispatch to verify the cash amount.")
 		}
 	}
+	if l.fixedPickup != nil {
+		a := c.Adjustments
+		if a.FareCents != nil || a.TipCents != nil || a.Extra != nil || a.Tolls != 0 || a.WaitingMinutes != 0 || len(a.FeeChanges) != 0 {
+			return out, invalid("This imported trip has a fixed fare.")
+		}
+		// Use the exact exported breakdown, including tax and discounts.
+		return out, nil
+	}
 	seen := map[int]bool{}
 	for _, edit := range c.Adjustments.FeeChanges {
 		if seen[edit.Index] || edit.Index < 0 || edit.Index >= len(out.Fare.Surcharges) || !slices.Contains(out.Fare.EditableFees, edit.Index) {
@@ -129,10 +137,11 @@ func (s *service) cancellationFee(ctx context.Context, tx *sql.Tx, id string) er
 	}
 	var at time.Time
 	var account string
-	if tx.QueryRowContext(ctx, `SELECT pickup_at,coalesce(booking->>'accountId','') FROM rides WHERE id=$1`, id).Scan(&at, &account) != nil {
+	var imported bool
+	if tx.QueryRowContext(ctx, `SELECT pickup_at,coalesce(booking->>'accountId',''),import_data IS NOT NULL FROM rides WHERE id=$1`, id).Scan(&at, &account, &imported) != nil {
 		return unavailable()
 	}
-	if time.Until(at) > time.Duration(b.CancellationMinutes)*time.Minute {
+	if imported || time.Until(at) > time.Duration(b.CancellationMinutes)*time.Minute {
 		return nil
 	}
 	// A cancellation keeps the ride void. Any fee is a separate, explicitly
@@ -231,11 +240,11 @@ func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRid
 				return a, err
 			}
 		}
-		if _, err := b.validate(); err != nil {
+		if _, err := b.validate(l.fixedPickup); err != nil {
 			return a, err
 		}
 		changed := dest != before.Destination || !sameStops(before.Stops, b.Stops)
-		if changed {
+		if changed && l.fixedPickup == nil {
 			b.DistanceMeters, b.DurationMinutes = 0, 0
 		}
 		a.fields = changedFields(before, b)

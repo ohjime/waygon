@@ -13,10 +13,11 @@ import (
 )
 
 const isOnline = `COALESCE(last_seen>now()-interval '45 seconds',false)`
+const driverVisible = `r.import_data->>'dispatchOnly' IS DISTINCT FROM 'true'`
 
 // Reuse exactly the same rules for preview and the atomic claim. When
 // configured, a radius needs both a recent location and a pinned pickup.
-const eligible = `r.driver_id IS NULL AND r.progress='scheduled'
+const eligible = driverVisible + ` AND r.driver_id IS NULL AND r.progress='scheduled'
  AND ($2::int=0 OR r.pickup_at<=now()+$2*interval '1 hour')
  AND EXISTS(SELECT 1 FROM ride_drivers d LEFT JOIN directory v ON d.vehicle_id=v.id
  WHERE d.id=$1 AND (v.id IS NULL OR (r.booking->>'passengers')::int<=(v.data->>'capacity')::int)
@@ -81,8 +82,10 @@ func (s *service) presence(ctx context.Context, in *struct{ Body Presence }) (*r
 	} else {
 		vehicle = ""
 	}
+	// An imported driver can have trip history before their first sign-in.
+	// Bind only the verified member's own pending row, never replace a subject.
 	inserted, err := tx.ExecContext(ctx, `INSERT INTO ride_drivers(subject,name,id) VALUES($1,$2,$3)
- ON CONFLICT(subject) DO NOTHING`, actor.Subject, actor.Name, member)
+ ON CONFLICT(id) DO UPDATE SET subject=EXCLUDED.subject WHERE ride_drivers.subject IS NULL`, actor.Subject, actor.Name, member)
 	if err != nil {
 		return nil, unavailable()
 	}
@@ -186,7 +189,7 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
    (SELECT max(occurred_at) FROM ride_events WHERE ride_id=r.id AND action='in_progress'),
    coalesce(booking->>'distanceMeters','0'),coalesce(booking->>'durationMinutes','0'),CASE WHEN $2 AND NOT (fare ? 'pendingEstimate') THEN fare->'charges' END,coalesce(fare->>'driverMeter','false'),coalesce(fare->>'confirmPassengers','false'),CASE WHEN $2 AND NOT (fare ? 'pendingEstimate') AND fare ? 'editableFees' THEN fare END,
    (SELECT count(*) FROM ride_messages WHERE ride_id=r.id AND driver_id=$1 AND NOT from_driver)
-   FROM rides r WHERE driver_id=$1 AND billing='open'
+   FROM rides r WHERE driver_id=$1 AND billing='open' AND `+driverVisible+`
    ORDER BY pickup_at,id`, out.DriverID, settings.Permissions.ViewPricing)
 		if err != nil {
 			return nil, unavailable()

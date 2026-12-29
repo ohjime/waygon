@@ -165,7 +165,7 @@ func (s *Service) QueueReminders(ctx context.Context) {
  SELECT r.id,r.version,p.id,'reminder:'||r.id||':'||extract(epoch FROM r.pickup_at)::text||':'||p.id::text,'push','reminder',r.pickup_at
  FROM rides r JOIN push_devices p ON r.driver_id=p.member_id
  JOIN fleet_members m ON p.member_id=m.id JOIN waygon_sessions a ON a.digest=p.session_digest CROSS JOIN fleet_settings cfg
- WHERE NOT r.archived AND r.progress='scheduled' AND r.pickup_at>now() AND r.pickup_at<=now()+((cfg.data#>>'{alerts,reminderMinutes}')::int*interval '1 minute')
+ WHERE r.import_data IS NULL AND NOT r.archived AND r.progress='scheduled' AND r.pickup_at>now() AND r.pickup_at<=now()+((cfg.data#>>'{alerts,reminderMinutes}')::int*interval '1 minute')
  AND NOT m.disabled AND coalesce((m.preferences->>'reminders')::boolean,true) AND a.expires_at>extract(epoch FROM now())
  ON CONFLICT(source) DO NOTHING`)
 }

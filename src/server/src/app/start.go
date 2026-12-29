@@ -10,6 +10,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/ohjime/waygon/src/server/src/app/tripimport"
 	"github.com/ohjime/waygon/src/server/src/core"
 	"github.com/ohjime/waygon/src/server/src/examples"
 	"github.com/ohjime/waygon/src/server/src/features/auth"
@@ -78,13 +79,21 @@ func Run() error {
 		}
 		return db.Close()
 	}
+	if len(os.Args) > 1 && os.Args[1] == "import-trips" {
+		db, err := core.Open("")
+		if err != nil {
+			return errors.New("cannot connect to the Waygon database for import")
+		}
+		defer db.Close()
+		return tripimport.Run(context.Background(), db, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	db, err := core.Open("")
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	if len(os.Args) > 1 {
-		return errors.New("usage: /dispatch [migrate|openapi|health|providers]")
+		return errors.New("usage: /dispatch [migrate|openapi|health|providers|import-trips]")
 	}
 	sessions, err := auth.New(db, auth.Config{
 		DispatchOrigin: os.Getenv("DISPATCH_ORIGIN"),

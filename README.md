@@ -15,6 +15,8 @@ Dispatch also manages accounts, fleet, service levels, zones, estimates, message
 
 ## Royal Wagon Dispatch
 
+For existing trip exports, use the [terminal-only CSV importer](docs/trip-import.md). It can stream a file over SSH, preview the changes and preserve the original trip prices and times.
+
 Start with [the Dispatch guide](src/dispatch/README.md#operations). Assign rides manually and check each driver's receipt in the reservation. The fleet can allow open jobs, or an administrator can turn off job visibility and claims in **Settings → Permissions**. The app never selects a driver automatically.
 
 [The operations guide](OPERATIONS.md) covers service levels, map pins, zones, account pricing and the boundaries between Dispatch, Driver and outside providers. For a clean development environment, prepare the optional map data with `make map-index` and `make postal-index` before building. Saved drawn boundaries work independently of the postal file.

@@ -2,13 +2,16 @@
 -- across username changes. A roster ID is safe to use in an assignment.
 CREATE TABLE IF NOT EXISTS ride_drivers (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    subject text UNIQUE NOT NULL,
+    subject text UNIQUE,
     name text NOT NULL,
     last_seen timestamptz,
     position jsonb
 );
 
 ALTER TABLE ride_drivers ADD COLUMN IF NOT EXISTS presence_version bigint NOT NULL DEFAULT 0;
+-- Imported roster members can own history before a login is provisioned.
+-- Only authenticated presence may fill the missing subject.
+ALTER TABLE ride_drivers ALTER COLUMN subject DROP NOT NULL;
 
 CREATE SEQUENCE IF NOT EXISTS ride_numbers START 1001;
 CREATE TABLE IF NOT EXISTS rides (
@@ -76,6 +79,21 @@ CREATE TABLE IF NOT EXISTS ride_closures (
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS fare jsonb;
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS archived boolean NOT NULL DEFAULT false;
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'Dispatch';
+-- Server-only source ID, exact times and unrounded measurements. A non-null
+-- value marks a fixed CSV fare and cannot be submitted by a web client.
+ALTER TABLE rides ADD COLUMN IF NOT EXISTS import_data jsonb;
+-- A paid historical record can lack a driver. Normal rides and any ride
+-- still open for settlement retain the original assignment requirement.
+DO $$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='rides'::regclass AND conname='rides_driver_required') THEN
+  ALTER TABLE rides ADD CONSTRAINT rides_driver_required CHECK (
+   progress IN ('scheduled','canceled') OR driver_id IS NOT NULL
+   OR (import_data IS NOT NULL AND progress='completed' AND billing='closed'));
+  ALTER TABLE rides DROP CONSTRAINT IF EXISTS rides_check;
+ END IF;
+END;
+$$;
 CREATE INDEX IF NOT EXISTS rides_customer ON rides((booking->>'customerId'));
 CREATE INDEX IF NOT EXISTS rides_account ON rides((booking->>'accountId'));
 

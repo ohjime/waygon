@@ -131,7 +131,7 @@ func (s *service) submit(ctx context.Context, in *struct {
 		booking.PickupLocal = time.Now().In(fleetTime).Format("2006-01-02T15:04")
 	}
 	booking.ServiceID = b.ServiceID
-	at, err := booking.validate()
+	at, err := booking.validate(nil)
 	if err != nil {
 		return nil, err
 	}

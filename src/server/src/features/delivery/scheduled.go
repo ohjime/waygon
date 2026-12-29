@@ -67,7 +67,7 @@ func (s *Service) emailReminders(ctx context.Context) {
  ('passenger_reminder','passenger',cfg.data#>'{alerts,passengerEmailReminders}',coalesce((r.booking->>'emailConsent')::boolean,false)),
  ('driver_reminder',r.driver_id::text,cfg.data#>'{alerts,driverEmailReminders}',NOT m.disabled AND coalesce((m.preferences->>'emailAlerts')::boolean,false) AND coalesce((m.preferences->>'reminders')::boolean,true))) v(purpose,recipient,times,enabled)
  CROSS JOIN LATERAL jsonb_array_elements_text(v.times) lead(minutes)
- WHERE v.enabled AND NOT r.archived AND r.progress='scheduled' AND r.pickup_at>now() AND r.pickup_at<=now()+interval '24 hours')
+ WHERE v.enabled AND r.import_data IS NULL AND NOT r.archived AND r.progress='scheduled' AND r.pickup_at>now() AND r.pickup_at<=now()+interval '24 hours')
  INSERT INTO deliveries(ride_id,version,source,channel,purpose,settings_version,reminder_at)
  SELECT id,version,'email:'||id||':'||recipient||':'||minutes::text||':'||extract(epoch FROM pickup_at)::text,
  'email',purpose,settings_version,pickup_at FROM targets

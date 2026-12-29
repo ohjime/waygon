@@ -1,0 +1,292 @@
+// Package tripimport coordinates the terminal-only ride migration. It has no
+// HTTP registration and does not initialize the delivery or payment providers.
+package tripimport
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/ohjime/waygon/src/server/src/features/fleet"
+)
+
+const author = "Trip CSV"
+const actor = "waygon:trip-import"
+
+var errDatabase = errors.New("database operation failed — check the Waygon release and migration before retrying")
+
+type Options struct {
+	Apply, Cents, IncludeOpen      bool
+	Legacy, HoldOpen, LiveUpcoming bool
+	SHA256                         string
+}
+
+type Summary struct {
+	Completed, Canceled, Open, Duplicates int
+	Held, WithoutDriver, ClockExceptions  int
+	Riders, Drivers, Accounts             int
+}
+
+type batch struct {
+	cutoff    time.Time
+	nextLive  time.Time
+	tx        *sql.Tx
+	options   Options
+	summary   Summary
+	directory directory
+	seen      map[string][32]byte
+}
+
+func Run(ctx context.Context, db *sql.DB, args []string, in io.Reader, out io.Writer) error {
+	var opts Options
+	flags := flag.NewFlagSet("import-trips", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	preview := flags.Bool("dry-run", false, "preview without writing")
+	flags.BoolVar(&opts.Apply, "apply", false, "commit the file")
+	flags.BoolVar(&opts.Cents, "cents", false, "read integer cents")
+	flags.BoolVar(&opts.IncludeOpen, "include-open", false, "allow live dispatch trips")
+	flags.BoolVar(&opts.HoldOpen, "hold-open", false, "keep open trips in Dispatch only")
+	flags.BoolVar(&opts.LiveUpcoming, "live-upcoming", false, "make only future pickups live for drivers")
+	flags.BoolVar(&opts.Legacy, "legacy", false, "handle historical exceptions")
+	flags.StringVar(&opts.SHA256, "sha256", "", "source file checksum")
+	if flags.Parse(args) != nil || flags.NArg() != 0 || *preview && opts.Apply {
+		return errors.New("invalid import options — see bin/import-trips --help")
+	}
+	result, err := Import(ctx, db, in, opts)
+	if err != nil {
+		return err
+	}
+	mode, units := "Preview only, no writes", "CAD dollars"
+	if opts.Apply {
+		mode = "Committed"
+	}
+	if opts.Cents {
+		units = "integer CAD cents"
+	}
+	fmt.Fprintf(out, "%s. Amounts read as %s.\n", mode, units)
+	fmt.Fprintf(out, "New trips %d (%d completed, %d canceled, %d open). Identical trips skipped %d.\n",
+		result.Completed+result.Canceled+result.Open, result.Completed, result.Canceled, result.Open, result.Duplicates)
+	fmt.Fprintf(out, "New riders %d, drivers %d, accounts %d.\n", result.Riders, result.Drivers, result.Accounts)
+	if !opts.Apply && !opts.Cents {
+		fmt.Fprintln(out, "If the export uses integer cents, preview again with --cents before applying.")
+	}
+	if result.Held+result.WithoutDriver+result.ClockExceptions > 0 {
+		fmt.Fprintf(out, "Dispatch-only trips %d, completed without a listed driver %d, clock exceptions %d.\n", result.Held, result.WithoutDriver, result.ClockExceptions)
+	}
+	if result.Open > result.Held {
+		if opts.IncludeOpen || opts.LiveUpcoming {
+			fmt.Fprintf(out, "Live trips for drivers under fleet policy %d.\n", result.Open-result.Held)
+		} else {
+			fmt.Fprintln(out, "Choose --hold-open, --live-upcoming or --include-open before applying.")
+		}
+	}
+	return nil
+}
+
+// Import reads exactly one CSV. A truncated SSH stream can end on a perfectly
+// valid record boundary. Check the original file's digest before committing.
+func Import(ctx context.Context, db *sql.DB, input io.Reader, opts Options) (Summary, error) {
+	if opts.HoldOpen && opts.IncludeOpen || opts.LiveUpcoming && (opts.HoldOpen || opts.IncludeOpen) {
+		return Summary{}, errors.New("choose only one open trip policy")
+	}
+	want, err := hex.DecodeString(opts.SHA256)
+	if err != nil || (opts.Apply || opts.SHA256 != "") && len(want) != sha256.Size {
+		return Summary{}, errors.New("use bin/import-trips with a local file to verify the transfer")
+	}
+	hash := sha256.New()
+	reader, cols, err := header(io.TeeReader(input, hash))
+	if err != nil {
+		return Summary{}, err
+	}
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !opts.Apply})
+	if err != nil {
+		return Summary{}, errDatabase
+	}
+	defer tx.Rollback()
+	// Serialize file imports before indexing existing contacts. The ordinary
+	// booking flow does not take this lock.
+	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(7170012)"); err != nil {
+		return Summary{}, errDatabase
+	}
+	d, err := loadDirectory(ctx, tx)
+	if err != nil {
+		return Summary{}, err
+	}
+	b := batch{tx: tx, options: opts, directory: d, seen: make(map[string][32]byte), cutoff: time.Now()}
+	// During preview, group failures by our own fixed messages. This lets an
+	// operator diagnose a whole export without displaying contact values.
+	type issue struct{ first, count int }
+	var messages []string
+	issues := make(map[string]*issue)
+	for n := 2; ; n++ {
+		record, err := reader.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return Summary{}, fmt.Errorf("CSV record %d — check quoting, column count or input stream", n)
+		}
+		t, err := cols.parse(record, opts)
+		if err == nil {
+			err = b.process(ctx, t)
+		}
+		if err != nil {
+			if opts.Apply || errors.Is(err, errDatabase) {
+				return Summary{}, fmt.Errorf("CSV record %d — %w", n, err)
+			}
+			message := err.Error()
+			if issues[message] == nil {
+				messages = append(messages, message)
+				issues[message] = &issue{first: n}
+			}
+			issues[message].count++
+		}
+	}
+	if len(want) > 0 && !bytes.Equal(hash.Sum(nil), want) {
+		return Summary{}, errors.New("incomplete or changed transfer — no changes committed")
+	}
+	if len(issues) > 0 {
+		var report strings.Builder
+		report.WriteString("preview failed, no writes")
+		for _, message := range messages {
+			i := issues[message]
+			fmt.Fprintf(&report, "\n%d affected, first CSV record %d — %s", i.count, i.first, message)
+		}
+		return Summary{}, errors.New(report.String())
+	}
+	if opts.Apply && !b.nextLive.IsZero() && !b.nextLive.After(time.Now()) {
+		return Summary{}, errors.New("a scheduled pickup passed during import — preview and retry the file")
+	}
+	if opts.Apply && tx.Commit() != nil {
+		return Summary{}, errors.New("commit result unknown — preview the same file again before retrying")
+	}
+	return b.summary, nil
+}
+
+func (b *batch) process(ctx context.Context, t trip) error {
+	// Hash the parsed fields before adding Waygon IDs. Column order, unrelated
+	// custom fields and changes to today's price rules do not affect a retry.
+	raw, _ := json.Marshal(t)
+	sum := sha256.Sum256(raw)
+	id := t.Details.ID
+	previous, seen := b.seen[id]
+	digest := previous[:]
+	if !seen {
+		err := b.tx.QueryRowContext(ctx, `SELECT fingerprint FROM ride_events
+ WHERE actor=$1 AND request_id=$2`, actor, "imported/"+id).Scan(&digest)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return errDatabase
+		}
+		seen = err == nil
+		b.seen[strings.Clone(id)] = sum
+	}
+	if seen {
+		if !bytes.Equal(sum[:], digest) {
+			return errors.New("ride_id already exists with different trip details")
+		}
+		b.summary.Duplicates++
+		return nil
+	}
+	// Completed but unpaid rides are for Dispatch review, never an invitation
+	// for a driver to collect money. A retry cannot change driver visibility.
+	t.Details.DispatchOnly = t.Billing == "open" && (b.options.HoldOpen || t.Progress == "completed")
+	if t.Billing == "open" && b.options.LiveUpcoming {
+		t.Details.DispatchOnly = t.Progress != "scheduled" || !t.Details.Pickup.After(b.cutoff)
+		if !t.Details.DispatchOnly && (b.nextLive.IsZero() || t.Details.Pickup.Before(b.nextLive)) {
+			b.nextLive = t.Details.Pickup
+		}
+	}
+	open := t.Billing == "open" && !t.Details.DispatchOnly
+	if open && b.options.Apply && !b.options.IncludeOpen && !b.options.LiveUpcoming {
+		return errors.New("open trip — choose --hold-open, --live-upcoming or --include-open")
+	}
+	account, err := b.resolve(ctx, "account", t.Account, open)
+	if err != nil {
+		return err
+	}
+	g := t.Booking.Guest
+	customer, err := b.resolve(ctx, "customer", fleet.Contact{Name: g.FirstName, LastName: g.LastName, Phone: g.Phone, Email: g.Email}, open)
+	if err != nil {
+		return err
+	}
+	driver, err := b.resolve(ctx, "driver", t.Driver, open)
+	if err != nil {
+		return err
+	}
+	// A trip establishes its payer, not permanent membership in that account.
+	t.Booking.CustomerID, t.Booking.AccountID = customer.id, account.id
+	if t.Fare.Account == "" {
+		t.Fare.Account = account.name
+	}
+	if t.Details.DispatchOnly {
+		b.summary.Held++
+	}
+	if t.Progress == "completed" && driver.id == "" {
+		b.summary.WithoutDriver++
+	}
+	b.summary.ClockExceptions += len(t.Details.WallTimes)
+	switch t.Billing {
+	case "closed":
+		b.summary.Completed++
+	case "void":
+		b.summary.Canceled++
+	case "open":
+		b.summary.Open++
+	}
+	if !b.options.Apply {
+		return nil
+	}
+	return b.save(ctx, t, driver.id, sum[:])
+}
+
+// Preserve only timestamps actually supplied by the export. Recorded_at
+// remains the time Waygon learned of each event. One final import receipt
+// makes even a sparse row independently retryable across overlapping files.
+func (b *batch) save(ctx context.Context, t trip, driver string, digest []byte) error {
+	var actions []string
+	var times []time.Time
+	add := func(action string, at time.Time) {
+		if !at.IsZero() {
+			actions = append(actions, action)
+			times = append(times, at)
+		}
+	}
+	d := t.Details
+	source := author
+	if d.DispatchOnly {
+		source += " (Dispatch only)"
+	}
+	add("booked", d.Created)
+	add("accepted", d.Accepted)
+	add("arrived", d.Arrived)
+	add("in_progress", d.Started)
+	if t.Progress == "completed" || t.Progress == "canceled" {
+		add(t.Progress, d.Ended)
+	}
+	add("imported", time.Now().UTC())
+	booking, _ := json.Marshal(t.Booking)
+	fare, _ := json.Marshal(t.Fare)
+	details, _ := json.Marshal(d)
+	_, err := b.tx.ExecContext(ctx, `WITH added AS (
+ INSERT INTO rides(version,pickup_at,booking,booked_by,driver_id,progress,billing,fare,source,import_data,review_fare)
+ VALUES($1,$2,$3,$4,NULLIF($5,'')::uuid,$6,$7,$8,$9,$10,$16) RETURNING id
+)
+INSERT INTO ride_events(ride_id,version,actor,request_id,fingerprint,action,occurred_at,author,actor_role)
+ SELECT id,n,$11,action||'/'||$12,$13,action,at,$9,'Import' FROM added
+ CROSS JOIN unnest($14::text[],$15::timestamptz[]) WITH ORDINALITY AS e(action,at,n)`,
+		len(actions), d.Pickup, booking, t.BookedBy, driver, t.Progress, t.Billing, fare, source, details,
+		actor, d.ID, digest, actions, times, d.DispatchOnly)
+	if err != nil {
+		return errDatabase
+	}
+	return nil
+}

@@ -29,8 +29,31 @@ CREATE TABLE IF NOT EXISTS directory (
  changed_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX IF NOT EXISTS directory_kind ON directory(kind,archived);
-CREATE UNIQUE INDEX IF NOT EXISTS directory_contact ON directory((regexp_replace(regexp_replace(data->>'phone','[^0-9]','','g'),'^1([0-9]{10})$','\1')))
- WHERE kind='customer' AND NOT archived;
+-- A legacy Waygon record may match an export by name or contact but have
+-- no external reference. Remember that match without editing the profile.
+CREATE TABLE IF NOT EXISTS trip_account_refs (
+ source_id text PRIMARY KEY,
+ account_id uuid UNIQUE NOT NULL REFERENCES directory
+);
+CREATE TABLE IF NOT EXISTS trip_driver_refs (
+ source_id text PRIMARY KEY,
+ driver_id uuid UNIQUE NOT NULL REFERENCES fleet_members
+);
+-- A family or facility can have several named passengers on one number in
+-- a legacy export. Only a secondary unregistered import may reuse its own
+-- original phone. New, registered and changed numbers still have one owner.
+ALTER TABLE directory ADD COLUMN IF NOT EXISTS imported_shared_phone text;
+DO $$
+BEGIN
+ IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname=current_schema()
+   AND indexname='directory_contact' AND indexdef LIKE '%imported_shared_phone%') THEN
+  DROP INDEX IF EXISTS directory_contact;
+  CREATE UNIQUE INDEX directory_contact ON directory((regexp_replace(regexp_replace(data->>'phone','[^0-9]','','g'),'^1([0-9]{10})$','\1')))
+   WHERE kind='customer' AND NOT archived AND (imported_shared_phone IS NULL
+    OR data->>'phone' IS DISTINCT FROM imported_shared_phone OR data->>'registered'='true');
+ END IF;
+END;
+$$;
 CREATE UNIQUE INDEX IF NOT EXISTS directory_plate ON directory((upper(regexp_replace(data->>'plate','[^a-zA-Z0-9]','','g'))))
  WHERE kind='vehicle' AND NOT archived;
 CREATE UNIQUE INDEX IF NOT EXISTS directory_name ON directory(kind,lower(data->>'name'))

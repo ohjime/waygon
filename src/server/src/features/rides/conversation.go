@@ -48,10 +48,10 @@ func threadOwner(ctx context.Context, tx *sql.Tx, id string, write bool) (string
 				return "", "", offline()
 			}
 		}
-		query += ` AND EXISTS(SELECT 1 FROM ride_drivers d WHERE d.id=r.driver_id AND d.subject=$2)`
+		query += ` AND ` + driverVisible + ` AND EXISTS(SELECT 1 FROM ride_drivers d WHERE d.id=r.driver_id AND d.subject=$2)`
 	}
 	if write {
-		query += ` FOR SHARE`
+		query += ` AND ` + driverVisible + ` FOR SHARE`
 	}
 	args := []any{id}
 	if actor.Driver {
@@ -170,7 +170,7 @@ func (s *service) rate(ctx context.Context, in *struct {
 		a := current(ctx)
 		err := tx.QueryRowContext(ctx, `INSERT INTO ride_ratings(ride_id,by_driver,stars,comment)
    SELECT r.id,$2,$3,$4 FROM rides r JOIN ride_drivers d ON d.id=r.driver_id WHERE r.id=$1 AND r.progress='completed'
-   AND d.id::text=$5 AND (NOT $2 OR d.subject=$6) RETURNING ride_id,1`, in.ID, a.Driver, b.Stars, strings.TrimSpace(b.Comment), b.DriverID, a.Subject).Scan(&out.ID, &out.Version)
+   AND d.id::text=$5 AND (NOT $2 OR (d.subject=$6 AND `+driverVisible+`)) RETURNING ride_id,1`, in.ID, a.Driver, b.Stars, strings.TrimSpace(b.Comment), b.DriverID, a.Subject).Scan(&out.ID, &out.Version)
 		if err != nil {
 			return out, core.WriteError(err)
 		}
@@ -209,11 +209,13 @@ func (s *service) history(ctx context.Context, in *struct {
 	}
 	p := settings.Permissions
 	rows, err := tx.QueryContext(ctx, `SELECT r.id,r.pickup_at,r.progress,r.booking->>'service',r.booking->>'payment',
- CASE WHEN $2 THEN (l.charges->>'total')::int END,CASE WHEN $3 THEN l.commission END,
+ CASE WHEN $2 THEN coalesce((l.charges->>'total')::int,
+   CASE WHEN r.import_data IS NOT NULL AND r.progress='completed' THEN (r.fare#>>'{charges,total}')::int END)
+ END,CASE WHEN $3 THEN l.commission END,
  EXISTS(SELECT 1 FROM ride_ratings WHERE ride_id=r.id AND by_driver),a.stars,coalesce(a.comment,'')
  FROM rides r JOIN ride_drivers d ON d.id=r.driver_id LEFT JOIN ledger l ON l.ride_id=r.id AND l.method!='Cancellation'
  LEFT JOIN ride_ratings a ON a.ride_id=r.id AND NOT a.by_driver
- WHERE d.subject=$1 AND r.billing IN ('closed','void') ORDER BY r.pickup_at DESC,r.id DESC LIMIT 26 OFFSET $4`,
+ WHERE d.subject=$1 AND r.billing IN ('closed','void') AND `+driverVisible+` ORDER BY r.pickup_at DESC,r.id DESC LIMIT 26 OFFSET $4`,
 		current(ctx).Subject, p.ViewPricing, p.ViewPricing && p.ViewCommission, in.Offset)
 	if err != nil {
 		return nil, unavailable()
