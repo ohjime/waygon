@@ -90,14 +90,22 @@ func (s *Service) maps(context.Context, *struct{}) (*core.Response[MapsSetup], e
 	return core.Result(MapsSetup{BrowserKey: s.providers.MapsBrowserKey}), nil
 }
 
+type DeliveryEvent struct {
+	State      string    `json:"state"`
+	RecordedAt time.Time `json:"recordedAt"`
+}
+
 type Attempt struct {
-	ID       string    `json:"id"`
-	Version  int       `json:"version"`
-	Channel  string    `json:"channel"`
-	Purpose  string    `json:"purpose"`
-	State    string    `json:"state"`
-	Created  time.Time `json:"created"`
-	Attempts int       `json:"attempts"`
+	RequestedBy string          `json:"requestedBy,omitempty"`
+	ChangedAt   time.Time       `json:"changedAt"`
+	ID          string          `json:"id"`
+	Version     int             `json:"version"`
+	Channel     string          `json:"channel"`
+	Purpose     string          `json:"purpose"`
+	State       string          `json:"state"`
+	Created     time.Time       `json:"created"`
+	Attempts    int             `json:"attempts"`
+	Events      []DeliveryEvent `json:"events,omitempty" nullable:"false" doc:"Delivery state changes in recorded order."`
 }
 type Deliveries struct {
 	Items []Attempt `json:"items" nullable:"false"`
@@ -107,17 +115,32 @@ func (s *Service) history(ctx context.Context, in *struct {
 	ID string `path:"id" pattern:"^RES-OW[0-9]+$" maxLength:"32"`
 }) (*core.Response[Deliveries], error) {
 	out := Deliveries{Items: []Attempt{}}
-	rows, err := s.DB.QueryContext(ctx, `SELECT id,version,channel,purpose,state,created_at,attempts FROM deliveries WHERE ride_id=$1 ORDER BY created_at DESC LIMIT 50`, in.ID)
+	// Limit deliveries before joining transitions so a busy outbox never
+	// truncates an attempt's history or causes a separate query per delivery.
+	rows, err := s.DB.QueryContext(ctx, `SELECT d.id,d.version,d.channel,d.purpose,d.state,d.created_at,d.attempts,
+ coalesce(d.requested_by,''),d.changed_at,e.state,e.recorded_at
+ FROM (SELECT id,version,channel,purpose,state,created_at,attempts,requested_by,changed_at FROM deliveries
+       WHERE ride_id=$1 ORDER BY created_at DESC,id LIMIT 50) d
+ LEFT JOIN delivery_events e ON e.delivery_id=d.id
+ ORDER BY d.created_at DESC,d.id,e.id`, in.ID)
 	if err != nil {
 		return nil, core.Unavailable()
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var r Attempt
-		if rows.Scan(&r.ID, &r.Version, &r.Channel, &r.Purpose, &r.State, &r.Created, &r.Attempts) != nil {
+		var state sql.NullString
+		var at sql.NullTime
+		if rows.Scan(&r.ID, &r.Version, &r.Channel, &r.Purpose, &r.State, &r.Created, &r.Attempts, &r.RequestedBy, &r.ChangedAt, &state, &at) != nil {
 			return nil, core.Unavailable()
 		}
-		out.Items = append(out.Items, r)
+		if len(out.Items) == 0 || out.Items[len(out.Items)-1].ID != r.ID {
+			out.Items = append(out.Items, r)
+		}
+		if state.Valid && at.Valid {
+			item := &out.Items[len(out.Items)-1]
+			item.Events = append(item.Events, DeliveryEvent{State: state.String, RecordedAt: at.Time})
+		}
 	}
 	if rows.Err() != nil {
 		return nil, core.Unavailable()

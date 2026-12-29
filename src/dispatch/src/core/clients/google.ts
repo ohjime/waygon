@@ -1,5 +1,6 @@
 /// <reference types="google.maps" />
 import { zoneMap } from './googleZones.ts'
+import { tripChart, type TripChart } from './googleTrip.ts'
 import { fleetMap } from './googleFleet.ts'
 import { edmonton, type RouteLocation } from '../models/map.ts'
 
@@ -37,7 +38,7 @@ export function googleClient(key: string) {
     async fleet() {
       const sdk = await load(key)
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
-      return (target: HTMLElement, select: (id: string) => void) => fleetMap(target, select, maps, core)
+      return (target: HTMLElement, select?: (id: string) => void) => fleetMap(target, select, maps, core)
     },
     // The booking form keeps the user's own trip label for a landmark.
     // Only a selected street address can complete the booking address.
@@ -62,12 +63,38 @@ export function googleClient(key: string) {
         return [{ placeId: p.placeId, label: p.text.text, address }]
       })
     },
+    async tripMap() {
+      const sdk = await load(key)
+      const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
+      return (target: HTMLElement) => tripChart(target, maps, core)
+    },
+    // A pickup without a destination still gets a pin. Never submit a saved
+    // address or a passenger label to geocode an incomplete itinerary.
+    async pins(stops: (RouteLocation | null)[]) {
+      const sdk = await load(key)
+      // An expired place ID must not hide the other valid stops.
+      const positions = await Promise.allSettled(
+        stops.map(async (point) => {
+          if (!point) return null
+          if (!('placeId' in point)) return { lat: point.latitude, lng: point.longitude }
+          const { Place } = await sdk.importLibrary('places')
+          const place = new Place({ id: point.placeId })
+          await place.fetchFields({ fields: ['location'] })
+          if (!place.location) throw new Error('Place unavailable')
+          return place.location.toJSON()
+        }),
+      )
+      const points = positions.map((p) => (p.status === 'fulfilled' ? p.value : null))
+      return {
+        incomplete: positions.some((p) => p.status === 'rejected'),
+        draw: (chart: TripChart) => chart.draw(points),
+      }
+    },
     async route(stops: RouteLocation[]) {
       const sdk = await load(key)
-      const [{ Route }, { Place }, { Map, OverlayView }] = await Promise.all([
+      const [{ Route }, { Place }] = await Promise.all([
         sdk.importLibrary('routes'),
         sdk.importLibrary('places'),
-        sdk.importLibrary('maps'),
       ])
       const points = stops.map((s) =>
         'placeId' in s ? new Place({ id: s.placeId }) : { lat: s.latitude, lng: s.longitude },
@@ -96,58 +123,24 @@ export function googleClient(key: string) {
         route.durationMillis == null
       )
         throw new Error('No route available')
-      const bounds = route.viewport
+      const path = route.path
       return {
         kilometers: route.distanceMeters / 1000,
         minutes: Math.ceil(route.durationMillis / 60000),
         warnings: route.warnings ?? [],
-        display(element: HTMLElement) {
-          const map = new Map(element, {
-            center,
-            zoom: 11,
-            mapTypeControl: false,
-            streetViewControl: false,
-            fullscreenControl: true,
-          })
-          const lines = route.createPolylines()
-          for (const line of lines) line.setMap(map)
-          map.fitBounds(bounds, 40)
+        draw(chart: TripChart) {
           const legs = route.legs ?? []
-          const locations = [legs[0]?.startLocation, ...legs.map((l) => l.endLocation)]
-          // A fixed pixel label stays visible on a city-wide route.
-          class StopPin extends OverlayView {
-            location: google.maps.LatLngLiteral
-            label = document.createElement('span')
-            constructor(location: google.maps.LatLngLiteral, index: number) {
-              super()
-              this.location = location
-              this.label.className = 'ow-route-pin'
-              this.label.textContent = !index ? 'A' : index === locations.length - 1 ? 'B' : String(index)
-              this.label.style.background = !index
-                ? '#447932'
-                : index === locations.length - 1
-                  ? '#b53636'
-                  : '#176082'
-              this.setMap(map)
-            }
-            onAdd() {
-              this.getPanes()?.overlayLayer.append(this.label)
-            }
-            draw() {
-              const pixel = this.getProjection()?.fromLatLngToDivPixel(this.location)
-              if (pixel) Object.assign(this.label.style, { left: pixel.x + 'px', top: pixel.y + 'px' })
-            }
-            onRemove() {
-              this.label.remove()
-            }
-          }
-          const pins = locations.flatMap((point, i) =>
-            point ? [new StopPin({ lat: point.lat, lng: point.lng }, i)] : [],
+          const locations = [
+            legs[0]?.startLocation ?? path[0],
+            ...legs
+              .slice(0, -1)
+              .map((leg, i) => leg.endLocation ?? legs[i + 1]?.startLocation ?? leg.path?.at(-1)),
+            legs.at(-1)?.endLocation ?? path.at(-1),
+          ]
+          chart.draw(
+            locations.map((point) => (point ? { lat: point.lat, lng: point.lng } : null)),
+            route,
           )
-          return () => {
-            for (const pin of pins) pin.setMap(null)
-            for (const line of lines) line.setMap(null)
-          }
         },
       }
     },

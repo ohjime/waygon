@@ -13,6 +13,8 @@ import {
   allowedPayments,
 } from '../../core/models/customer.ts'
 import { match, nameOf } from '../../core/models/display.ts'
+import { Icon } from './Icons.tsx'
+import { DriverChoice } from './DriverChoice.tsx'
 import type { Entry } from '../../core/repositories/operations.ts'
 import { pad, type BookingPatch } from './format.ts'
 
@@ -321,47 +323,51 @@ function Clock({ value, change }: { value: string; change: (value: string) => vo
   )
 }
 
+const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
+
 export function Pickup({
   booking,
   change,
-  showZone,
-  readOnly,
+  saved,
   children,
-}: Fields & { showZone?: boolean; readOnly?: boolean; children?: ReactNode }) {
+}: Fields & { saved?: Booking; children?: ReactNode }) {
   const [date, time] = booking.pickupLocal.split('T')
   return (
     <>
-      <h3>
-        <svg aria-hidden="true" width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
-          <path
-            fillRule="evenodd"
-            d="M5 14C4 12 0 7.5 0 5a5 5 0 0 1 10 0c0 2.5-4 7-5 9Zm0-11a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"
-          />
-        </svg>
-        Ride Details
-      </h3>
+      {!saved && (
+        <h3>
+          <svg aria-hidden="true" width="10" height="14" viewBox="0 0 10 14" fill="currentColor">
+            <path
+              fillRule="evenodd"
+              d="M5 14C4 12 0 7.5 0 5a5 5 0 0 1 10 0c0 2.5-4 7-5 9Zm0-11a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"
+            />
+          </svg>
+          Ride Details
+        </h3>
+      )}
       <div className="ow-book-datetime">
-        <Field
-          label="Pickup Date/Time *"
-          type="date"
-          min="2000-01-01"
-          max="2100-12-31"
-          required
-          value={date}
-          onChange={(e) => change({ pickupLocal: e.target.value + 'T' + time })}
-        />
-        {!showZone && <small>Edmonton</small>}
+        <label className="ow-book-field">
+          Pickup Date/Time *
+          <input
+            aria-label="Pickup Date/Time *"
+            type="date"
+            min="2000-01-01"
+            max="2100-12-31"
+            required
+            value={date}
+            onChange={(e) => change({ pickupLocal: e.target.value + 'T' + time })}
+          />
+          {saved && date && <span aria-hidden="true">{dateLabel.format(new Date(date + 'T00:00:00Z'))}</span>}
+        </label>
+        {!saved && <small>Edmonton</small>}
         <Clock value={time} change={(next) => change({ pickupLocal: date + 'T' + next })} />
       </div>
-      {showZone && (
-        <label className="ow-book-field">
-          Timezone
-          <select disabled>
-            <option>Edmonton · Mountain Time</option>
-          </select>
-        </label>
+      {saved && (
+        <div className="ow-res-zone">
+          <strong>Local timezone:</strong> America/Edmonton
+        </div>
       )}
-      <TripRoute booking={booking} change={change} detail={!!showZone} readOnly={readOnly} />
+      <TripRoute booking={booking} change={change} saved={saved} />
       {children}
       <Field
         label="External Trip Id"
@@ -373,14 +379,14 @@ export function Pickup({
   )
 }
 
-export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy?: string }) {
+export function ServiceFields({ booking, change, detail = false }: Fields & { detail?: boolean }) {
   const { references } = useDesk()
   const services = references?.services ?? []
   const level = serviceFor(booking, services)
   return (
     <>
       <label className="ow-book-field">
-        {bookedBy ? 'Service' : 'Pick A Service'}
+        Pick A Service
         <select
           className="ow-book-choice"
           value={level?.id ?? ''}
@@ -411,7 +417,7 @@ export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy
           ))}
         </select>
       </label>
-      <div className={bookedBy ? 'ow-res-pair' : undefined}>
+      <div>
         <Field
           label="Passengers"
           name="passengers"
@@ -421,18 +427,9 @@ export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy
           value={booking.passengers || ''}
           onChange={(e) => change({ passengers: Number(e.target.value) })}
         />
-        {bookedBy && (
-          <>
-            <Field
-              label="Passenger Name"
-              readOnly
-              value={booking.guest.firstName + ' ' + booking.guest.lastName}
-            />
-            <Field label="Booked By" readOnly value={bookedBy} />
-          </>
-        )}
         <Field
           label="Coupon Code"
+          placeholder={detail ? 'Enter coupon code' : undefined}
           title="The server checks eligibility when quoting or booking."
           maxLength={60}
           value={booking.coupon ?? ''}
@@ -455,7 +452,7 @@ export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy
           Hourly quote {level?.data.hourlyRate ? '· $' + (level.data.hourlyRate / 100).toFixed(2) + '/h' : ''}
         </label>
       )}
-      {level && (!!level.data.requirements?.length || !!level.data.vehicleTypes?.length) && (
+      {!detail && level && (!!level.data.requirements?.length || !!level.data.vehicleTypes?.length) && (
         <p className="desk-muted">
           Vehicle · {level.data.vehicleTypes?.join(' or ') || 'Any type'}{' '}
           {level.data.requirements?.join(', ')}
@@ -465,7 +462,11 @@ export function ServiceFields({ booking, change, bookedBy }: Fields & { bookedBy
         Customer's Notes
         <textarea
           maxLength={1500}
-          placeholder="Visible to dispatchers, drivers and customers"
+          placeholder={
+            detail
+              ? 'Visible to dispatchers, drivers, and customers'
+              : 'Visible to dispatchers, drivers and customers'
+          }
           value={booking.customerNotes ?? ''}
           onChange={(e) => change({ customerNotes: e.target.value })}
         />
@@ -500,51 +501,46 @@ export function Assignment({
   const permissions = useDesk().references?.settings.permissions
   return (
     <>
-      <h3>
-        <span aria-hidden="true">◉</span>Driver
-      </h3>
-      <select
-        className="ow-book-choice"
-        aria-label="Driver"
-        value={driverId}
-        onChange={(e) => assign(e.target.value)}
-      >
-        <option value="">
-          No driver assigned
-          {permissions &&
-            (permissions.viewJobs
-              ? permissions.acceptJobs
-                ? ' · Eligible drivers can claim'
-                : ' · Drivers can view only'
-              : ' · Dispatch only')}
-        </option>
-        {driverId && !drivers.some((d) => d.id === driverId) && (
-          <option value={driverId}>Assigned driver</option>
-        )}
-        {drivers.map((d) => (
-          <option key={d.id} value={d.id}>
-            {d.name} · {d.online ? 'Online' : 'Offline'}
+      <h3>{detail ? <Icon name="wheel" size={18} /> : <span aria-hidden="true">◉</span>}Driver</h3>
+      {detail ? (
+        <DriverChoice driverId={driverId} drivers={drivers} assign={assign} />
+      ) : (
+        <select
+          className="ow-book-choice"
+          aria-label="Driver"
+          value={driverId}
+          onChange={(e) => assign(e.target.value)}
+        >
+          <option value="">
+            No driver assigned
+            {permissions &&
+              (permissions.viewJobs
+                ? permissions.acceptJobs
+                  ? ' · Eligible drivers can claim'
+                  : ' · Drivers can view only'
+                : ' · Dispatch only')}
           </option>
-        ))}
-      </select>
+          {driverId && !drivers.some((d) => d.id === driverId) && (
+            <option value={driverId}>Assigned driver</option>
+          )}
+          {drivers.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name} · {d.online ? 'Online' : 'Offline'}
+            </option>
+          ))}
+        </select>
+      )}
       {drivers.some((driver) => driver.id === driverId && !driver.online) && (
         <p className="ow-assignment-status">Driver offline. Changes will appear when the app reconnects.</p>
-      )}
-      {detail && (
-        <div className="ow-res-assignment">
-          <label>
-            <input type="radio" name="assignment" checked={!driverId} readOnly disabled /> Unassigned
-          </label>
-          <label>
-            <input type="radio" name="assignment" checked={!!driverId} readOnly disabled /> Assigned
-          </label>
-        </div>
       )}
       <label className="ow-book-field">
         Driver's Notes
         <textarea
           maxLength={1500}
-          placeholder="Visible to dispatchers and drivers only"
+          className={detail ? 'ow-book-internal' : undefined}
+          placeholder={
+            detail ? 'Only visible to dispatchers and drivers' : 'Visible to dispatchers and drivers only'
+          }
           value={booking.driverNotes ?? ''}
           onChange={(e) => change({ driverNotes: e.target.value })}
         />

@@ -1,44 +1,21 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Draft, Reservation as Record } from '../../core/models/rides.ts'
 import { serviceFor } from '../../core/models/customer.ts'
-import { SavedRoute } from './RouteMap.tsx'
+import { ReservationMap, useReservationRoute } from './ReservationMap.tsx'
+import { ReservationContact, ReservationPricing } from './ReservationFields.tsx'
+import { AuditLog } from './AuditLog.tsx'
+import { Icon } from './Icons.tsx'
 import { Popup } from './Controls.tsx'
-import { Assignment, Contact, Payment, Pickup, ServiceFields } from './Fields.tsx'
-import { emptyRates } from '../../core/models/rates.ts'
+import { Assignment, Pickup, ServiceFields } from './Fields.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { money } from '../../core/models/display.ts'
 import { TripActions, nextStage, type Action } from './TripActions.tsx'
-import { logTime, progressLabel, repeatBooking, patchBooking, type BookingPatch } from './format.ts'
-import { Pricing, RateType, Surcharges, Quote } from './Pricing.tsx'
+import { progressLabel, repeatBooking, patchBooking, type BookingPatch } from './format.ts'
+import { Quote } from './Pricing.tsx'
 import { useLiveRead } from '../../core/ui/useLiveRead.ts'
 import { type DrawerProps, useSave } from './useSave.ts'
 
-import { NotificationLog } from './NotifyGuest.tsx'
-
-function History({ ride }: { ride: Record }) {
-  const [expanded, set] = useState(false)
-  return (
-    <details className="ow-history" onToggle={(e) => set(e.currentTarget.open)}>
-      <summary>Notification Logs</summary>
-      {expanded && <NotificationLog id={ride.id} />}
-      <h3>Driver app receipts</h3>
-      {!ride.deliveries.length && <p>No driver receipts yet.</p>}
-      {ride.deliveries.map((d) => (
-        <p key={d.id}>
-          <b>{d.driver}</b> · {d.kind} · {logTime(d.createdAt)}
-          <br />
-          {d.receivedAt ? 'App received · ' + logTime(d.receivedAt) : 'Awaiting driver app receipt'}
-        </p>
-      ))}
-      <h3>Ride history</h3>
-      {ride.events.map((e, i) => (
-        <p key={i} title={'Recorded ' + logTime(e.recordedAt)}>
-          {e.action.replaceAll('_', ' ')} · {logTime(e.occurredAt)}
-        </p>
-      ))}
-    </details>
-  )
-}
+import { NotificationLog, useNotificationHistory } from './NotifyGuest.tsx'
 
 function Editor({
   ride,
@@ -47,19 +24,48 @@ function Editor({
   readFailed,
   ...props
 }: DrawerProps & { initialMessages?: boolean; ride: Record; refresh: () => void; readFailed: boolean }) {
-  const { drivers, saving, close, handleError } = props
+  const { drivers, saving, close } = props
   const [edit, setEdit] = useState<(Draft & { version: number }) | null>(null)
   const [formKey, clearForm] = useState(0)
   const [actions, setActions] = useState(false)
-  const [confirm, setConfirm] = useState<Record | null>(null)
+  const [confirm, setConfirm] = useState<(Record & { remove?: boolean }) | null>(null)
+  const [audit, showAudit] = useState(false)
+  const pricing = useRef<HTMLDetailsElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   const { save, cancel, uncertain, error, clearError } = useSave(props, !!edit, refresh)
   const { booking, driverId, version } = edit ?? ride
   const { references, book } = useDesk()
+  const route = useReservationRoute(booking)
+  const history = useNotificationHistory(ride.id)
+  useEffect(() => {
+    if (!actions) return
+    function dismiss(e: Event) {
+      if (!menu.current?.contains(e.target as Node) && !trigger.current?.contains(e.target as Node))
+        setActions(false)
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setActions(false)
+        trigger.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', dismiss, true)
+    document.addEventListener('focusin', dismiss)
+    document.addEventListener('keydown', escape)
+    menu.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true })
+    return () => {
+      document.removeEventListener('pointerdown', dismiss, true)
+      document.removeEventListener('focusin', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [actions])
   const [action, show] = useState<Action | undefined>(() =>
     initialMessages ? { type: 'messages', ride } : undefined,
   )
   const form = useRef<HTMLFormElement>(null)
-  const [quote, showQuote] = useState(false)
+  const [quoteVersion, setQuoteVersion] = useState<number>()
   const stage = nextStage(ride)
   const billing = references?.settings.billing
   const act = (type: Action['type']) => {
@@ -67,11 +73,6 @@ function Editor({
     show({ type, ride })
   }
   const service = serviceFor(booking, references?.services)
-  const rates =
-    booking.rates ??
-    (booking.serviceId === ride.booking.serviceId ? ride.fare?.rates : undefined) ??
-    service?.data.rates ??
-    emptyRates
   const stale = version !== ride.version || (confirm && confirm.version !== ride.version)
   const canEdit = ride.progress === 'scheduled'
   const locked = saving || !canEdit || !!stale || !!uncertain
@@ -95,6 +96,29 @@ function Editor({
     clearError()
     clearForm((n) => n + 1)
   }
+  function openPricing() {
+    setActions(false)
+    setQuoteVersion(undefined)
+    const panel = pricing.current!
+    panel.open = true
+    requestAnimationFrame(() => {
+      panel.querySelector('summary')?.focus({ preventScroll: true })
+      panel.scrollIntoView({ block: 'start' })
+    })
+  }
+  function addStop() {
+    fields.change({
+      stops: [...(booking.stops ?? []), { address: '' }],
+      distanceMeters: undefined,
+      durationMinutes: undefined,
+    })
+    requestAnimationFrame(() =>
+      form.current
+        ?.querySelectorAll<HTMLInputElement>('.ow-waypoint input')
+        .item(booking.stops?.length ?? 0)
+        ?.focus(),
+    )
+  }
   function update() {
     if (!uncertain && (stale || !canEdit || !edit)) return
     setActions(false)
@@ -113,76 +137,51 @@ function Editor({
           update()
         }}
       >
-        <div key={version + '-' + formKey} className="ow-book-grid ow-res-grid">
-          <fieldset disabled={locked}>
-            <h3 className="ow-passenger">Passenger</h3>
-            <details
-              className="ow-customer"
-              onInvalidCapture={(e) => {
-                e.currentTarget.open = true
-              }}
-            >
-              <summary className="ow-res-contacts">
-                Customer{' '}
-                <b>
-                  {booking.guest.firstName} {booking.guest.lastName} ↗
-                </b>
-              </summary>
-              <Contact {...fields} handleError={handleError} />
-            </details>
-            <h3>
-              <span aria-hidden="true">⚙︎</span>Service Details
-            </h3>
-            <ServiceFields {...fields} bookedBy={ride.bookedBy} />
-            <Assignment {...fields} driverId={driverId} drivers={drivers} assign={assign} detail />
-            <History ride={ride} />
-            {ride.source && <p className="desk-muted">Source · {ride.source}</p>}
-            {ride.reviewFare && (
-              <p className="ow-assignment-status">
-                Driver changed the route. Review the fare before closing.
-              </p>
-            )}
+        <div className="ow-book-grid ow-res-grid">
+          <fieldset key={'trip-' + version + '-' + formKey} className="ow-res-trip" disabled={locked}>
+            <ReservationContact {...fields} locked={locked} />
+            <Pickup {...fields} saved={ride.booking} />
           </fieldset>
-          <div>
-            <fieldset disabled={locked}>
-              <Pickup {...fields} showZone readOnly={!canEdit} />
+          <ReservationMap route={route} />
+          <fieldset key={'service-' + version + '-' + formKey} className="ow-res-service" disabled={locked}>
+            <h3>
+              <Icon name="gear" size={15} />
+              Service Details
+            </h3>
+            <ServiceFields {...fields} detail />
+          </fieldset>
+          <div className="ow-res-driver">
+            <fieldset key={'driver-' + version + '-' + formKey} disabled={locked}>
+              <Assignment {...fields} driverId={driverId} drivers={drivers} assign={assign} detail />
             </fieldset>
-            {!canEdit && <SavedRoute booking={booking} />}
-            <fieldset className="ow-res-pricing" disabled={locked}>
+            <section className="ow-res-logs">
               <h3>
-                <span aria-hidden="true">$</span>Pricing
-                {canEdit && (
-                  <RateType value={rates} set={(rates) => fields.change({ rates, hourly: undefined })} />
-                )}
-                <small>
-                  {booking.rates ? 'Override' : (ride.fare?.source ?? 'Service rates')} · {ride.billing}
-                </small>
+                <Icon name="bell" size={17} />
+                Ride Notification Logs
               </h3>
-              <Pricing
-                key={(booking.serviceId ?? '') + rates.mode}
-                value={rates}
-                set={(rates) => fields.change({ rates, hourly: undefined })}
-              >
-                <Payment {...fields} />
-              </Pricing>
-              <Surcharges {...fields} />
-              {ride.fare && (
-                <p className="ow-quote-total">Booked estimate · {money(ride.fare.charges.total)}</p>
-              )}
-              {booking.rates && (
-                <button
-                  className="ow-res-log"
-                  type="button"
-                  onClick={() => {
-                    fields.change({ rates: undefined })
-                    clearForm((n) => n + 1)
-                  }}
-                >
-                  Reset pricing
-                </button>
-              )}
-            </fieldset>
+              <NotificationLog history={history} />
+            </section>
+            {ride.reviewFare && (
+              <p className="ow-assignment-status">Review the fare before closing this ride.</p>
+            )}
           </div>
+          <details
+            ref={pricing}
+            className="ow-res-pricing"
+            onInvalidCapture={(e) => {
+              e.currentTarget.open = true
+            }}
+          >
+            <summary>Pricing &amp; stops</summary>
+            <ReservationPricing
+              key={version + '-' + formKey}
+              ride={ride}
+              {...fields}
+              locked={locked}
+              reset={() => clearForm((n) => n + 1)}
+              addStop={addStop}
+            />
+          </details>
         </div>
       </form>
       {stale && !uncertain ? (
@@ -198,8 +197,51 @@ function Editor({
           </div>
         )
       )}
-      {actions && !uncertain && !saving && (
-        <div className="ow-action-menu">
+      {actions && !uncertain && !saving && !stale && (
+        <div className="ow-action-menu" ref={menu} id="reservation-actions">
+          <button
+            type="button"
+            disabled={!!edit}
+            title={edit ? 'Save or discard changes before sending a notification.' : undefined}
+            onClick={() => act('notify')}
+          >
+            Notifications
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActions(false)
+              if (form.current?.reportValidity()) setQuoteVersion(version)
+            }}
+          >
+            Get Quote
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActions(false)
+              showAudit(true)
+            }}
+          >
+            View Audit Log
+          </button>
+          <hr />
+          {!edit && (
+            <button type="button" onClick={() => book(repeatBooking(ride, false))}>
+              Book a Copy
+            </button>
+          )}
+          {!edit && service?.data.roundTrip && ride.booking.destination && (
+            <button type="button" onClick={() => book(repeatBooking(ride, true))}>
+              Book Return Trip
+            </button>
+          )}
+          <button type="button" onClick={openPricing}>
+            Pricing &amp; stops
+          </button>
+          <button className="ow-mobile-messages" type="button" onClick={() => act('messages')}>
+            Messages &amp; ratings
+          </button>
           {stage && !edit && (
             <button type="button" onClick={() => act('progress')}>
               Mark {progressLabel(stage)}
@@ -210,61 +252,44 @@ function Editor({
               Close billing
             </button>
           )}
-          <button type="button" onClick={() => act('messages')}>
-            Messages &amp; ratings
-          </button>
-          {!edit && (canEdit || (ride.progress === 'completed' && ride.billing === 'closed')) && (
-            <button type="button" onClick={() => act('notify')}>
-              Passenger {canEdit ? 'confirmation' : 'receipt'}
-            </button>
-          )}
-          {canEdit && (
-            <button
-              type="button"
-              onClick={() => {
-                setActions(false)
-                if (form.current?.reportValidity()) showQuote(true)
-              }}
-            >
-              Quote
-            </button>
-          )}
-          {!edit && (
-            <button type="button" onClick={() => book(repeatBooking(ride, false))}>
-              Copy to new booking
-            </button>
-          )}
-          {!edit && service?.data.roundTrip && ride.booking.destination && (
-            <button type="button" onClick={() => book(repeatBooking(ride, true))}>
-              Create return trip
-            </button>
-          )}
-          {ride.progress === 'canceled' && (
-            <button type="button" onClick={() => act('archive')}>
-              {ride.archived ? 'Restore ride' : 'Archive ride'}
-            </button>
-          )}
-          {canCancel && (
-            <button
-              type="button"
-              onClick={() => {
-                setActions(false)
-                setConfirm(ride)
-              }}
-            >
-              Cancel ride
-            </button>
-          )}
           {edit && (
             <button type="button" onClick={discard}>
               Discard edits
             </button>
+          )}
+          {ride.progress === 'canceled' && (
+            <>
+              <hr />
+              <button
+                type="button"
+                className={ride.archived ? '' : 'ow-delete'}
+                onClick={() => act('archive')}
+              >
+                {ride.archived ? 'Restore Ride' : 'Delete Ride'}
+              </button>
+            </>
+          )}
+          {canCancel && (
+            <>
+              <hr />
+              <button
+                type="button"
+                className="ow-delete"
+                onClick={() => {
+                  setActions(false)
+                  setConfirm({ ...ride, remove: true })
+                }}
+              >
+                Delete Ride
+              </button>
+            </>
           )}
         </div>
       )}
       <footer className="ow-res-foot">
         <select
           aria-label="Reservation status"
+          data-status={ride.progress}
           value={ride.progress}
           disabled={(!canCancel && !stage) || saving || !!uncertain || !!stale}
           onChange={(e) => {
@@ -277,6 +302,7 @@ function Editor({
           {canCancel && <option value="canceled">Canceled…</option>}
         </select>
         <button type="button" disabled={saving} onClick={close}>
+          <Icon name="close" size={14} />
           Close
         </button>
         <button
@@ -284,21 +310,64 @@ function Editor({
           form="reservation"
           disabled={saving || uncertain === 'cancel' || (!uncertain && (!edit || !canEdit || !!stale))}
         >
-          <span aria-hidden="true">✔︎</span> {saving ? 'Saving…' : uncertain ? 'Retry save' : 'Update'}
+          <Icon name="check" size={15} />
+          {saving ? 'Saving…' : uncertain ? 'Retry save' : 'Update'}
         </button>
         <button
           type="button"
           disabled={saving || !!uncertain || !!stale}
+          ref={trigger}
+          aria-controls={actions ? 'reservation-actions' : undefined}
           aria-expanded={actions}
           onClick={() => setActions(!actions)}
         >
-          Actions <span aria-hidden="true">▴</span>
+          Actions <span aria-hidden="true" />
         </button>
       </footer>
-      {quote && <Quote rideId={ride.id} booking={booking} close={() => showQuote(false)} />}
+      <button
+        className="ow-chat ow-res-chat"
+        type="button"
+        aria-label="Messages & ratings"
+        title="Messages & ratings"
+        disabled={saving || !!uncertain || !!stale}
+        onClick={() => act('messages')}
+      >
+        <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true">
+          <path fill="currentColor" d="M4 2h16q2 0 2 3v17l-5-2H4q-2 0-2-2V4q0-2 2-2" />
+          <path d="M6 14q6 4 12 0" fill="none" stroke="#0aa99d" strokeWidth="1.4" strokeLinecap="round" />
+        </svg>
+      </button>
+      {audit && <AuditLog ride={ride} history={history} close={() => showAudit(false)} />}
+      {quoteVersion != null &&
+        (quoteVersion !== ride.version || readFailed ? (
+          <Popup title="Fare estimate" close={() => setQuoteVersion(undefined)}>
+            <p role="alert">
+              {readFailed
+                ? 'Cannot verify this reservation. Reload the ride before getting a quote.'
+                : 'This ride changed. Review the latest reservation before getting a new quote.'}
+            </p>
+            <div className="ow-popup-actions">
+              <button type="button" onClick={() => setQuoteVersion(undefined)}>
+                Done
+              </button>
+            </div>
+          </Popup>
+        ) : (
+          <Quote
+            rideId={ride.id}
+            booking={booking}
+            booked={ride.fare?.charges.total}
+            reviewFare={ride.reviewFare}
+            estimate={route.estimate}
+            pendingRoute={route.pending}
+            pricing={openPricing}
+            close={() => setQuoteVersion(undefined)}
+          />
+        ))}
       {action && (
         <TripActions
           action={action}
+          history={history}
           blocked={
             readFailed
               ? 'Cannot verify this reservation. Close this dialog and reload the ride.'
@@ -316,7 +385,7 @@ function Editor({
       )}
       {confirm && (
         <Popup
-          title={'Cancel ' + confirm.id + '?'}
+          title={(confirm.remove ? 'Delete ' : 'Cancel ') + confirm.id + '?'}
           close={() => {
             if (!saving && !uncertain) setConfirm(null)
             else if (uncertain) close()
@@ -331,7 +400,13 @@ function Editor({
                 ' will see the cancellation on the next app refresh.'
               : 'This job will disappear from Available. No driver is assigned.'}
           </p>
-          <p>No passenger text, email, push notification or automatic charge will be sent.</p>
+          {confirm.remove && (
+            <p>
+              This cancels the ride and moves it to Archived. Restoring it keeps the canceled status and audit
+              log.
+            </p>
+          )}
+          <p>Canceling does not send a passenger text or email or collect payment.</p>
           {!!billing?.cancellationFee && (
             <p role="alert">
               A {money(billing.cancellationFee)} billing entry applies within {billing.cancellationMinutes}{' '}
@@ -366,9 +441,9 @@ function Editor({
               type="button"
               className="ow-danger"
               disabled={saving || (!!stale && !uncertain)}
-              onClick={() => void cancel(confirm)}
+              onClick={() => void cancel(confirm, confirm.remove)}
             >
-              {uncertain ? 'Retry cancellation' : 'Confirm cancellation'}
+              {uncertain ? 'Retry cancellation' : confirm.remove ? 'Delete Ride' : 'Confirm cancellation'}
             </button>
           </div>
         </Popup>

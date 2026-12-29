@@ -7,7 +7,24 @@
   background: #edf1ed;
   user-select: none;
 }
-.street-map canvas {
+.street-map > .google-canvas {
+  height: 100%;
+  width: 100%;
+}
+.street-map.map-status {
+  display: grid;
+  place-items: center;
+  min-height: 60px;
+  background: var(--panel);
+  color: var(--quiet);
+}
+.street-map.map-status button {
+  cursor: pointer;
+  padding: 8px;
+  color: var(--link);
+  background: transparent;
+}
+.street-map > canvas {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -15,10 +32,10 @@
   touch-action: none;
   cursor: grab;
 }
-.street-map canvas:active {
+.street-map > canvas:active {
   cursor: grabbing;
 }
-.street-map canvas:focus-visible {
+.street-map > canvas:focus-visible {
   outline: 2px solid #6fb0d1;
   outline-offset: -3px;
 }
@@ -168,3 +185,25 @@
 
 .street-crosshair{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#083c6f;pointer-events:none;font-size:26px;text-shadow:0 0 3px #fff;line-height:1}
 .ow-reader{position:absolute;overflow:hidden;clip-path:inset(50%);width:1px;height:1px;white-space:nowrap}
+
+.ow-route-pin,
+.street-map .street-pin[data-stop] {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  transform: translate(-50%, -100%);
+  padding: 6px 0 0;
+  height: 38px;
+  width: 27px;
+  border: 0;
+  border-radius: 0;
+  background: url('./stop-pin.svg') no-repeat center / contain;
+  color: white;
+  font: 500 16px/17px Roboto, sans-serif;
+  box-shadow: none;
+  pointer-events: none;
+}
+.street-map .street-pin[data-stop]::after {
+  display: none;
+}

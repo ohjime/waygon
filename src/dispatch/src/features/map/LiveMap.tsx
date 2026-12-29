@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { match, when } from '../../core/models/display.ts'
 import { driverPin } from '../../core/models/map.ts'
 import type { Driver } from '../../core/models/rides.ts'
@@ -6,17 +6,22 @@ import { useDesk } from '../../core/ui/desk.tsx'
 import { EndShift } from '../../core/ui/EndShift.tsx'
 import { Toggle, PageHead } from '../../core/ui/Forms.tsx'
 import { State } from '../../core/ui/Status.tsx'
-import { StreetMap } from '../../core/ui/StreetMap.tsx'
+import { DriverLocations } from '../../core/ui/DriverLocations.tsx'
 import { SearchBox } from '../../core/ui/Table.tsx'
-import { GoogleFleet } from './GoogleFleet.tsx'
 import './live.css'
 
-export function LiveMap() {
-  const { board, refresh, showRides, routing } = useDesk()
-  const [google, show] = useState(true)
+export function LiveMap({ openDriver }: { openDriver: (id: string) => void }) {
+  const { board, refresh, showRides } = useDesk()
   const [frozen, freeze] = useState<Driver[] | null>(null)
   const [query, search] = useState('')
   const [selected, select] = useState('')
+  const inspect = useCallback(
+    (id: string) => {
+      select(id)
+      openDriver(id)
+    },
+    [openDriver],
+  )
   const [shift, end] = useState<Driver>()
   const [reset, fit] = useState(0)
   // Pausing fixes the viewport data, but a suspended driver must disappear immediately.
@@ -42,11 +47,6 @@ export function LiveMap() {
   return (
     <>
       <PageHead title="Map">
-        {routing && (
-          <button className="desk-button" type="button" onClick={() => show(!google)}>
-            {google ? 'Use local map' : 'Google Maps'}
-          </button>
-        )}
         <Toggle
           label="Auto-refresh (5 seconds)"
           value={!frozen}
@@ -66,26 +66,7 @@ export function LiveMap() {
         </button>
       </PageHead>
       <div className="map-desk">
-        {google && routing ? (
-          <GoogleFleet
-            routing={routing}
-            pins={pins}
-            selected={selected}
-            select={select}
-            reset={reset}
-            local={() => show(false)}
-            caption={caption}
-          />
-        ) : (
-          <StreetMap
-            pins={pins}
-            selected={selected}
-            label="Driver locations"
-            reset={String(reset)}
-            onPinClick={(id) => select(id)}
-            caption={caption}
-          />
-        )}
+        <DriverLocations pins={pins} selected={selected} select={inspect} reset={reset} caption={caption} />
         <aside>
           <div className="map-title">
             Drivers Online <strong>{online.length}</strong>
@@ -98,7 +79,8 @@ export function LiveMap() {
                   type="button"
                   className="map-driver"
                   aria-expanded={d.id === selected}
-                  onClick={() => select(d.id === selected ? '' : d.id)}
+                  aria-haspopup="dialog"
+                  onClick={() => inspect(d.id)}
                 >
                   <strong>{d.name}</strong>
                   <State value={!d.online ? 'offline' : d.busy ? 'busy' : 'available'} />

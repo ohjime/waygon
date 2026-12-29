@@ -41,7 +41,7 @@
   font-size: 14px;
   font-weight: 600;
 }
-.ow-book-grid :is(button, input, textarea, select),
+.ow-book-grid :is(button, input, textarea, select):where(:not(.ow-google-map *)),
 .ow-book-foot button {
   opacity: 1;
   cursor: default;

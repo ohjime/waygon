@@ -31,6 +31,7 @@ type UpdateRide struct {
 type CancelRide struct {
 	Revision
 	Confirm bool `json:"confirm"`
+	Archive bool `json:"archive,omitempty" doc:"Move to Archived in the same transaction as cancellation."`
 }
 
 // ExpectedDriverID guards against a cookie changing underneath a shift.
@@ -75,7 +76,11 @@ func (s *service) cancel(ctx context.Context, in *struct {
 	if !in.Body.Confirm {
 		return nil, invalid("Confirm cancellation before continuing.")
 	}
-	return s.apply(ctx, command{Revision: in.Body.Revision, ID: in.ID, Action: "canceled"})
+	action := "canceled"
+	if in.Body.Archive {
+		action = "deleted"
+	}
+	return s.apply(ctx, command{Revision: in.Body.Revision, ID: in.ID, Action: action})
 }
 
 type driverChange struct {
@@ -96,6 +101,7 @@ func (s *service) progress(ctx context.Context, in *struct {
 type change struct {
 	Changed
 	previous, assigned string
+	fields             []string
 }
 
 func (s *service) apply(ctx context.Context, c command) (*response[Changed], error) {
@@ -144,7 +150,7 @@ func (s *service) run(ctx context.Context, tx *sql.Tx, c command) (*response[Cha
 	switch c.Action {
 	case "booked", "updated":
 		applied, err = c.saveBooking(ctx, tx, s.Dependencies)
-	case "canceled":
+	case "canceled", "deleted":
 		applied, err = c.cancelRide(ctx, tx)
 	case "archived", "restored":
 		applied, err = c.archiveRide(ctx, tx)
@@ -159,7 +165,7 @@ func (s *service) run(ctx context.Context, tx *sql.Tx, c command) (*response[Cha
 			return nil, err
 		}
 	}
-	if c.Action == "canceled" || c.Action == "driver_canceled" {
+	if c.Action == "canceled" || c.Action == "deleted" || c.Action == "driver_canceled" {
 		if err := s.cancellationFee(ctx, tx, c.ID); err != nil {
 			return nil, err
 		}
@@ -167,8 +173,12 @@ func (s *service) run(ctx context.Context, tx *sql.Tx, c command) (*response[Cha
 	if c.OccurredAt.IsZero() {
 		c.OccurredAt = time.Now().UTC()
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO ride_events(ride_id,version,actor,request_id,fingerprint,action,occurred_at)
- VALUES($1,$2,$3,$4,$5,$6,$7)`, applied.ID, applied.Version, actor.Subject, c.RequestID, fingerprint[:], c.Action, c.OccurredAt); err != nil {
+	role := "Dispatch"
+	if actor.Driver {
+		role = "Driver"
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO ride_events(ride_id,version,actor,request_id,fingerprint,action,occurred_at,author,actor_role,changed_fields)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10::text[],'{}'))`, applied.ID, applied.Version, actor.Subject, c.RequestID, fingerprint[:], c.Action, c.OccurredAt, actor.Name, role, applied.fields); err != nil {
 		return nil, unavailable()
 	}
 	if err := s.record(ctx, tx, c.Action, applied); err != nil {
@@ -190,7 +200,7 @@ func (s *service) record(ctx context.Context, tx *sql.Tx, action string, a chang
 	case "external_closed", "cash_closed", "invoice_closed":
 		_, err := tx.ExecContext(ctx, `INSERT INTO ride_closures(ride_id,version,driver_id) VALUES($1,$2,$3)`, a.ID, a.Version, a.assigned)
 		return err
-	case "canceled":
+	case "canceled", "deleted":
 		if a.assigned != "" {
 			return notify(a.assigned, "canceled")
 		}

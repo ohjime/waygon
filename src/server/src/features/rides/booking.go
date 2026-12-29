@@ -32,6 +32,7 @@ func (b *Booking) validate() (time.Time, error) {
 	g.Email = strings.TrimSpace(g.Email)
 	b.Pickup = strings.TrimSpace(b.Pickup)
 	b.Destination = strings.TrimSpace(b.Destination)
+	b.BookingAgent = strings.TrimSpace(b.BookingAgent)
 	if g.FirstName == "" || g.LastName == "" || b.Pickup == "" {
 		return time.Time{}, invalid("Enter the passenger name and pickup location.")
 	}
@@ -137,6 +138,7 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	}
 	var prior []byte
 	var fare core.Fare
+	var old Booking
 	fresh := true
 	if c.Action == "updated" {
 		lock, lockErr := c.lock(ctx, tx, "")
@@ -148,7 +150,6 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		}
 		a.previous = lock.driver
 		var raw []byte
-		var old Booking
 		if tx.QueryRowContext(ctx, `SELECT booking,fare FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior) != nil || json.Unmarshal(raw, &old) != nil {
 			return a, unavailable()
 		}
@@ -189,6 +190,12 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		return a, invalid("Check the reservation details.")
 	}
 	a.assigned = c.Driver
+	if c.Action == "updated" {
+		a.fields = changedFields(old, *c.Booking)
+		if a.previous != a.assigned {
+			a.fields = append(a.fields, "Driver")
+		}
+	}
 	if c.Action == "booked" {
 		// Direct assignments are part of the insert. No open-job window exists.
 		err = tx.QueryRowContext(ctx, `INSERT INTO rides(booking,pickup_at,booked_by,driver_id,fare)
@@ -240,7 +247,7 @@ func (c command) cancelRide(ctx context.Context, tx *sql.Tx) (change, error) {
 	}
 	a.assigned = l.driver
 	err = tx.QueryRowContext(ctx, `UPDATE rides SET progress='canceled',billing='void',version=version+1,
- changed_at=now() WHERE id=$1 RETURNING id,version`, c.ID).Scan(&a.ID, &a.Version)
+ archived=$2,changed_at=now() WHERE id=$1 RETURNING id,version`, c.ID, c.Action == "deleted").Scan(&a.ID, &a.Version)
 	if err != nil {
 		return a, unavailable()
 	}

@@ -8,13 +8,29 @@ To limit the fleet to manual assignment, an administrator can disable claims and
 
 On a phone, select an icon in the collapsed rail to open its submenu on the right. It stays open after clicking a page. Press outside it or press Escape to close it. **Log out** is the only working action in the account dropdown. Find actual banking and staff settings in the left rail.
 
+## Open a reservation
+
+Select a row in **Rides**. The map opens automatically. A letter marks each linked endpoint and numbers mark intermediate stops. A complete set of linked stops gives a driving route when directions are available. Plain text alone cannot identify a pin reliably. Choose a suggestion or place a pin in **Actions → Pricing & stops**. Selecting a map provider belongs in **Settings → Integrations**. Google Maps is the default. The Edmonton development map requires an explicit selection.
+
+To see the map without opening a reservation, use **Settings → Integrations → Preview Google Maps**. The sample uses two fixed points in Edmonton and the same [labelled road map](https://developers.google.com/maps/documentation/javascript/maptypes) and route display as a reservation. The preview uses the configured Google Maps and Routes quotas. It creates no booking and requires no settings change. Google attribution identifies the live map. City of Edmonton attribution identifies the offline development view.
+
+| Actions | What happens |
+| --- | --- |
+| **Get Quote** | Check the current price for the draft and compare it with the booked estimate. Saved distance and time take priority. Missing measurements can use the route estimate for this quote only. The preview leaves the reservation, coupon usage and billing unchanged. |
+| **Notifications** | Save or discard edits first. Preview a confirmation for a scheduled trip or a receipt after settlement. Check the recipient, channel, consent and any prior attempt before queueing. Disabled channels cannot send. Expand **Status history** in the notification log to see each attempt. |
+| **View Audit Log** | See who changed each version, what fields changed and when. Check driver app receipts separately from provider statuses. |
+| **Book a Copy** or **Book Return Trip** | Review a new draft before booking. The return option requires a destination and a service that allows returns. |
+| **Delete Ride** | Confirm to cancel an eligible ride and move it to **Archived**. Cancellation fees may apply. **Restore Ride** returns it to **Canceled** and preserves history. To cancel without archiving, choose **Canceled** in the status menu. |
+
+On the **Map** page, select a vehicle or a driver in the list to open **Public Profile** and **Details**. Close the sheet to return to the map. Administrators can edit the profile. Dispatchers have read-only access.
+
 ## Build a zone and price a route
 
 1. Go to **Pricing → Zones → Add Zone** and name the area. Choose **Draw New Shape** and place three or more corners on the map. Select the first point again or choose **Done Drawing**. Reopen a shape to move corners. A crossing outline cannot be saved.
 2. To add census coverage to the same zone, select **Enter Postal Code**. In Canada, typing `T5J` or `T5J 0N3` selects the entire T5J area. In the US, use a five-digit ZIP code. Review the outline on the map and save. If it is too broad, remove that area and draw the required boundary.
 3. Use **Pricing → Rate Groups → New**. Add a rate with a start or end zone. An empty side means anywhere. For a return rate, add a second row with the direction reversed. The CSV upload replaces the group's full set of rates after review. Download the current rates first.
 4. Attach the group on **Pricing → Service Levels → Rates**, or select it on a corporate account. A matching account rate takes priority over the service group. An exact pair of zones outranks an open-ended rule. Without a matching group, the existing single-rate rules and service pricing still apply. A manual override or explicit hourly quote can replace the rate. Check the source in the quote before booking.
-5. A service's **Coverage Zone** restricts its pickups. To check a zone price, use **Set local pins** in the booking form. Choose local address results or place pins manually. [Google Maps Platform terms](https://cloud.google.com/maps-platform/terms) restrict using Places coordinates for point-in-polygon analysis. Places search and route previews remain available separately.
+5. A service's **Coverage Zone** restricts its pickups. To check a zone price, use **Set zone pins** in New Booking or **Actions → Pricing & stops → Edit route pins** in a reservation. Choose the stop and click its position on the map. [Google Maps Platform terms](https://cloud.google.com/maps-platform/terms) restrict using Places coordinates for point-in-polygon analysis. Places search and route previews remain available separately.
 6. **Coupon Codes** supports percentage or fixed discounts, start and end dates, conditions, total limits and per-customer limits. Dates use the scheduled Edmonton pickup. Saving the same booking again does not use another redemption. A cancellation keeps the original redemption. Guest limits use a normalized phone number.
 
 Zones can contain multiple shapes and postal areas. A pickup on a boundary is included. The eye icon affects map display only. Existing circular zones continue to work. Saved boundaries are held in PostGIS. Dispatch uses [Statistics Canada census forward sortation areas](https://www150.statcan.gc.ca/n1/pub/92-179-g/92-179-g2021001-eng.htm) and [US Census ZIP Code Tabulation Areas](https://www.census.gov/geographies/mapping-files/time-series/geo/cartographic-boundary.2020.html). These approximate delivery areas. See [postal data setup](docker/README.md#postal-boundaries) for the editions and deployment procedure.

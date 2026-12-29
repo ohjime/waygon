@@ -1,5 +1,5 @@
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
-import { useCallback, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import type { Booking, Rates } from '../../core/models/rides.ts'
 import { emptyRates } from '../../core/models/rates.ts'
 import { money } from '../../core/models/display.ts'
@@ -178,12 +178,121 @@ export function Surcharges({
   )
 }
 
-export function Quote({ booking, close, rideId }: { booking: Booking; close: () => void; rideId?: string }) {
-  const { operations } = useDesk()
-  const read = useCallback(() => operations.quote(booking, rideId), [operations, booking, rideId])
-  const { value: fare, error, pending, retry } = useData(read, false)
+type QuoteProps = {
+  booking: Booking
+  close: () => void
+  rideId?: string
+  booked?: number
+  reviewFare?: boolean
+  pricing?: () => void
+  estimate?: { meters: number; minutes: number; source: string }
+  pendingRoute?: boolean
+}
+
+export function Quote({
+  booking: draft,
+  close,
+  rideId,
+  booked,
+  reviewFare,
+  pricing,
+  estimate,
+  pendingRoute,
+}: QuoteProps) {
+  // A board refresh can recreate the same booking while the quote is open.
+  // Price the reviewed draft once per ride version, including any unsaved edits.
+  const [booking] = useState(draft)
+  const needsRoute = !booking.distanceMeters || !booking.durationMinutes
+  const useRoute = needsRoute && !!estimate
   return (
     <Popup title="Fare estimate" close={close}>
+      {rideId && (
+        <div className="ow-quote-trip">
+          <strong>{rideId}</strong> · {booking.pickupLocal.replace('T', ' ')} Edmonton
+          <ol>
+            <li data-pin="A">{booking.pickup}</li>
+            {booking.stops?.map((stop, i) => (
+              <li key={i} data-pin={i + 1}>
+                {stop.address}
+              </li>
+            ))}
+            {booking.destination && <li data-pin="B">{booking.destination}</li>}
+          </ol>
+          <p>
+            {booking.passengers} {booking.passengers === 1 ? 'passenger' : 'passengers'} · {booking.payment}
+          </p>
+          {booked != null && <p>Booked estimate · CAD {money(booked)}</p>}
+          {reviewFare && (
+            <p role="alert">
+              The route changed during the trip. Verify the distance and duration before using this estimate.
+            </p>
+          )}
+          <h3>Current quote</h3>
+          {useRoute && (
+            <small className="ow-quote-source">
+              {estimate.source} supplied the{' '}
+              {booking.distanceMeters
+                ? 'duration'
+                : booking.durationMinutes
+                  ? 'distance'
+                  : 'distance and duration'}{' '}
+              for this quote. No traffic adjustment.
+            </small>
+          )}
+        </div>
+      )}
+      {needsRoute && pendingRoute ? (
+        <p role="status">Finding driving distance and time…</p>
+      ) : (
+        <QuoteResult
+          booking={booking}
+          rideId={rideId}
+          meters={useRoute && !booking.distanceMeters ? estimate.meters : undefined}
+          minutes={useRoute && !booking.durationMinutes ? estimate.minutes : undefined}
+        />
+      )}
+      <div className="ow-popup-actions">
+        {pricing && (
+          <button type="button" onClick={pricing}>
+            Pricing &amp; stops
+          </button>
+        )}
+        <button type="button" onClick={close}>
+          Done
+        </button>
+      </div>
+    </Popup>
+  )
+}
+
+function QuoteResult({
+  booking,
+  rideId,
+  meters,
+  minutes,
+}: {
+  booking: Booking
+  rideId?: string
+  meters?: number
+  minutes?: number
+}) {
+  const { operations } = useDesk()
+  // The quote is a read. Never transfer a route estimate to the saved booking.
+  const read = useCallback(
+    () =>
+      operations.quote(
+        {
+          ...booking,
+          distanceMeters: meters ?? booking.distanceMeters,
+          durationMinutes: minutes ?? booking.durationMinutes,
+        },
+        rideId,
+      ),
+    [operations, booking, rideId, meters, minutes],
+  )
+  const { value: fare, error, pending, retry } = useData(read, false)
+  return (
+    <>
       {pending ? (
         <p role="status">Quoting…</p>
       ) : error ? (
@@ -197,14 +306,16 @@ export function Quote({ booking, close, rideId }: { booking: Booking; close: () 
         fare && (
           <>
             <p>
-              <strong>{fare.source}</strong> · {fare.service}
+              <strong>{fare.service}</strong>
+              {fare.source !== fare.service && ' · ' + fare.source}
+              {fare.account && ' · ' + fare.account}
             </p>
-            {fare.rates.mode === 'custom' && (
+            {(fare.rates.mode === 'custom' || !!fare.distanceMeters || !!fare.durationMinutes) && (
               <p>
                 {(fare.distanceMeters / 1000).toFixed(2)} km · {fare.durationMinutes} min
               </p>
             )}
-            <Amounts value={fare.charges} />
+            <Amounts value={fare.charges} showTotal={false} />
             {fare.surcharges.map((fee, i) => (
               <p key={i}>
                 {fee.label} · {money(fee.amount)}
@@ -216,11 +327,6 @@ export function Quote({ booking, close, rideId }: { booking: Booking; close: () 
           </>
         )
       )}
-      <div className="ow-popup-actions">
-        <button type="button" onClick={close}>
-          Done
-        </button>
-      </div>
-    </Popup>
+    </>
   )
 }

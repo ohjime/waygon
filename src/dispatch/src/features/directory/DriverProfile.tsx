@@ -6,7 +6,7 @@ import type { Member } from '../../core/repositories/operations.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { Identity, RecordProfile } from './RecordProfile.tsx'
 import { State } from '../../core/ui/Status.tsx'
-import { StreetMap } from '../../core/ui/StreetMap.tsx'
+import { DriverLocations } from '../../core/ui/DriverLocations.tsx'
 
 function DriverLocation({ driver }: { driver?: Driver }) {
   const pin = driver && driverPin(driver)
@@ -16,7 +16,7 @@ function DriverLocation({ driver }: { driver?: Driver }) {
     <section className="driver-location" aria-label="Shift and location">
       <div className="driver-position">
         {pin ? (
-          <StreetMap compact label="Driver location" pins={[pin]} />
+          <DriverLocations pins={[pin]} />
         ) : (
           <span className="desk-muted">No GPS shared</span>
         )}

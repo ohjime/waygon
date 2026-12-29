@@ -1,13 +1,14 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { unconfirmed,RideError, type Draft, type Driver, type Revision } from '../../core/models/rides.ts'
+import { unconfirmed, RideError, type Draft, type Driver, type Revision } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 
 export type NextStep = 'copy' | 'return' | 'edit'
 export type Guard = 'dirty' | 'uncertain' | null
+export type SavedAction = 'booked' | 'updated' | 'canceled' | 'archived'
 export type DrawerProps = {
   repository: RideRepository
   drivers: Driver[]
-  saved: (ride: Revision, action: 'booked' | 'updated' | 'canceled', next?: NextStep, draft?: Draft) => void
+  saved: (ride: Revision, action: SavedAction, next?: NextStep, draft?: Draft) => void
   saving: boolean
   setSaving: (saving: boolean) => void
   setGuard: (guard: Guard) => void
@@ -17,7 +18,7 @@ export type DrawerProps = {
 
 type Operation =
   | { kind: 'save'; id: string; draft: Draft; current?: Revision; next?: NextStep }
-  | { kind: 'cancel'; id: string; current: Revision }
+  | { kind: 'cancel'; id: string; current: Revision; archive: boolean }
 
 export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void) {
   const { repository, saved, setSaving, handleError, setGuard } = props
@@ -35,7 +36,8 @@ export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void
     setError('')
     try {
       if (operation.kind === 'cancel') {
-        saved(await repository.cancel(operation.id, operation.current), 'canceled')
+        const response = await repository.cancel(operation.id, operation.current, operation.archive)
+        saved(response, operation.archive ? 'archived' : 'canceled')
       } else {
         const response = await repository.save(operation.id, operation.draft, operation.current)
         saved(response, operation.current ? 'updated' : 'booked', operation.next, operation.draft)
@@ -56,9 +58,9 @@ export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void
       if (retry?.kind === 'cancel') return
       return submit(retry ?? { kind: 'save', id: crypto.randomUUID(), draft, current, next })
     },
-    cancel(current: Revision) {
+    cancel(current: Revision, archive = false) {
       if (retry?.kind === 'save') return
-      return submit(retry ?? { kind: 'cancel', id: crypto.randomUUID(), current })
+      return submit(retry ?? { kind: 'cancel', id: crypto.randomUUID(), current, archive })
     },
     error,
     uncertain: retry?.kind,

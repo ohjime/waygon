@@ -32,6 +32,7 @@ ALTER TABLE deliveries DROP CONSTRAINT IF EXISTS deliveries_purpose_check;
 ALTER TABLE deliveries ADD CONSTRAINT deliveries_purpose_check CHECK
  (purpose IN ('assignment','message','confirmation','receipt','reminder','dispatch_booking','driver_assignment','driver_reminder','passenger_reminder'));
 ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS recipient_slot integer;
+ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS requested_by text;
 ALTER TABLE deliveries ADD COLUMN IF NOT EXISTS reminder_at timestamptz;
 ALTER TABLE deliveries DROP CONSTRAINT IF EXISTS deliveries_state_check;
 ALTER TABLE deliveries ADD CONSTRAINT deliveries_state_check CHECK
@@ -45,6 +46,7 @@ CREATE TABLE IF NOT EXISTS delivery_events (
  state text NOT NULL,
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+CREATE INDEX IF NOT EXISTS delivery_events_history ON delivery_events(delivery_id,id);
 CREATE OR REPLACE FUNCTION waygon_delivery_history() RETURNS trigger AS $$
 BEGIN
  INSERT INTO delivery_events(delivery_id,state) VALUES (NEW.id,NEW.state);

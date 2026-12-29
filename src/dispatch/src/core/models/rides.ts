@@ -61,6 +61,7 @@ export type Fare = {
   discountPercent: number
 }
 export type Booking = {
+  bookingAgent?: string
   emailConsent?: boolean
   answers?: { name: string; value: string }[]
   hourly?: boolean
@@ -137,7 +138,15 @@ export type Reservation = Ride &
       createdAt: string
       receivedAt?: string
     }[]
-    events: { action: string; occurredAt: string; recordedAt: string }[]
+    events: {
+      version: number
+      author?: string
+      role?: string
+      action: string
+      occurredAt: string
+      recordedAt: string
+      fields: string[]
+    }[]
   }
 
 export class RideError extends Error {

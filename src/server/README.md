@@ -16,7 +16,9 @@
 | Dispatcher Admin | `POST /api/dispatch/guests/search` | Up to eight matching guest contacts, without trip history |
 | Dispatcher Admin | `POST /api/dispatch/rides` | Guest booking, optionally assigned in the same transaction |
 | Dispatcher Admin | `GET` and `PUT /api/dispatch/rides/{id}` | Reservation with history or a version-checked edit |
-| Dispatcher Admin | `POST /api/dispatch/rides/{id}/cancel` | Explicitly confirmed cancellation and void billing |
+| Dispatcher Admin | `POST /api/dispatch/rides/{id}/cancel` | Explicitly confirmed cancellation and void billing, optionally archived together |
+| Dispatcher Admin | `POST /api/dispatch/quote?rideId=…` | Current fare for a draft, with the existing reservation identified for coupon checks |
+| Dispatcher Admin | `GET /api/dispatch/rides/{id}/deliveries` | Latest 50 notifications with their state transitions |
 | Dispatcher Admin | `GET /api/dispatch/events` | Server-sent invalidations containing no ride details |
 | Driver | `GET /api/driver/work` | Account-specific roster ID, presence version, work and pending notices |
 | Driver | `POST /api/driver/presence` | Versioned availability, optional foreground location and app receipts |
@@ -28,7 +30,19 @@ A new Driver account has an empty roster ID and presence version zero until it f
 
 [Command handling](src/features/rides/commands.go) records a reservation version and an event together. Keep the original request ID and body after a timeout. A repeated accepted command returns the original revision. An altered payload under the same key, a stale decision or an invalid transition conflicts. Consult the [workflow](../../docs/plan/gemini/05-ride-workflow.md) for ordering and recovery.
 
-### Changes for manual dispatch and Driver 0.2
+## Reservation audit trail
+
+**Ride commands.** [Go's transaction model](https://go.dev/doc/database/execute-transactions) keeps the trip write, pricing effects, history and pending notices in the same database transaction. [The command handler](src/features/rides/commands.go) adds one event for each accepted version. The primary key is `(ride_id, version)`. The private actor and request ID identify a retry. A repeat returns the original result and a failed transaction leaves no event. The optional `archive` flag on cancellation records a single `deleted` action. Restoring keeps the canceled status and the prior versions.
+
+**What staff see.** Dispatch receives the action, version, signed-in operator’s name and role, occurrence time and database recording time. [The change list](src/features/rides/audit.go) compares the existing and normalized booking in memory. It writes only fixed field names to the existing event insert. Notes, addresses, contact values, identity subjects and request fingerprints stay out of the displayed history. The editable booking agent is separate from the original author. Older bookings can use their original `bookedBy` value. Other older events may lack attribution and field names. See the [OWASP logging guidance](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html) on identifying events and excluding sensitive values.
+
+**Notifications.** [The database trigger](src/features/delivery/schema.sql) captures state changes made by the queue and worker, including retries. Manual requests record the requesting operator. The [history query](src/features/delivery/delivery.go) selects up to 50 deliveries for one ride before joining their transitions in one round trip. It uses `deliveries_ride` and `delivery_events_history`. Driver app acknowledgments are separate. An accepted provider request cannot establish that the passenger saw the message.
+
+**Scope.** This is an application history of committed changes. Quotes and notification previews are reads. They do not alter the ride, redeem coupons, enqueue deliveries or produce a new ride version. [Other Go commands](src/core/command.go) use `operation_log` for receipts and replay. Failed requests, arbitrary SQL and privileged database changes are outside this history. The application appends events. A database owner can still alter them.
+
+**Performance checks.** The [multicolumn indexes](https://www.postgresql.org/docs/current/indexes-multicolumn.html) begin with the ID used to scope each lookup. Use `EXPLAIN (ANALYZE, BUFFERS)` on a disposable database with fictional records to inspect plans after schema changes. Run `go test -run '^$' -bench BenchmarkChangedFields -benchmem ./src/features/rides` from this directory for just the Go comparison cost. The benchmark excludes database and network time.
+
+## Changes for manual dispatch and Driver 0.2
 
 Keycloak supplies the web role. `fleet_members.dispatch_only` limits operations inside the application. Existing staff retain access. An explicit pending record controls its own privilege level. After bootstrap, additional unlisted staff default to restricted dispatcher access. An existing administrator can grant a different user administrator access. Use `core.AdminWrite` on privileged writes and check access on replay.
 

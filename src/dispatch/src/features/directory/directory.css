@@ -76,6 +76,12 @@
 }
 
 /* A saved driver has a profile, current vehicle and a read-only view of the shift. */
+.desk-sheet fieldset.desk-grid:disabled {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
 .driver-overview:not([hidden]) {
   display: grid;
   grid-template-columns: 116px minmax(0, 1fr) minmax(0, 1.08fr);

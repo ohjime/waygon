@@ -58,6 +58,16 @@ export const rideTime = (at: string) => {
 }
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const timeZone = (at: string) => 'Edmonton (UTC' + at.slice(-6) + ')'
+const historyClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Edmonton',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+})
+export const historyTime = (at: string) => historyClock.format(new Date(at))
 export const logTime = (value: string) =>
   new Date(value).toLocaleString('en-CA', {
     timeZone: 'America/Edmonton',
@@ -101,7 +111,7 @@ export function newDraft(now: string): Draft {
 
 export function repeatBooking(draft: Draft, roundTrip: boolean): Draft {
   const b = draft.booking
-  const booking = { ...b, externalTripId: undefined, emailConsent: undefined }
+  const booking = { ...b, externalTripId: undefined, bookingAgent: undefined, emailConsent: undefined }
   if (!roundTrip) return { driverId: draft.driverId, booking }
   const at = new Date(b.pickupLocal + ':00Z')
   at.setUTCMinutes(at.getUTCMinutes() + (b.durationMinutes ?? 0) + 60)

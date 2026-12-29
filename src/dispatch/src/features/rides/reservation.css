@@ -1,33 +1,350 @@
+@import '@fontsource/roboto/latin-300.css';
+@import '@fontsource/roboto/latin-700.css';
+
+/* The reservation has its own typography and grid. Keep New Booking, the
+   board, nested dialogs and provider-owned map controls independent. */
+.ow-reservation {
+  --res-gray: #f5f7f9;
+  --res-line: #d7d7d7;
+  --res-link: #2879ba;
+  --res-button: linear-gradient(#fdfdfd, #f7f7f7);
+  --res-shadow: inset 0 1px 0 #fff6, 0 1px 2px #0001;
+  --action-inset: 11.6%;
+  --res-font: Roboto, Arial, sans-serif;
+}
+.ow-reservation > .ow-dialog-head {
+  min-height: 51px;
+  padding: 0 24px;
+  background: var(--res-gray);
+  border-color: var(--res-line);
+  color: #333;
+}
+.ow-reservation > .ow-dialog-head h2 {
+  font: 300 17px/1.25 var(--res-font);
+}
+.ow-reservation > .ow-dialog-head button {
+  font: 500 29px/1 var(--res-font);
+  color: #5197c9;
+}
+.ow-reservation > .ow-dialog-head button:hover {
+  color: #266594;
+}
+.ow-reservation > .ow-book-scroll {
+  padding: 20px 11px 17px 24px;
+  font: 400 14px/1.4 var(--res-font);
+  color: #555;
+}
+.ow-res-grid {
+  gap: 20px 30px;
+}
 .ow-res-grid fieldset {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
-.ow-res-grid .ow-res-pricing {
-  margin-top: 12px;
-}
-.ow-res-grid > div {
+.ow-res-grid > * {
   min-width: 0;
 }
+.ow-res-grid h3 {
+  height: 24px;
+  margin: 0 0 12px;
+  font: 700 16px/1.2 var(--res-font);
+  color: #333;
+  gap: 9px;
+}
+.ow-res-grid .ow-book-field {
+  color: #666;
+  margin: 0 0 10px;
+  font: 400 10px/16px var(--res-font);
+}
+.ow-res-trip > .ow-book-field:last-child,
+.ow-res-service > .ow-book-field:last-child,
+.ow-res-driver fieldset > .ow-book-field:last-child {
+  margin-bottom: 0;
+}
+.ow-res-grid .ow-book-field :is(input, textarea, select),
+.ow-res-grid .ow-book-field .ow-book-phone,
+.ow-res-grid .ow-book-clock > :is(span, button),
+.ow-res-grid .ow-res-address > button:not(.ow-swap) {
+  height: 34px;
+  padding: 5px;
+  font: 400 14px/20px var(--res-font);
+  color: #555;
+  border: 1px solid var(--res-line);
+  border-radius: 0;
+  background: #fff;
+}
+.ow-res-grid .ow-book-field input::placeholder,
+.ow-res-grid .ow-book-field textarea::placeholder {
+  color: #d4d4d4;
+  -webkit-text-fill-color: currentColor;
+}
+.ow-res-grid .ow-book-field textarea {
+  height: 51px;
+  resize: vertical;
+}
+.ow-res-grid .ow-book-field .ow-book-internal {
+  background: #fffdcf;
+  height: 71px;
+}
+.ow-res-grid .ow-book-field .ow-book-choice,
+.ow-res-grid .ow-driver-choice .ow-book-field input,
+.ow-res-grid .ow-book-clock > button,
+.ow-res-grid .ow-res-address > button:not(.ow-swap) {
+  color: #333;
+  border-color: #ccc;
+  background: var(--res-button);
+  box-shadow: var(--res-shadow);
+}
+.ow-res-grid .ow-book-contact {
+  padding: 8px 0;
+  border: none;
+}
+.ow-res-grid .ow-book-phone input {
+  height: auto;
+  padding: 0;
+  border: none;
+}
+.ow-res-grid .ow-res-trip {
+  padding-top: 5px;
+}
+.ow-res-trip summary {
+  display: block;
+  color: #666;
+  font: 400 10px/14px var(--res-font);
+  width: fit-content;
+  overflow-wrap: anywhere;
+}
+.ow-res-trip summary::-webkit-details-marker {
+  display: none;
+}
+.ow-res-trip summary strong {
+  display: block;
+  font: 400 14px/22px var(--res-font);
+  color: var(--res-link);
+}
+.ow-res-trip summary:hover strong,
+.ow-res-phone:hover {
+  text-decoration: underline;
+}
+.ow-res-phone {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 1px;
+  width: fit-content;
+  text-decoration: none;
+  font-size: 11px;
+  color: var(--res-link);
+  line-height: 20px;
+}
+.ow-res-phone svg {
+  color: #666;
+}
+.ow-res-agent {
+  margin-top: 4px;
+}
+.ow-res-zone {
+  margin: 27px 0 17px;
+  color: var(--res-link);
+  font-size: 12px;
+  line-height: 18px;
+}
+.ow-res-zone strong {
+  color: #929292;
+}
 .ow-res-grid .ow-book-datetime {
+  margin: 6px 0 0;
+}
+.ow-res-grid .ow-book-datetime .ow-book-field {
+  position: relative;
+  width: min(170px, calc(100% - 140px));
+  margin: 0;
+}
+.ow-res-grid .ow-book-datetime label span {
+  pointer-events: none;
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 32px;
+  padding: 6px 5px;
+  background: white;
+  font: 400 14px/20px var(--res-font);
+  white-space: nowrap;
+  overflow: hidden;
+  color: #555;
+}
+.ow-res-grid .ow-book-datetime label:focus-within span {
+  display: none;
+}
+.ow-res-grid .ow-book-datetime input[type='date']::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  position: absolute;
+  inset: 16px 0 0;
+  width: 100%;
+  height: 34px;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+}
+.ow-res-grid .ow-book-clock {
+  margin-top: 4px;
+  color: #333;
+}
+.ow-res-grid .ow-book-clock > span {
+  width: 42px;
+  padding: 4px;
+}
+.ow-res-grid .ow-book-clock input {
+  font: 400 14px/1 var(--res-font);
+  color: #555;
+}
+.ow-res-grid .ow-book-clock > button {
+  width: 46px;
+}
+.ow-res-grid .ow-book-clock > span::before,
+.ow-res-grid .ow-book-clock > span::after {
+  border-color: var(--res-link);
+  width: 9px;
+  height: 9px;
+  border-width: 3px 3px 0 0;
+}
+.ow-res-grid .ow-book-clock > span::before {
+  top: -10px;
+}
+.ow-res-grid .ow-book-clock > span::after {
+  bottom: -10px;
+}
+.ow-res-address {
+  position: relative;
+  margin-bottom: 8px;
+}
+.ow-res-destination {
+  margin-bottom: 15px;
+}
+.ow-res-address .ow-book-field {
+  margin-bottom: 0;
+}
+.ow-res-address .ow-book-field input {
+  padding-right: 41px;
+}
+.ow-res-grid .ow-res-address > button:not(.ow-swap) {
+  position: absolute;
+  right: 0;
+  top: 16px;
+  width: 37px;
+  color: #555;
+}
+.ow-res-grid .ow-swap {
+  position: absolute;
+  width: 28px;
+  height: 34px;
+  right: -28px;
+  top: -11px;
+  padding: 0;
+  color: #8d9c99;
+  background: transparent;
+}
+.ow-res-grid .ow-swap:enabled:hover {
+  color: var(--res-link);
+}
+.ow-res-grid .ow-res-address > button:not(.ow-swap):enabled:hover,
+.ow-res-grid .ow-book-clock > button:enabled:hover {
+  background: #ededed;
+}
+.ow-res-grid .ow-matches {
+  font-size: 12px;
+}
+.ow-res-service > .ow-book-field:first-of-type,
+.ow-driver-choice label > span {
+  display: block;
+  position: relative;
+}
+.ow-res-grid .ow-res-service select.ow-book-choice {
+  appearance: none;
+  padding: 0 26px 0 12px;
+  color: #333;
+}
+.ow-res-service > .ow-book-field:first-of-type::after,
+.ow-driver-choice label > span::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 15px;
+  border: 4px solid transparent;
+  border-top-color: #333;
+  border-bottom: 0;
+  pointer-events: none;
+}
+.ow-res-driver {
+  padding-top: 3px;
+}
+.ow-driver-choice {
+  position: relative;
   margin-bottom: 14px;
 }
-.ow-res-grid h3:not(:first-child) {
-  margin-top: 12px;
+.ow-res-grid .ow-driver-choice label {
+  margin: 0;
 }
-.ow-res-contacts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 15px;
-  padding: 12px 9px;
-  border: 1px solid var(--edge);
-  color: var(--quiet);
+.ow-driver-choice label svg {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  color: #777;
+  pointer-events: none;
 }
-.ow-res-contacts b {
-  margin-left: 4px;
-  color: var(--link);
-  font-weight: 400;
+.ow-res-grid .ow-driver-choice .ow-book-field input {
+  padding: 5px 26px 5px 29px;
+  text-overflow: ellipsis;
+}
+.ow-res-grid .ow-driver-choice .ow-book-field input::placeholder {
+  color: #777;
+}
+.ow-res-grid .ow-res-logs {
+  margin-top: 26px;
+  color: #666;
+  overflow-wrap: anywhere;
+}
+.ow-res-logs h3 {
+  margin-bottom: 4px;
+}
+.ow-res-logs p {
+  margin: 0 0 8px;
+}
+.ow-res-canvas {
+  height: 325px;
+  width: 100%;
+  overflow: hidden;
+  background: #edf1ed;
+  isolation: isolate;
+}
+.ow-res-canvas .ow-google-map {
+  height: 100%;
+  margin: 0;
+}
+.ow-res-route small {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+}
+.ow-res-pricing {
+  grid-column: 1/-1;
+  padding-top: 10px;
+  border-top: 1px solid var(--res-line);
+}
+.ow-res-pricing:not([open]) {
+  display: none;
+}
+.ow-res-pricing summary {
+  color: var(--res-link);
+  margin-bottom: 8px;
+}
+.ow-res-extras {
+  display: grid;
+  gap: 20px 30px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .ow-res-pair {
   display: grid;
@@ -44,37 +361,9 @@
 .ow-res-rate > * {
   min-width: 0;
 }
-.ow-res-grid .ow-res-rate select {
+.ow-res-grid .ow-book-field .ow-res-rate select {
   font-size: 11px;
   padding-inline: 4px;
-}
-.ow-res-assignment {
-  display: flex;
-  gap: 18px;
-  margin: 10px 0;
-}
-.ow-res-assignment label {
-  display: flex;
-  gap: 5px;
-  align-items: center;
-}
-.ow-res-assignment input {
-  appearance: none;
-  width: 12px;
-  height: 12px;
-  border: 1px solid #79878e;
-  margin: 0;
-}
-.ow-res-grid .ow-res-assignment input {
-  border-radius: 50%;
-}
-.ow-res-assignment input:checked {
-  background: radial-gradient(circle, var(--link) 43%, transparent 49%);
-}
-.ow-res-grid .ow-res-log {
-  padding: 7px 0;
-  color: var(--link);
-  background: none;
 }
 .ow-res-map {
   display: block;
@@ -83,61 +372,285 @@
   border: 1px solid var(--edge);
   margin: 10px 0;
 }
+
 .ow-res-foot {
-  padding: 5px 24px 5px 26px;
-  background: var(--panel);
-  border-top: 1px solid var(--edge);
   display: flex;
+  flex: none;
+  gap: 8px;
   align-items: center;
-  flex: 0 0 42px;
-  gap: 7px;
+  min-height: 48px;
+  padding: 5px var(--action-inset) 5px 27px;
+  border-top: 1px solid var(--res-line);
+  background: var(--res-gray);
 }
 .ow-res-foot :is(button, select) {
-  font:
-    12px Arial,
-    sans-serif;
-  color: var(--ink);
-  height: 31px;
-  border: 1px solid var(--edge);
-  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 36px;
   padding: 0 12px;
-  background: var(--paper);
-  gap: 5px;
-}
-.ow-res-foot :disabled {
-  opacity: 1;
-  cursor: default;
-  -webkit-text-fill-color: currentColor;
+  font: 400 14px/1 var(--res-font);
+  color: #333;
+  background: var(--res-button);
+  box-shadow: var(--res-shadow);
+  border: 1px solid #ccc;
+  border-radius: 0;
+  white-space: nowrap;
 }
 .ow-res-foot select {
-  width: 145px;
+  height: 34px;
+  width: 125px;
   margin-right: auto;
-  background: var(--paper);
+  color: #555;
+  border-radius: 4px;
+  background: white;
+  box-shadow: inset 0 1px 3px #0001;
+}
+.ow-res-foot [data-status='scheduled'] {
+  background: #e3fae4;
+}
+.ow-res-foot [data-status='en_route'] {
+  background: #e1f1ff;
+}
+.ow-res-foot [data-status='arrived'] {
+  background: #fff6c8;
+}
+.ow-res-foot [data-status='in_progress'] {
+  background: #f4e7ff;
+}
+.ow-res-foot [data-status='canceled'] {
+  background: #ffe0e4;
+}
+.ow-res-foot [data-status='completed'] {
+  background: #f3f3f3;
+}
+.ow-res-foot :disabled {
+  -webkit-text-fill-color: currentColor;
 }
 .ow-res-foot button:enabled:hover {
-  filter: brightness(0.92);
+  filter: brightness(0.94);
 }
-.ow-res-foot button:nth-of-type(2) {
-  background: var(--green);
+.ow-res-foot button:first-of-type {
+  min-width: 76px;
+  background: linear-gradient(#f1ac47, #e99414);
   color: white;
-  border-color: #407731;
+  border-color: #df8e13;
+  text-shadow: 0 -1px #0002;
+}
+.ow-res-foot button[type='submit'] {
+  min-width: 87px;
+  background: linear-gradient(#5cb85c, #419641);
+  color: white;
+  border-color: #3e8f3e;
+  text-shadow: 0 -1px #0002;
 }
 .ow-res-foot button:last-child {
-  background: #076693;
-  color: white;
-  border-color: #08597f;
-  gap: 10px;
+  min-width: 84px;
+}
+.ow-res-foot button:last-child span {
+  border: 4px solid transparent;
+  border-bottom-color: currentColor;
+  border-top: 0;
+}
+.ow-res-foot button[aria-expanded='true'] {
+  background: #d5d5d5;
+  border-color: #999;
+  box-shadow: inset 0 3px 5px #0002;
+}
+.ow-reservation .ow-res-chat {
+  right: 16px;
+  bottom: 20px;
+  width: 48px;
+  height: 48px;
+  box-shadow: 0 2px 24px #0003;
+  background: #0aa99d;
+}
+.ow-reservation > .ow-action-menu {
+  right: var(--action-inset);
+  bottom: 50px;
+  min-width: 160px;
+  background: white;
+  padding: 5px 0;
+  border-color: #0003;
+  border-radius: 4px;
+  box-shadow: 0 6px 12px #0003;
+}
+.ow-reservation .ow-action-menu button {
+  padding: 3px 20px;
+  font: 400 14px/20px var(--res-font);
+  color: #333;
+}
+.ow-reservation .ow-action-menu button:disabled {
+  color: #999;
+}
+.ow-reservation .ow-action-menu .ow-delete {
+  color: #e11;
+}
+.ow-reservation .ow-action-menu button:enabled:hover {
+  background: #f3f3f3;
+}
+.ow-reservation .ow-action-menu hr {
+  border: 0;
+  border-top: 1px solid #eee;
+  margin: 5px 0;
+}
+.ow-reservation .ow-mobile-messages {
+  display: none;
+}
+.ow-reservation > .ow-popup {
+  font: 400 14px/1.45 var(--res-font);
+  color: #333;
+  max-height: 92dvh;
+  width: min(455px, 96vw);
+}
+.ow-audit h3,
+.ow-quote-trip h3 {
+  margin: 14px 0 8px;
+  font-size: 16px;
+}
+.ow-ride-history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ow-ride-history li {
+  padding: 9px 0;
+  border-top: 1px solid var(--res-line);
+  overflow-wrap: anywhere;
+}
+.ow-ride-history li strong {
+  display: inline-block;
+  text-transform: capitalize;
+}
+.ow-delivery {
+  margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.ow-delivery summary {
+  color: var(--link);
+  cursor: pointer;
+  font-size: 12px;
+}
+.ow-delivery ol {
+  font-size: 12px;
+  padding-left: 20px;
+  margin: 4px 0;
+}
+.ow-quote-trip ol {
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+}
+.ow-quote-trip li {
+  display: grid;
+  grid-template-columns: 23px minmax(0, 1fr);
+}
+.ow-quote-trip li::before {
+  content: attr(data-pin) '.';
+}
+.ow-quote-trip h3 {
+  padding-top: 10px;
+  border-top: 1px solid var(--res-line);
+}
+.ow-quote-source {
+  display: block;
+  margin-bottom: 10px;
+}
+.ow-reservation .ow-popup .ow-quote-total {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--res-line);
+  text-align: right;
+  font-size: 17px;
+}
+@media (min-width: 681px) and (max-height: 929px) {
+  .ow-reservation > .ow-book-scroll {
+    padding-block: 15px;
+  }
+  .ow-res-grid {
+    row-gap: 16px;
+  }
+  .ow-res-grid .ow-res-zone {
+    margin-block: 24px 14px;
+  }
+}
+@media (max-width: 680px) {
+  .ow-reservation {
+    --action-inset: 12px;
+  }
+  .ow-reservation > .ow-dialog-head {
+    min-height: 46px;
+    padding: 0 13px;
+  }
+  .ow-reservation > .ow-book-scroll {
+    padding: 12px 13px 16px;
+  }
+  .ow-res-extras {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ow-res-grid {
+    row-gap: 18px;
+  }
+  .ow-res-grid .ow-res-zone {
+    margin: 18px 0 12px;
+  }
+  .ow-res-grid .ow-res-destination {
+    margin-top: 18px;
+  }
+  .ow-res-grid .ow-swap {
+    right: 0;
+    top: -17px;
+    width: 37px;
+    height: 32px;
+  }
+  .ow-res-canvas {
+    height: clamp(190px, 32dvh, 285px);
+  }
+  .ow-reservation .ow-res-chat {
+    display: none;
+  }
+  .ow-reservation .ow-mobile-messages {
+    display: block;
+  }
+  .ow-reservation .ow-action-menu button {
+    min-height: 36px;
+  }
+  .ow-res-foot {
+    padding-left: 12px;
+    gap: 5px;
+  }
+  .ow-res-foot button:is(:first-of-type, [type='submit'], :last-child) {
+    min-width: 0;
+    padding: 0 8px;
+  }
 }
 @media (max-width: 480px) {
+  .ow-reservation {
+    --action-inset: 6px;
+  }
   .ow-res-foot {
     gap: 4px;
-    padding-inline: 6px;
+    padding-left: 6px;
   }
-  .ow-res-foot :is(button, select) {
-    padding-inline: 6px;
-  }
+  .ow-res-foot button:is(:first-of-type, [type='submit'], :last-child),
   .ow-res-foot select {
-    min-width: 0;
-    width: 100px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 395px) {
+  .ow-res-foot button svg {
+    display: none;
+  }
+}
+@media (max-width: 340px) {
+  .ow-res-foot button:is(:first-of-type, [type='submit'], :last-child),
+  .ow-res-foot select {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .ow-res-grid .ow-book-datetime label span {
+    font-size: 12px;
   }
 }

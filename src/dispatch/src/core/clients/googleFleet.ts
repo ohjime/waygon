@@ -1,5 +1,6 @@
 /// <reference types="google.maps" />
 import { edmonton, type MapPin } from '../models/map.ts'
+import { roadMap } from './googleRoadmap.ts'
 
 const center = { lat: edmonton.latitude, lng: edmonton.longitude }
 
@@ -7,16 +8,16 @@ const center = { lat: edmonton.latitude, lng: edmonton.longitude }
 // actions live in our overlay. There is no geocoding or Places lookup.
 export function fleetMap(
   target: HTMLElement,
-  select: (id: string) => void,
+  select: ((id: string) => void) | undefined,
   maps: google.maps.MapsLibrary,
   core: google.maps.CoreLibrary,
 ) {
   const map = new maps.Map(target, {
+    ...roadMap,
     center,
-    zoom: 11,
-    mapTypeControl: false,
     streetViewControl: false,
     clickableIcons: false,
+    disableDefaultUI: !select,
   })
   class Pin extends maps.OverlayView {
     button = document.createElement('button')
@@ -26,7 +27,10 @@ export function fleetMap(
       this.location = new core.LatLng(pin.point.latitude, pin.point.longitude)
       this.button.type = 'button'
       this.button.className = 'street-pin'
-      this.button.onclick = () => select(pin.key)
+      if (select) {
+        this.button.onclick = () => select(pin.key)
+        this.button.setAttribute('aria-haspopup', 'dialog')
+      } else this.button.disabled = true
       maps.OverlayView.preventMapHitsAndGesturesFrom(this.button)
       this.setMap(map)
     }

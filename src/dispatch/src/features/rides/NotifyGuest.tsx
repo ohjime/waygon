@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react'
 import type { Reservation } from '../../core/models/rides.ts'
 import type { Delivery, MessageOptions } from '../../core/repositories/operations.ts'
-import { when } from '../../core/models/display.ts'
+import { historyTime } from './format.ts'
 import { useData, useDesk, useWrite } from '../../core/ui/desk.tsx'
 import { Editor, Field, Modal, Toggle } from '../../core/ui/Forms.tsx'
 import { LoadError, State } from '../../core/ui/Status.tsx'
@@ -10,24 +10,61 @@ function DeliveryList({ items }: { items: Delivery[] }) {
   return (
     <>
       {items.map((d) => (
-        <p key={d.id}>
-          <strong>{d.channel.toUpperCase()}</strong> · {d.purpose} · <State value={d.state} /> ·{' '}
-          {when(d.created)}
-        </p>
+        <div className="ow-delivery" key={d.id}>
+          <strong>{d.channel.toUpperCase()}</strong> · {d.purpose.replaceAll('_', ' ')} ·{' '}
+          <State value={d.state} /> · {historyTime(d.created)}
+          <br />
+          <small>
+            Version {d.version}
+            {d.requestedBy ? ' · Requested by ' + d.requestedBy : ''}
+            {' · '}
+            {d.attempts} {d.attempts === 1 ? 'attempt' : 'attempts'}
+            {d.changedAt && d.changedAt !== d.created && ' · Updated ' + historyTime(d.changedAt)}
+          </small>
+          {!!d.events?.length && (
+            <details>
+              <summary>Status history</summary>
+              <ol>
+                {d.events.map((event, i) => (
+                  <li key={i}>
+                    {event.state} · {historyTime(event.recordedAt)}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+        </div>
       ))}
     </>
   )
 }
 
-export function NotificationLog({ id }: { id: string }) {
+export function useNotificationHistory(id: string) {
   const { operations } = useDesk()
   const read = useCallback(() => operations.deliveries(id), [operations, id])
-  const { value, error } = useData(read)
+  return useData(read)
+}
+
+export type NotificationHistory = ReturnType<typeof useNotificationHistory>
+
+export function NotificationLog({ history }: { history: NotificationHistory }) {
+  const { value, error, retry } = history
   return (
     <>
-      {error ? <p role="alert">{error}</p> : value && <DeliveryList items={value} />}
+      {error ? (
+        <LoadError error={error} retry={retry} />
+      ) : !value ? (
+        <p role="status">Loading notifications…</p>
+      ) : value.length ? (
+        <DeliveryList items={value} />
+      ) : (
+        <p>No ride notification logs found.</p>
+      )}
       {!!value?.length && (
-        <small>Accepted means the provider accepted the request. App receipt is recorded separately.</small>
+        <small>
+          {value.length === 50 && 'Showing the latest 50 notifications. '}
+          Accepted means the provider accepted the request. App receipt is recorded separately.
+        </small>
       )}
     </>
   )
@@ -35,9 +72,18 @@ export function NotificationLog({ id }: { id: string }) {
 
 type Props = { blocked?: string; ride: Reservation; close: () => void }
 type Channel = MessageOptions['channel']
-export function GuestContact({ ride, close, blocked }: Props) {
+export function GuestContact({ ride, close, blocked, history }: Props & { history: NotificationHistory }) {
   const [channel, choose] = useState<Channel>(ride.booking.guest.email ? 'email' : 'sms')
   const { references } = useDesk()
+  if (ride.progress !== 'scheduled' && (ride.progress !== 'completed' || ride.billing !== 'closed'))
+    return (
+      <Modal title={'Notifications · ' + ride.id} close={close}>
+        <div className="desk-body">
+          <p>Confirmations are available for scheduled rides. Receipts require a completed, settled trip.</p>
+          <NotificationLog history={history} />
+        </div>
+      </Modal>
+    )
   if (!references)
     return (
       <Modal title="Passenger notification" close={close}>
@@ -130,6 +176,7 @@ function GuestPreview({
           <option value="sms">SMS</option>
         </select>
       </Field>
+      {value && !enabled && <p>Delivery is switched off for this channel. This is a preview only.</p>}
       <LoadError error={error} />
       {pending && !value && <p role="status">Checking the saved reservation…</p>}
       {preview && (
@@ -139,7 +186,6 @@ function GuestPreview({
             To <b>{preview.to}</b>
           </p>
           <p className="ow-letter">{preview.body}</p>
-          {!enabled && <p>Delivery is switched off for this channel. This is a preview only.</p>}
           {prior && (
             <>
               <h3>Last attempt for this version</h3>

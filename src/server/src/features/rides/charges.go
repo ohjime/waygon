@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -209,6 +208,7 @@ func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRid
 		if tx.QueryRowContext(ctx, `SELECT booking,stops_done FROM rides WHERE id=$1`, c.ID).Scan(&data, &done) != nil || json.Unmarshal(data, &b) != nil {
 			return a, unavailable()
 		}
+		before := b
 		dest := strings.TrimSpace(c.Edit.Destination)
 		if b.Destination != "" && dest == "" {
 			return a, invalid("Enter a destination.")
@@ -220,11 +220,12 @@ func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRid
 		if len(c.Edit.Stops) < done {
 			return a, invalid("Completed stops cannot be removed.")
 		}
-		changed := dest != b.Destination || len(b.Stops) != len(c.Edit.Stops) || (len(b.Stops) > 0 && !reflect.DeepEqual(b.Stops, c.Edit.Stops))
-		b.Destination, b.DriverNotes, b.Stops = dest, c.Edit.Notes, append(b.Stops[:done], c.Edit.Stops[done:]...)
+		b.Destination, b.DriverNotes, b.Stops = dest, c.Edit.Notes, append(b.Stops[:done:done], c.Edit.Stops[done:]...)
 		if _, err := b.validate(); err != nil {
 			return a, err
 		}
+		a.fields = changedFields(before, b)
+		changed := dest != before.Destination || !sameStops(before.Stops, b.Stops)
 		data, _ = json.Marshal(b)
 		row = tx.QueryRowContext(ctx, `UPDATE rides SET booking=$2,review_fare=(review_fare OR $3),version=version+1,changed_at=now() WHERE id=$1 RETURNING id,version`, c.ID, data, changed)
 	default:

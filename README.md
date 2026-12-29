@@ -4,7 +4,7 @@ A dispatcher books a guest ride, assigns it to a driver or leaves it open for a 
 
 Open [Dispatch](https://dispatch.waygon.dev/) with a Dispatcher Admin account. Install the [signed Android APK](https://github.com/ohjime/waygon/releases/latest/download/waygon-driver.apk) on an ARM64 phone and approve the code with a Driver account. Both use the live fleet. Use [local development](#run-locally) for fictional data.
 
-Dispatch also manages accounts, fleet, service levels, zones, estimates, messages, ledger entries, invoices, reports and imports. Edmonton address search and approximate routing work from a local index. An administrator can enable optional Google Maps features. Email, SMS, push and Stripe each need a separate [provider configuration](docker/README.md#service-configuration) and activation.
+Dispatch also manages accounts, fleet, service levels, zones, estimates, messages, ledger entries, invoices, reports and imports. Dispatch defaults to Google Maps. The server must enable the integration. An administrator can select the Edmonton development map and address index under **Settings → Integrations**. Email, SMS, push and Stripe each need a separate [provider configuration](docker/README.md#service-configuration) and activation.
 
 | Component | Responsibility |
 | --- | --- |
@@ -17,7 +17,7 @@ Dispatch also manages accounts, fleet, service levels, zones, estimates, message
 
 Start with [the Dispatch guide](src/dispatch/README.md#operations). Assign rides manually and check each driver's receipt in the reservation. The fleet can allow open jobs, or an administrator can turn off job visibility and claims in **Settings → Permissions**. The app never selects a driver automatically.
 
-[The operations guide](OPERATIONS.md) covers service levels, local map pins, zones, account pricing and the boundaries between Dispatch, Driver and outside providers. For a clean development environment, prepare the optional map data with `make map-index` and `make postal-index` before building. Saved drawn boundaries work independently of the postal file.
+[The operations guide](OPERATIONS.md) covers service levels, map pins, zones, account pricing and the boundaries between Dispatch, Driver and outside providers. For a clean development environment, prepare the optional map data with `make map-index` and `make postal-index` before building. Saved drawn boundaries work independently of the postal file.
 
 ## Run locally
 

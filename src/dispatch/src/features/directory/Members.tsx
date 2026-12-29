@@ -4,7 +4,7 @@ import { match, nameOf } from '../../core/models/display.ts'
 import type { Driver } from '../../core/models/rides.ts'
 import type { Member } from '../../core/repositories/operations.ts'
 import { useDesk, useData, useWrite } from '../../core/ui/desk.tsx'
-import { Editor, Field, Input, PageHead, Tabs } from '../../core/ui/Forms.tsx'
+import { Editor, Field, Input, Modal, PageHead, Tabs } from '../../core/ui/Forms.tsx'
 import { Confirm, State, LoadError } from '../../core/ui/Status.tsx'
 import { Export, SearchBox, Table, type Column } from '../../core/ui/Table.tsx'
 import { EndShift } from '../../core/ui/EndShift.tsx'
@@ -166,8 +166,45 @@ export function Members() {
   )
 }
 
-type ProfileProps = { original: Member; close: () => void; blocked?: string; pending: Member[] }
-function Profile({ original, close, blocked, pending }: ProfileProps) {
+// Map markers carry the roster ID. Match that ID to a real driver, never a
+// similar name. Load the directory only while a profile is open.
+export function DriverSheet({ id, close }: { id: string; close: () => void }) {
+  const { operations, references, board } = useDesk()
+  // GPS refreshes every five seconds. Keep the profile snapshot and edit
+  // version separate so those refreshes don't fetch the entire directory.
+  const { value, error, pending, retry } = useData(operations.members, false)
+  const driver = value?.find((m) => m.id === id && m.role === 'driver')
+  if (!driver || !references)
+    return (
+      <Modal title="Driver" sheet="wide" close={close}>
+        <div className="desk-body">
+          {pending && !error ? (
+            <p role="status">Loading driver…</p>
+          ) : (
+            <LoadError error={error || 'Driver profile unavailable.'} retry={retry} />
+          )}
+        </div>
+      </Modal>
+    )
+  return (
+    <Profile
+      original={driver}
+      pending={[]}
+      readOnly={!!references.settings.dispatchOnly}
+      blocked={board?.drivers.some((d) => d.id === id) ? undefined : 'This driver is no longer available.'}
+      close={close}
+    />
+  )
+}
+
+type ProfileProps = {
+  original: Member
+  close: () => void
+  blocked?: string
+  pending: Member[]
+  readOnly?: boolean
+}
+function Profile({ original, close, blocked, pending, readOnly }: ProfileProps) {
   const { operations } = useDesk()
   const [m, update] = useState(original)
   const cmd = useWrite()
@@ -211,7 +248,14 @@ function Profile({ original, close, blocked, pending }: ProfileProps) {
         maxLength={254}
         set={set('email')}
       />
-      <Input wide={driverDetails} label="Phone" type="tel" value={m.profile.phone} maxLength={32} set={set('phone')} />
+      <Input
+        wide={driverDetails}
+        label="Phone"
+        type="tel"
+        value={m.profile.phone}
+        maxLength={32}
+        set={set('phone')}
+      />
       <Input label="Reference" wide value={m.profile.reference} maxLength={100} set={set('reference')} />
     </>
   )
@@ -256,6 +300,33 @@ function Profile({ original, close, blocked, pending }: ProfileProps) {
       )}
     </>
   )
+  if (readOnly)
+    return (
+      <Modal title="Driver" sheet="wide" close={close}>
+        <div className="desk-body">
+          <LoadError error={blocked} />
+          <DriverProfile
+            member={original}
+            pending={[]}
+            contact={
+              <fieldset className="desk-grid wide" disabled>
+                {contact}
+              </fieldset>
+            }
+            access={
+              <fieldset className="desk-grid wide" disabled>
+                {access}
+              </fieldset>
+            }
+          />
+        </div>
+        <footer className="desk-actions">
+          <button type="button" className="desk-button" onClick={close}>
+            Close
+          </button>
+        </footer>
+      </Modal>
+    )
   const editor = (
     <Editor
       sheet="wide"

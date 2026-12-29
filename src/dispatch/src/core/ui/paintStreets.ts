@@ -3,8 +3,9 @@ import type { Point } from '../models/rides.ts'
 import type { StreetMap } from '../repositories/operations.ts'
 
 const palette = ['#f7c966', '#fde2aa', '#fffef1', '#ffffff', '#ffffff']
+const tripPalette = ['#a8bad5', '#b7c8e0', '#e2e9f2', '#ffffff', '#ffffff']
 type Label = { x: number; y: number; angle: number; name: string; level: number; length: number }
-function drawNames(ctx: CanvasRenderingContext2D, names: Label[]) {
+function drawNames(ctx: CanvasRenderingContext2D, names: Label[], trip: boolean, size: Size) {
   const placed: Label[] = []
   const used = new Set<string>()
   ctx.font = '500 11px Arial, sans-serif'
@@ -16,7 +17,15 @@ function drawNames(ctx: CanvasRenderingContext2D, names: Label[]) {
   for (const item of names.sort((a, b) => a.level - b.level || b.length - a.length)) {
     const { x, y, angle, name, level } = item
     if (used.has(name) || placed.some((p) => Math.abs(x - p.x) < 95 && Math.abs(y - p.y) < 60)) continue
-    if (item.length < ctx.measureText(name).width * 0.6) continue
+    // At city scale the road data is split into short intersection segments.
+    // Label the longest segment of a major road even when its name is longer.
+    const width = ctx.measureText(name).width
+    if (trip && level <= 2 ? item.length < 6 : item.length < width * 0.6) continue
+    if (trip) {
+      const dx = Math.abs(Math.cos(angle)) * width / 2 + 7
+      const dy = Math.abs(Math.sin(angle)) * width / 2 + 7
+      if (x < dx || x + dx > size.width || y < dy || y + dy > size.height - 17) continue
+    }
     ctx.fillStyle = level <= 2 ? '#334b5b' : '#566671'
     ctx.save()
     ctx.translate(x, y)
@@ -50,7 +59,9 @@ export function paintStreets(
   ctx.lineCap = 'round'
   const labels: Label[] = []
   const xy = (p: Point) => project(view, size, p)
-  const layers = palette.map(() => new Path2D())
+  const trip = route.length >= 2
+  const colors = trip ? tripPalette : palette
+  const layers = colors.map(() => new Path2D())
   for (const { name, coordinates: c, level } of data?.streets ?? []) {
     const path = layers[level] ?? layers[4]
     const pt = (i: number) => xy({ latitude: c[i] / 1e6, longitude: c[i + 1] / 1e6 })
@@ -70,10 +81,10 @@ export function paintStreets(
   }
   for (let level = 4; level >= 0; level--) {
     const width = [6.2, 5.3, 4.1, 3, 2.6][level] * clamp(2.2 / Math.sqrt(view.scale), 0.35, 2.5)
-    ctx.strokeStyle = '#d6deda'
+    ctx.strokeStyle = trip ? (level < 2 ? '#8396ad' : '#d0d9e3') : '#d6deda'
     ctx.lineWidth = width + 1.4
     ctx.stroke(layers[level])
-    ctx.strokeStyle = palette[level]
+    ctx.strokeStyle = colors[level]
     ctx.lineWidth = width
     ctx.stroke(layers[level])
   }
@@ -103,7 +114,7 @@ export function paintStreets(
     ctx.fill('evenodd')
     ctx.stroke()
   }
-  drawNames(ctx, labels)
+  drawNames(ctx, labels, trip, size)
   if (drawing?.points.length) {
     ctx.beginPath()
     const points = drawing.points.map(xy)
@@ -135,18 +146,15 @@ export function paintStreets(
       ctx.stroke()
     }
   }
-  if (route.length >= 2) {
+  if (trip) {
     ctx.beginPath()
     route.forEach((p, i) => {
       const { x, y } = xy(p)
       if (!i) ctx.moveTo(x, y)
       else ctx.lineTo(x, y)
     })
-    ctx.lineWidth = 7
-    ctx.strokeStyle = '#154caa'
-    ctx.stroke()
-    ctx.lineWidth = 4
-    ctx.strokeStyle = '#3b86f8'
+    ctx.lineWidth = 6
+    ctx.strokeStyle = '#348effbb'
     ctx.stroke()
   }
 }

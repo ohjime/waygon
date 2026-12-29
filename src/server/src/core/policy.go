@@ -112,6 +112,8 @@ type FleetSettings struct {
 	Billing         BillingRules `json:"billing"`
 	CustomerWidget  Widget       `json:"customerWidget"`
 	ConciergeWidget Widget       `json:"conciergeWidget"`
+
+	UseLocalMaps bool `json:"useLocalMaps,omitempty" doc:"Opt into the Edmonton development maps and address index across Dispatch. Google Maps is the default."`
 }
 
 func (s FleetSettings) InvoiceName() string {

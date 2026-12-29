@@ -163,8 +163,8 @@ func (s *Service) notify(ctx context.Context, in *struct {
 				return out, core.Conflict()
 			}
 		}
-		err := tx.QueryRowContext(ctx, `INSERT INTO deliveries(ride_id,version,channel,purpose,source,settings_version)
-     VALUES($1,$2,$3,$4,$5,$6) RETURNING id,version`, in.ID, b.Version, b.Channel, b.Purpose, source, b.SettingsVersion).Scan(&out.ID, &out.Version)
+		err := tx.QueryRowContext(ctx, `INSERT INTO deliveries(ride_id,version,channel,purpose,source,settings_version,requested_by)
+     VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id,version`, in.ID, b.Version, b.Channel, b.Purpose, source, b.SettingsVersion, core.Current(ctx).Name).Scan(&out.ID, &out.Version)
 		if err != nil {
 			return out, core.WriteError(err)
 		}

@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 import { money } from '../models/display.ts'
 import type { Charges } from '../models/rides.ts'
 
-export function Amounts({ value }: { value: Charges }) {
+export function Amounts({ value, showTotal = true }: { value: Charges; showTotal?: boolean }) {
   const lines: [string, number][] = [
     ['Fare', value.subtotal],
     ['Discount', -value.discount],
@@ -22,12 +22,12 @@ export function Amounts({ value }: { value: Charges }) {
           </Fragment>
         ) : null,
       )}
-      <dt>
-        <strong>Total CAD</strong>
-      </dt>
-      <dd>
-        <strong>{money(value.total)}</strong>
-      </dd>
+      {showTotal && (
+        <>
+          <dt><strong>Total CAD</strong></dt>
+          <dd><strong>{money(value.total)}</strong></dd>
+        </>
+      )}
     </dl>
   )
 }

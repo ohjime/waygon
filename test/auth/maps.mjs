@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 
-// The test fleet has no Maps key. Exercise the opt-in UI and the client
+// The test fleet has no Maps key. Exercise the UI and the client
 // adapter with a browser-local library. Do not contact Google or send PII.
 export function fakeMaps() {
   const calls = (window.calls = { libraries: [], routes: [], polylines: 0, pans: 0 })
   calls.lookups = []
+  calls.pinLookups = []
+  calls.baseMaps = []
   const AutocompleteSuggestion = {
     async fetchAutocompleteSuggestions({ input, includedRegionCodes }) {
       calls.lookups.push(input)
@@ -62,12 +64,22 @@ export function fakeMaps() {
     constructor({ id }) {
       this.id = id
     }
+    async fetchFields({ fields }) {
+      calls.pinLookups.push({ id: this.id, fields })
+      if (window.expiredPlace === this.id) throw new Error('Expired place')
+      this.location = { toJSON: () => ({ lat: 53.55, lng: -113.49 }) }
+    }
   }
   const Route = {
     async computeRoutes(request) {
       if (request.fields.some((f) => f.includes('.')))
         throw new Error('The Route class only accepts top-level fields')
       calls.routes.push(request)
+      if (window.failRoute) throw new Error('Route unavailable')
+      if (window.holdRoute) {
+        window.holdRoute = false
+        await new Promise((resolve) => { window.releaseRoute = resolve })
+      }
       return {
         routes: [
           {
@@ -76,7 +88,10 @@ export function fakeMaps() {
             viewport: {},
             path: [{}, {}],
             warnings: ['Synthetic directions'],
-            legs: [{ startLocation: {}, endLocation: {} }, { endLocation: {} }],
+            legs: Array.from({ length: request.intermediates.length + 1 }, (_, i) => ({
+              startLocation: { lat: 53.55 + i / 100, lng: -113.49 },
+              endLocation: { lat: 53.56 + i / 100, lng: -113.49 },
+            })),
             createPolylines: () => [
               {
                 setMap: () => {
@@ -90,8 +105,9 @@ export function fakeMaps() {
     },
   }
   class Map {
-    constructor(el) {
+    constructor(el, options) {
       calls.maps = (calls.maps || 0) + 1
+      calls.baseMaps.push([options.mapTypeId, options.colorScheme, !!options.styles, !!options.mapId])
       el.setAttribute('data-rendered', 'true')
       this.parent = el
     }
@@ -146,7 +162,10 @@ export function fakeMaps() {
     static preventMapHitsAndGesturesFrom() {}
     setMap(m) {
       this.map = m
-      if (m) this.onAdd()
+      if (m) {
+        this.onAdd()
+        this.draw?.()
+      }
       else this.onRemove()
     }
     getPanes() {
@@ -178,6 +197,13 @@ export function fakeMaps() {
   }
 }
 
+async function checkRoadMap(page) {
+  const options = await page.evaluate(() => window.calls.baseMaps)
+  assert(options.length)
+  for (const data of options) assert.deepEqual(data, ['roadmap', 'LIGHT', false, false])
+  assert.equal(await page.locator('.street-map > canvas').count(), 0, 'Google must not load the development canvas')
+}
+
 async function prepareMaps(page, base, external, errors) {
   page.on('pageerror', (e) => errors.push(e.name))
   await page.route('**/*', (r) => {
@@ -196,7 +222,7 @@ async function checkTouchPlaces(page, base) {
   await page.goto(base)
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('New Booking').tap()
-  await button('Use local map').waitFor()
+  await page.getByPlaceholder('Search Google Maps for pickup').waitFor()
   await button('+ Add stop').tap()
   const linked = page.getByText('Linked', { exact: true })
   const field = (name) => page.getByRole('combobox', { name, exact: true })
@@ -245,24 +271,23 @@ async function checkPlaceRecovery(page, base) {
     await route.fallback()
   }, { times: 1 })
   await page.route(base + '/api/dispatch/maps', (route) => route.fulfill({ status: 503 }), { times: 1 })
-  await page.route(base + '/api/dispatch/places', (route) =>
-    route.fulfill({ json: { places: [{ address: 'Edmonton sample road' }] } }),
-  )
-  await page.route(base + '/api/dispatch/places', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  let localSearches = 0
+  await page.route(base + '/api/dispatch/places', (r) => {
+    localSearches++
+    return r.abort()
+  })
   await page.clock.install()
   await page.goto(base)
   const button = (name) => page.getByRole('button', { name, exact: true })
   await button('New Booking').click()
   const pickup = page.getByLabel('Pickup Location *', { exact: true })
   await pickup.fill('Ed')
-  await button('Retry map settings').click()
+  await button('Map unavailable · Retry').click()
   assert.equal(await pickup.inputValue(), 'Ed')
   await pickup.fill('Edm')
-  await page.getByText(/Search unavailable/).waitFor()
-  await button('Retry search').click()
-  await page.getByRole('option', { name: 'Edmonton sample road' }).waitFor()
-  await pickup.press('ArrowDown')
-  assert(await pickup.getAttribute('aria-activedescendant'))
+  await page.clock.fastForward(500)
+  assert.equal(localSearches, 0)
+  assert.equal(await page.getByRole('listbox').count(), 0)
   settings.resolve()
   await page.getByRole('option', { name: 'Edmonton City Hall, Edmonton, AB, Canada' }).waitFor()
   assert.equal(await pickup.getAttribute('aria-activedescendant'), null)
@@ -298,6 +323,195 @@ async function checkPlaceRecovery(page, base) {
   await page.getByText(/Google Maps · Royal Alberta Museum South/).waitFor()
 }
 
+async function checkReservationMap(page, base) {
+  const api = base + '/api/dispatch'
+  const id = 'RES-OW90333'
+  const booking = {
+    guest: { firstName: 'Sample', lastName: 'Guest', phone: '780-555-0111' },
+    pickupLocal: '2026-12-29T09:00', passengers: 1, payment: 'External',
+    service: 'Accessible Van', serviceId: 'fixture',
+    pickup: 'North sample street', pickupPlaceId: 'place_a',
+    stops: [{ address: 'Center sample street', placeId: 'place_b' }],
+    destination: 'South sample street', destinationPlaceId: 'place_c',
+  }
+  const ride = {
+    id, version: 1, driverId: '', progress: 'scheduled', billing: 'open', booking,
+    pickupAt: '2026-12-29T09:00:00-07:00', bookedBy: 'Sample Staff', events: [], deliveries: [],
+  }
+  const rates = { mode: 'flat', base: 1500, waiting: 0, tax: 0, tip: 0, grace: 0 }
+  const quotes = []
+  const requests = []
+  await page.route(api + '/pricing', (r) => r.fulfill({ json: { rules: [{
+    id: 'fixture', kind: 'service', version: 1, data: { name: booking.service, rates, roundTrip: true },
+  }] } }))
+  await page.route(api + '/rides/search', (r) => r.fulfill({ json: {
+    rows: [{ ...ride, ...booking, passenger: 'Sample Guest' }],
+    drivers: [{ id: 'D1', name: 'Sample Driver', vehicle: 'Van 1', online: true }],
+    fleetNow: ride.pickupAt, unconfirmed: 0, more: false,
+  } }))
+  await page.route(api + '/rides/' + id, (r) => {
+    requests.push(r.request().method())
+    return r.fulfill({ json: ride })
+  })
+  const history = ['queued', 'sending', 'disabled'].map((state, i) => ({
+    state, recordedAt: '2026-12-28T20:15:0' + i + 'Z',
+  }))
+  await page.route(api + '/rides/' + id + '/deliveries', (r) => r.fulfill({ json: { items: [{
+    id: 'fixture', channel: 'email', purpose: 'confirmation', version: 1, attempts: 1, state: 'disabled',
+    requestedBy: 'Sample Staff', created: history[0].recordedAt, changedAt: history[2].recordedAt, events: history,
+  }] } }))
+  await page.route(api + '/quote?*', (r) => {
+    const req = r.request()
+    const { distanceMeters, durationMinutes } = req.postDataJSON()
+    quotes.push([new URL(req.url()).searchParams.get('rideId'), distanceMeters, durationMinutes])
+    return r.fulfill({ json: {
+      service: booking.service, source: booking.service, rates, distanceMeters, durationMinutes,
+      surcharges: [], charges: { subtotal: 1500, total: 1500 },
+    } })
+  })
+  const sheet = page.getByRole('dialog', { name: 'Reservation', exact: true })
+  const button = (name) => sheet.getByRole('button', { name, exact: true })
+  const pins = sheet.locator('.ow-route-pin')
+  const actions = async (name) => {
+    await button('Actions').click()
+    await button(name).click()
+  }
+  const open = async () => {
+    await page.goto(base)
+    await page.getByRole('button', { name: id }).click()
+    await sheet.getByText('Sample Guest').waitFor()
+  }
+  await open()
+  await sheet.locator('.ow-google-map[data-rendered=true]').waitFor()
+  await pins.nth(2).waitFor({ state: 'attached' })
+  await checkRoadMap(page)
+  assert.deepEqual(await pins.allTextContents(), ['A', '1', 'B'])
+  assert.equal(await sheet.getByText(/Use local map|Preview driving route|Google Maps receives|^Linked$/).count(), 0)
+  const driver = sheet.getByRole('combobox', { name: 'Driver', exact: true })
+  await driver.fill('Van 1')
+  await driver.press('ArrowDown')
+  await driver.press('Enter')
+  assert.equal(await driver.inputValue(), 'Sample Driver')
+  await driver.focus()
+  await driver.press('Escape')
+  await sheet.getByLabel('Internal Notes').fill('Sample notes')
+  await button('Actions').click()
+  assert.equal(await button('Farm Out').count(), 0)
+  assert(await button('Notifications').isDisabled())
+  await page.keyboard.press('Escape')
+  await button('Get Quote').waitFor({ state: 'detached' })
+  await actions('Get Quote')
+  await sheet.getByText('8.25 km · 12 min').waitFor()
+  assert.deepEqual(await sheet.locator('.ow-quote-trip li').evaluateAll(items => items.map(el => el.dataset.pin)), ['A', '1', 'B'])
+  await button('Done').click()
+  assert.deepEqual(quotes, [[id, 8250, 12]])
+  await actions('Pricing & stops')
+  assert.equal(await sheet.getByLabel('Distance (km)').inputValue(), '')
+  assert.equal(await sheet.getByLabel('Duration (min)').inputValue(), '')
+  const calls = await page.evaluate(() => window.calls)
+  assert.equal(calls.maps, 1)
+  assert.equal(calls.routes.length, 1)
+  assert.deepEqual(calls.lookups, [])
+  assert.deepEqual(calls.pinLookups, [])
+  assert(!JSON.stringify(calls.routes).includes('sample street'))
+  assert.deepEqual(calls.routes[0].intermediates, [{ location: { id: 'place_b' } }])
+
+  // A late directions result cannot redraw an old trip over edited stops.
+  await page.evaluate(() => { window.holdRoute = true })
+  await button('Swap pickup and destination').click()
+  await page.waitForFunction(() => !!window.releaseRoute)
+  assert.equal(await pins.count(), 0)
+  await button('Remove stop 1').click()
+  await pins.nth(1).waitFor({ state: 'attached' })
+  await page.evaluate(() => window.releaseRoute())
+  assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
+  assert.equal(await page.evaluate(() => window.calls.routes.at(-1).origin.id), 'place_c')
+  assert.equal(await page.evaluate(() => window.calls.maps), 1)
+  await actions('Discard edits')
+  await pins.nth(2).waitFor({ state: 'attached' })
+  await actions('View Audit Log')
+  const audit = sheet.locator('.ow-audit')
+  await audit.getByText(/Requested by Sample Staff/).waitFor()
+  await audit.getByText('Status history').click()
+  assert.deepEqual((await audit.locator('.ow-delivery li').allTextContents()).map(s => s.split(' · ')[0]),
+    ['queued', 'sending', 'disabled'])
+  await button('Done').click()
+  await actions('Delete Ride')
+  const remove = page.getByRole('dialog', { name: 'Delete ' + id + '?' })
+  await remove.getByText(/moves it to Archived/).waitFor()
+  await remove.getByRole('button', { name: 'Keep ride' }).click()
+  // Both actions only prepare a new trip. No command is sent to the original.
+  const draft = page.getByRole('dialog', { name: 'New Booking' })
+  for (const reverse of [false, true]) {
+    if (reverse) await open()
+    await actions(reverse ? 'Book Return Trip' : 'Book a Copy')
+    await draft.waitFor()
+    assert.equal(await draft.getByLabel('Pickup Location *', { exact: true }).inputValue(), reverse ? booking.destination : booking.pickup)
+    assert.equal(await draft.getByLabel('Destination', { exact: true }).inputValue(), reverse ? booking.pickup : booking.destination)
+    assert.equal(await draft.getByLabel('Stop 1', { exact: true }).inputValue(), booking.stops[0].address)
+    await page.keyboard.press('Escape')
+    await draft.waitFor({ state: 'detached' })
+  }
+
+  // A historical trip may have a linked pickup and a plain-text destination.
+  delete booking.destinationPlaceId
+  delete booking.stops
+  ride.progress = 'completed'
+  ride.billing = 'closed'
+  await open()
+  await pins.first().waitFor({ state: 'attached' })
+  assert.deepEqual(await pins.allTextContents(), ['A'])
+  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups), [{ id: 'place_a', fields: ['location'] }])
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 0)
+  assert(await sheet.getByLabel('Pickup Location *').isDisabled())
+  // A retired place ID on a partial itinerary should preserve the other pin.
+  booking.destinationPoint = { latitude: 53.55, longitude: -113.49 }
+  booking.stops = [{ address: 'No link' }]
+  await page.addInitScript(() => { window.expiredPlace = 'place_a' })
+  await open()
+  await button('Route unavailable · Retry').waitFor()
+  assert.deepEqual(await pins.allTextContents(), ['B'])
+  await page.evaluate(() => { window.expiredPlace = undefined })
+  await button('Route unavailable · Retry').click()
+  await pins.nth(1).waitFor({ state: 'attached' })
+  assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
+  delete booking.stops
+  delete booking.pickupPlaceId
+  booking.pickupPoint = { latitude: 53.54, longitude: -113.51 }
+  await page.addInitScript(() => { window.failRoute = true })
+  await open()
+  await button('Route unavailable · Retry').waitFor()
+  await sheet.locator('.ow-google-map[data-rendered=true]').waitFor()
+  assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
+  assert.equal(await sheet.locator('.street-map canvas').count(), 0)
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 1)
+  await page.evaluate(() => { window.failRoute = false })
+  await button('Route unavailable · Retry').click()
+  await sheet.getByText('Synthetic directions').waitFor()
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 2)
+  assert.equal(await page.evaluate(() => window.calls.maps), 1)
+  await page.route(api + '/settings', async (r) => {
+    const settings = await (await r.fetch()).json()
+    await r.fulfill({ json: { ...settings, useLocalMaps: true } })
+  })
+  await open()
+  await sheet.locator('.street-pin').nth(1).waitFor()
+  await button('Close').click()
+  await sheet.waitFor({ state: 'detached' })
+  const place = { address: 'Test Road', point: booking.pickupPoint }
+  await page.route(api + '/places', (r) => r.fulfill({ json: { places: [place] } }))
+  await page.route(api + '/places', (r) => r.fulfill({ status: 503 }), { times: 1 })
+  await page.getByRole('button', { name: 'New Booking', exact: true }).click()
+  const pickup = draft.getByLabel('Pickup Location *', { exact: true })
+  await pickup.fill('Test')
+  await draft.getByRole('button', { name: 'Retry search' }).click()
+  await draft.getByRole('option', { name: place.address }).click()
+  assert.equal(await pickup.inputValue(), place.address)
+  assert.deepEqual(await page.evaluate(() => window.calls.libraries), [])
+  assert(requests.length >= 4 && requests.every((m) => m === 'GET'))
+  console.log('Saved routes, partial stops, Google retry, quote measurements and explicit local maps passed.')
+}
+
 export async function checkMaps(context, base) {
   assert.equal(base, 'http://127.0.0.1:18190')
   const page = await context.newPage()
@@ -309,8 +523,8 @@ export async function checkMaps(context, base) {
   await button('New Booking').click()
   const pickup = page.getByLabel('Pickup Location *', { exact: true })
 
-  const local = button('Use local map')
-  await local.waitFor()
+  assert.equal(await button('Use local map').count(), 0)
+  await page.getByPlaceholder('Search Google Maps for pickup').waitFor()
   const destination = page.getByLabel('Destination', { exact: true })
   await pickup.focus()
   assert.deepEqual(await page.evaluate(() => window.calls.libraries), [])
@@ -319,8 +533,6 @@ export async function checkMaps(context, base) {
   await pickup.fill('Fail lookup')
   await page.getByText(/Google search unavailable/).waitFor()
   await pickup.press('Escape')
-  await local.click()
-  await button('Google Maps').click()
   async function choose(input, name, keyboard = false) {
     await input.fill(name)
     const option = page.getByRole('option', { name: name + ' sample street, Edmonton' })
@@ -368,7 +580,6 @@ export async function checkMaps(context, base) {
   await page.getByText('Synthetic directions').waitFor({ state: 'detached' })
   assert.equal(await button('Preview driving route').count(), 0)
   await pickup.press('Tab')
-  await local.click()
   const recovery = await context.browser().newPage({ storageState: await context.storageState() })
   recovery.setDefaultTimeout(12000)
   await prepareMaps(recovery, base, external, errors)
@@ -384,8 +595,19 @@ export async function checkMaps(context, base) {
   await prepareMaps(phone, base, external, errors)
   await checkTouchPlaces(phone, base)
   await phone.close()
+  const saved = await context.newPage()
+  saved.setDefaultTimeout(12000)
+  await prepareMaps(saved, base, external, errors)
+  await checkReservationMap(saved, base)
+  await saved.close()
   const fleet = await context.newPage()
   await prepareMaps(fleet, base, external, errors)
+  await fleet.route(base + '/api/dispatch/members', (r) => r.fulfill({ json: {
+    members: ['D2', 'D3', 'D1'].map(id => ({
+      id, username: 'sample-' + id, role: 'driver', disabled: false, pending: false, version: 1,
+      profile: { name: 'Driver', lastName: id, reference: id },
+    })),
+  } }))
   await fleet.route(base + '/api/dispatch/rides/search', async (r) => {
     const response = await r.fetch()
     const board = await response.json()
@@ -426,22 +648,68 @@ export async function checkMaps(context, base) {
     assert.deepEqual(size, [44, 44, '20px', '39px', 60, 39])
   }
   await checkCars()
+  async function checkProfile(id, local = false) {
+    const profile = fleet.getByRole('dialog', { name: 'Edit Driver', exact: true })
+    await profile.getByRole('button', { name: 'Public Profile' }).waitFor()
+    assert.equal(await profile.getAttribute('data-side'), 'right')
+    assert.equal(await profile.getByLabel('Last name').inputValue(), id)
+    await profile.locator(local ? '.street-map canvas' : '.fleet-canvas[data-rendered=true]').waitFor()
+    await profile.getByRole('button', { name: 'Details', exact: true }).click()
+    assert.equal(await profile.getByLabel('Keycloak username').inputValue(), 'sample-' + id)
+    await profile.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await profile.waitFor({state:'detached'})
+    assert.equal(new URL(fleet.url()).hash, '#/map')
+  }
   await marker.click()
+  await checkProfile('D1')
+  await checkRoadMap(fleet)
   await fleet.getByRole('button', { name: 'View rides' }).waitFor()
   assert.equal(await marker.getAttribute('aria-pressed'), 'true')
   await fleet.getByRole('checkbox', { name: /Auto-refresh/ }).uncheck()
   assert.equal(await fleet.evaluate(() => window.calls.pans), 1)
   await fleet.getByRole('button', { name: 'Zoom to Fit' }).click()
-  assert.equal(await fleet.evaluate(() => window.calls.maps), 1)
-  await fleet.getByRole('button', { name: 'Use local map' }).click()
+  // The profile has its own compact map. Closing it preserves the fleet instance.
+  assert.equal(await fleet.evaluate(() => window.calls.maps), 2)
+  assert.equal(await fleet.getByRole('button', { name: 'Use local map' }).count(), 0)
+  const settingsPath = base + '/api/dispatch/settings'
+  const local = async (r) => {
+    const settings = await (await r.fetch()).json()
+    await r.fulfill({ json: { ...settings, useLocalMaps: true } })
+  }
+  await fleet.route(settingsPath, local)
+  await fleet.reload()
   await fleet.getByRole('button', { name: 'Reset map view' }).waitFor()
   await checkCars()
   await busy.press('Enter')
+  await checkProfile('D3', true)
   await fleet.getByRole('button', { name: 'View rides' }).waitFor()
   assert.equal(await busy.getAttribute('aria-pressed'), 'true')
+  assert.deepEqual(await fleet.evaluate(() => window.calls.libraries), [])
+  await fleet.unroute(settingsPath, local)
+  const dispatcher = async (route) => {
+    const settings = await (await route.fetch()).json()
+    await route.fulfill({ json: { ...settings, dispatchOnly: true } })
+  }
+  await fleet.route(settingsPath, dispatcher)
+  await fleet.reload()
+  await marker.waitFor()
+  await fleet.locator('.map-driver').filter({ hasText: 'Driver D1' }).click()
+  const profile = fleet.getByRole('dialog', { name: 'Driver', exact: true })
+  await profile.getByRole('button', { name: 'Public Profile' }).waitFor()
+  assert.equal(await profile.getAttribute('data-side'), 'right')
+  assert(await profile.getByLabel('Last name').isDisabled())
+  await profile.getByRole('button', { name: 'Details', exact: true }).click()
+  assert(await profile.getByLabel('Keycloak username').isDisabled())
+  assert.equal(await profile.getByRole('button', {name: /Save|Suspend/}).count(), 0)
+  await fleet.keyboard.press('Escape')
+  await profile.waitFor({state:'detached'})
+  await fleet.unroute(settingsPath, dispatcher)
+  await fleet.reload()
+  await marker.waitFor()
   await fleet.goto(base+'/#/pricing/zones')
   await fleet.getByRole('button',{name:'Add Zone',exact:true}).click()
   await fleet.locator('.zone-google[data-rendered="true"]').waitFor()
+  await checkRoadMap(fleet)
   await fleet.getByRole('button',{name:'Draw New Shape',exact:true}).click()
   for(const [i,[lat,lng]] of [[53.55,-113.52],[53.56,-113.48],[53.52,-113.47]].entries()){
    const n=await fleet.evaluate(([lat,lng])=>{const before=window.calls.corners||0;window.calls.tap(lat,lng);return before},[lat,lng])
@@ -450,9 +718,25 @@ export async function checkMaps(context, base) {
   await fleet.evaluate(()=>window.calls.finish())
   await fleet.getByRole('button',{name:'Edit Shape 1',exact:true}).waitFor()
   assert.ok(await fleet.evaluate(()=>window.calls.polygons>0))
-  await fleet.getByRole('button',{name:'Local map',exact:true}).click()
-  await fleet.locator('.zone-map canvas').waitFor()
+  assert.equal(await fleet.getByRole('button', { name: 'Local map', exact: true }).count(), 0)
   await fleet.close()
+  const settings = await context.newPage()
+  await prepareMaps(settings, base, external, errors)
+  await settings.goto(base + '/#/settings/integrations')
+  const sample = settings.getByRole('button', { name: 'Preview Google Maps' })
+  await sample.waitFor()
+  assert.deepEqual(await settings.evaluate(() => window.calls.libraries), [])
+  await sample.click()
+  await settings.locator('.settings-map .ow-route-pin').nth(1).waitFor()
+  await checkRoadMap(settings)
+  const routes = await settings.evaluate(() => window.calls.routes)
+  assert.equal(routes.length, 1)
+  assert.deepEqual(routes[0].origin, { lat: 53.5446, lng: -113.4909 })
+  assert.deepEqual(routes[0].destination, { lat: 53.523, lng: -113.6244 })
+  assert(await settings.getByRole('button', { name: 'Save changes' }).isDisabled())
+  await settings.getByRole('button', { name: 'Hide map preview' }).click()
+  assert.equal(await settings.locator('.settings-map').count(), 0)
+  await settings.close()
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   await page.close()

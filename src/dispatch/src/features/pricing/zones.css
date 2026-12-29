@@ -284,7 +284,6 @@
 .zone-map canvas[data-drawing='true'] {
   cursor: crosshair;
 }
-.zone-map .zone-source,
 .zone-credit,
 .zone-error,
 .zone-guide {
@@ -296,11 +295,6 @@
   font: 12px/1.35 Arial;
   padding: 6px 9px;
   box-shadow: 0 1px 4px #0002;
-}
-.zone-map .zone-source {
-  right: 12px;
-  top: 123px;
-  color: #125d94;
 }
 .zone-credit {
   bottom: 19px;

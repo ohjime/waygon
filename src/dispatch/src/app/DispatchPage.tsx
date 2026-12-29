@@ -1,9 +1,10 @@
+import { useState } from 'react'
 import { useDesk } from '../core/ui/desk.tsx'
 import { PricingPage } from '../features/pricing/PricingPage.tsx'
 
 import { Directory } from '../features/directory/Directory.tsx'
 
-import { Members } from '../features/directory/Members.tsx'
+import { DriverSheet, Members } from '../features/directory/Members.tsx'
 
 import { LiveMap } from '../features/map/LiveMap.tsx'
 
@@ -15,6 +16,16 @@ import { Uploads } from '../features/uploads/Uploads.tsx'
 import { Inbox } from '../features/intake/Inbox.tsx'
 
 import { SettingsPage } from '../features/settings/SettingsPage.tsx'
+
+function DriverMap() {
+  const [driverId, open] = useState('')
+  return (
+    <>
+      <LiveMap openDriver={open} />
+      {driverId && <DriverSheet key={driverId} id={driverId} close={() => open('')} />}
+    </>
+  )
+}
 
 export function DispatchPage() {
   const { page, references } = useDesk()
@@ -29,7 +40,7 @@ export function DispatchPage() {
   if (page === 'corporate') return <Directory kind="account" />
   if (page === 'drivers' || page === 'settings/administrators' || page === 'settings/dispatchers')
     return <Members key={page} />
-  if (page === 'map') return <LiveMap />
+  if (page === 'map') return <DriverMap />
   if (page.startsWith('billing/') || page === 'settings/banking')
     return <Billing section={page.split('/')[1] as Section} />
   if (page === 'reports') return <Reports />

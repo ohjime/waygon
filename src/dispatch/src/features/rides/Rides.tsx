@@ -15,7 +15,7 @@ import { Controls, Roster, Sidebar, Popup, narrowScreen } from './Controls.tsx'
 import { allRides, mergeSearch, newDraft, repeatBooking } from './format.ts'
 import { RideTable } from './RideTable.tsx'
 import { Reservation } from './Reservation.tsx'
-import type { Guard, NextStep } from './useSave.ts'
+import type { Guard, NextStep, SavedAction } from './useSave.ts'
 import { useBoard } from './useBoard.ts'
 import './rides.css'
 import './booking.css'
@@ -33,7 +33,7 @@ type Props = {
   onSignOut: () => Promise<boolean>
   onExpired: () => void
 }
-type Success = { action: 'booked' | 'updated' | 'canceled'; ride: Revision }
+type Success = { action: SavedAction; ride: Revision }
 
 export function Rides({
   repository,
@@ -63,7 +63,7 @@ export function Rides({
   const [message, notify] = useState('')
   const [activity, showActivity] = useState(false)
   const { value: references, error: refError } = useLiveRead(operations.references, lookups, handleError)
-  const { value: routing, error: mapsError, retry: retryMaps } = useLiveRead(operations.maps, 0, handleError)
+  const { value: routing, pending: checkingMaps, retry: retryMaps } = useLiveRead(operations.maps, 0, handleError)
   const { value: activityData, error: activityError } = useLiveRead(
     operations.activity,
     activityRevision,
@@ -145,10 +145,14 @@ export function Rides({
   function book(draft = newBooking()) {
     if (draft) setPanel({ kind: 'booking', draft })
   }
+  // Loading or failing to load Google must never opt the fleet into the
+  // development provider. Wait for the fleet preference before loading an SDK.
+  const localMaps = references?.settings.useLocalMaps === true
   const desk: Desk = {
     page,
-    routing,
-    retryMaps: mapsError ? retryMaps : undefined,
+    localMaps,
+    routing: references && !localMaps ? routing : null,
+    retryMaps: !references && refError ? reload : !routing && !checkingMaps && !localMaps ? retryMaps : undefined,
     detail,
     operations,
     references,
@@ -357,8 +361,9 @@ export function Rides({
           <Dialog
             key={panel.kind + sequence}
             side={panel.kind === 'booking' ? 'left' : 'right'}
+            className={panel.kind === 'trip' ? 'ow-reservation' : undefined}
             label={panel.kind === 'booking' ? 'New Booking' : 'Reservation'}
-            title={panel.kind === 'booking' ? 'New Booking' : 'Reservation ' + panel.id}
+            title={panel.kind === 'booking' ? 'New Booking' : 'Reservation: ' + panel.id}
             closeLabel={panel.kind === 'booking' ? 'Close new booking' : 'Close reservation'}
             close={close}
             busy={saving}

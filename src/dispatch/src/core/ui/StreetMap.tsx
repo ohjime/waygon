@@ -227,6 +227,7 @@ export function StreetMap({
         const props = {
           className: 'street-pin',
           'data-vehicle': pin.vehicle,
+          'data-stop': pin.stop,
           title: pin.title,
           'aria-label': pin.title,
           style: { left: x, top: y, background: pin.color },

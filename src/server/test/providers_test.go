@@ -389,6 +389,19 @@ func TestGuestPreviewAndReviewedRetry(t *testing.T) {
 	if len(log.Items) != 2 {
 		t.Fatal("missing retry audit trail")
 	}
+	for _, attempt := range log.Items {
+		if attempt.RequestedBy != "dispatch" || attempt.ChangedAt.IsZero() {
+			t.Fatal("missing dispatch notification author or status time")
+		}
+		if len(attempt.Events) != 3 || attempt.Events[0].State != "queued" || attempt.Events[1].State != "sending" || attempt.Events[2].State != attempt.State {
+			t.Fatal("delivery transitions are missing or out of order")
+		}
+		for _, event := range attempt.Events {
+			if event.RecordedAt.IsZero() {
+				t.Fatal("missing delivery event timestamp")
+			}
+		}
+	}
 }
 
 func TestMapsOnlyOnAuthenticatedDispatchAndFreshPagePolicy(t *testing.T) {

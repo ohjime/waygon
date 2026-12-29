@@ -277,6 +277,15 @@ export async function checkPlatform(context, base) {
   )
 
   await checkMaps(context, base)
+  // The disposable test fleet has no Google key. Verify the default and
+  // explicitly enable development maps before exercising local zone editing.
+  await goto('settings/integrations')
+  const maps = p.getByRole('combobox', { name: /Map and address search/ })
+  assert.equal(await maps.inputValue(), 'google')
+  await maps.selectOption('local')
+  await act(p, api + 'settings', 'PUT', () => button(p, 'Save changes').click())
+  await p.reload()
+  assert.equal(await maps.inputValue(), 'local')
   await checkDirectorySheets(p, goto, api)
   await goto('customers')
   await button(p, '+ Add Customer').click()
@@ -400,7 +409,7 @@ export async function checkPlatform(context, base) {
   await button(chat, 'Close').click()
   const reservation = dialog(p, 'Reservation')
   await button(reservation, /^Actions/).click()
-  await button(reservation, 'Passenger confirmation').click()
+  await button(reservation, 'Notifications').click()
   const preview = dialog(p, /Passenger confirmation/)
   await preview.getByText(/preview only/).waitFor()
   assert.equal(await button(preview, 'Queue delivery').isDisabled(), true)

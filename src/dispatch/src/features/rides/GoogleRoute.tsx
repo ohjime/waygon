@@ -1,90 +1,52 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { routeLocations } from '../../core/models/map.ts'
-import type { Stop } from '../../core/models/rides.ts'
+import type { Point, Stop } from '../../core/models/rides.ts'
 import type { Routing } from '../../core/repositories/operations.ts'
+import { GoogleCanvas, RouteRetry, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 
-type Preview = Awaited<ReturnType<Routing['route']>>
 type Props = { maps: Routing; stops: Stop[] }
-
-function MapResult({ data }: { data: Preview }) {
-  const map = useRef<HTMLDivElement>(null)
-  const [failed, fail] = useState(false)
-  useEffect(() => {
-    const el = map.current!
-    let dispose: (() => void) | undefined
-    try {
-      dispose = data.display(el)
-    } catch {
-      fail(true)
-    }
-    return () => {
-      dispose?.()
-      el.replaceChildren()
-    }
-  }, [data])
-  if (failed) return <p role="alert">Map unavailable</p>
-  return (
-    <>
-      <div className="ow-google-map" ref={map} role="region" aria-label="Google driving route" />
-      <strong>
-        {data.kilometers.toFixed(2)} km · ~{data.minutes} min · No traffic
-      </strong>
-      {data.warnings.map((warning, i) => (
-        <p key={i}>{warning}</p>
-      ))}
-    </>
-  )
+export function GooglePins({ maps, stops, pick }: Props & { pick?: (point: Point) => void }) {
+  const { result } = useGoogleRoute(maps, stops, false)
+  return <GoogleCanvas maps={maps} data={result?.drawing} pick={pick} />
 }
 
-// A route is requested only on a click. This component is keyed to the
-// ordered waypoints, so changing a stop also discards an outstanding result.
+// On New Booking, keep an incomplete draft free of map requests until a
+// preview is requested. Opening a saved reservation always starts its map.
 function PreviewRoute({ maps, stops }: Props) {
-  const [data, set] = useState<Preview>()
-  const [busy, wait] = useState(false)
-  const [error, fail] = useState(false)
-  const locations = routeLocations(stops)
-  async function show() {
-    if (!locations || busy) return
-    wait(true)
-    fail(false)
-    try {
-      set(await maps.route(locations))
-    } catch {
-      fail(true)
-    } finally {
-      wait(false)
-    }
-  }
+  const [requested, show] = useState(false)
+  const { result, retry } = useGoogleRoute(requested ? maps : undefined, stops)
+  if (!requested)
+    return (
+      <button className="desk-link" type="button" onClick={() => show(true)}>
+        Preview driving route
+      </button>
+    )
+  const data = result?.route
   return (
     <>
-      {data ? (
-        <MapResult data={data} />
-      ) : locations ? (
-        <button className="desk-link" type="button" onClick={show} disabled={busy}>
-          {busy ? 'Finding route…' : 'Preview driving route'}
-        </button>
-      ) : (
-        <p>Choose a suggestion for each stop to preview the drive.</p>
+      <div className="ow-google-preview">
+        <GoogleCanvas maps={maps} data={result?.drawing} />
+      </div>
+      {data && (
+        <>
+          <strong>
+            {data.kilometers.toFixed(2)} km · ~{data.minutes} min · No traffic
+          </strong>
+          {data.warnings.map((message, i) => (
+            <p key={i}>{message}</p>
+          ))}
+        </>
       )}
-      {error && <p role="alert">No route available. Check the stops or try the local map.</p>}
+      {result?.failed && <RouteRetry retry={retry} />}
     </>
   )
 }
 
 export function GoogleRoute({ maps, stops }: Props) {
-  return (
+  const points = routeLocations(stops)
+  return points ? (
     <div className="ow-google">
-      <PreviewRoute key={JSON.stringify(stops)} maps={maps} stops={stops} />
-      <p>
-        Google Maps receives address searches and selected route points.{' '}
-        <a target="_blank" rel="noopener noreferrer" href="https://www.google.com/intl/en/help/terms_maps/">
-          Terms
-        </a>{' '}
-        ·{' '}
-        <a target="_blank" rel="noopener noreferrer" href="https://policies.google.com/privacy">
-          Privacy
-        </a>
-      </p>
+      <PreviewRoute key={JSON.stringify(points)} maps={maps} stops={stops} />
     </div>
-  )
+  ) : null
 }

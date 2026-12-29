@@ -203,14 +203,18 @@ func (s *service) reservation(ctx context.Context, in *ridePath) (*response[Rese
 		return nil, unavailable()
 	}
 	out.PickupAt = out.PickupAt.In(fleetTime)
-	events, err := tx.QueryContext(ctx, `SELECT action,occurred_at,recorded_at FROM ride_events WHERE ride_id=$1 ORDER BY version`, in.ID)
+	events, err := tx.QueryContext(ctx, `SELECT version,action,occurred_at,recorded_at,
+ coalesce(author,CASE WHEN action='booked' THEN $2::text ELSE '' END),
+ coalesce(actor_role,''),array_to_json(changed_fields)
+ FROM ride_events WHERE ride_id=$1 ORDER BY version`, in.ID, out.BookedBy)
 	if err != nil {
 		return nil, unavailable()
 	}
 	defer events.Close()
 	for events.Next() {
 		var e RideEvent
-		if events.Scan(&e.Action, &e.OccurredAt, &e.RecordedAt) != nil {
+		var fields []byte
+		if events.Scan(&e.Version, &e.Action, &e.OccurredAt, &e.RecordedAt, &e.Author, &e.Role, &fields) != nil || json.Unmarshal(fields, &e.Fields) != nil {
 			return nil, unavailable()
 		}
 		out.Events = append(out.Events, e)

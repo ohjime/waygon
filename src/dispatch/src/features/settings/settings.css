@@ -40,6 +40,17 @@
   margin-top: 3px;
   font-size: 12px;
 }
+.settings-map {
+  max-width: 400px;
+  margin: 12px 0;
+}
+.settings-map figcaption {
+  color: var(--quiet);
+  margin-bottom: 5px;
+}
+.settings-map > div {
+  height: clamp(220px, 42dvh, 325px);
+}
 .desk-widget {
   background: var(--panel);
   padding: 16px;

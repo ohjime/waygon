@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import type { Connections, Settings } from '../../core/repositories/operations.ts'
+import type { Connections, Routing, Settings } from '../../core/repositories/operations.ts'
+import { GoogleCanvas, RouteRetry, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 import { Field, Numeric, Toggle } from '../../core/ui/Forms.tsx'
 import { useData, useDesk } from '../../core/ui/desk.tsx'
 import { LoadError, State } from '../../core/ui/Status.tsx'
@@ -7,9 +8,13 @@ import { LoadError, State } from '../../core/ui/Status.tsx'
 const services = [
   ['push', 'Driver notifications', 'Native build and device permission required.'],
   ['sms', 'Passenger SMS', 'An approved sending number or messaging service is required.'],
-  ['email', 'Passenger email', 'Use a verified sender. SendGrid and Resend use HTTPS. SMTP needs a host that allows mail ports.'],
+  [
+    'email',
+    'Passenger email',
+    'Use a verified sender. SendGrid and Resend use HTTPS. SMTP needs a host that allows mail ports.',
+  ],
   ['payment', 'Hosted checkout', 'Uses a restricted API key and verified webhook events.'],
-  ['maps', 'Search and routing', 'Local by default. Google requests use the project’s Maps, Routes and Places quotas.'],
+  ['maps', 'Search and routing', 'Google requests use the project’s Maps, Routes and Places quotas.'],
 ] as const
 function ConnectionsPanel({ v }: { v: Connections }) {
   return (
@@ -43,14 +48,49 @@ function ConnectionsPanel({ v }: { v: Connections }) {
         })}
       </div>
       <p>
-        {v.devices} registered devices · {v.pending} queued messages · {v.attention} delivery issues in the last
-        24 hours
+        {v.devices} registered devices · {v.pending} queued messages · {v.attention} delivery issues in the
+        last 24 hours
       </p>
     </>
   )
 }
+// Deliberately independent of fleet data. This exercises the exact route
+// renderer used for reservations, even in an empty fleet.
+const sampleStops = [
+  { address: 'Central Edmonton', point: { latitude: 53.5446, longitude: -113.4909 } },
+  { address: 'West Edmonton', point: { latitude: 53.523, longitude: -113.6244 } },
+]
+
+function SampleRoute({ maps }: { maps: Routing }) {
+  const { result, retry } = useGoogleRoute(maps, sampleStops)
+  return (
+    <figure className="settings-map">
+      <figcaption>Sample route · Central Edmonton to West Edmonton</figcaption>
+      <div>
+        <GoogleCanvas maps={maps} data={result?.drawing} />
+      </div>
+      {result?.failed && <RouteRetry retry={retry} />}
+      {result?.route?.warnings.map((text, i) => (
+        <p key={i}>{text}</p>
+      ))}
+    </figure>
+  )
+}
+
+function MapPreview({ maps }: { maps: Routing }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div>
+      <button type="button" className="desk-button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? 'Hide map preview' : 'Preview Google Maps'}
+      </button>
+      {open && <SampleRoute maps={maps} />}
+    </div>
+  )
+}
+
 export function Integrations({ value, change }: { value: Settings; change: (p: Partial<Settings>) => void }) {
-  const { operations } = useDesk()
+  const { operations, routing, retryMaps } = useDesk()
   const { value: connections, error } = useData(operations.connections)
   return (
     <>
@@ -61,6 +101,39 @@ export function Integrations({ value, change }: { value: Settings; change: (p: P
       </p>
       <LoadError error={error} />
       {connections ? <ConnectionsPanel v={connections} /> : !error && <p>Checking providers…</p>}
+      <h3>Dispatch maps</h3>
+      <Field
+        label="Map and address search"
+        hint="Applies to bookings, reservations, driver locations and pricing zones."
+      >
+        <select
+          value={value.useLocalMaps ? 'local' : 'google'}
+          onChange={(e) => change({ useLocalMaps: e.target.value === 'local' })}
+        >
+          <option value="google">Google Maps (default)</option>
+          <option value="local">Edmonton streets (development)</option>
+        </select>
+      </Field>
+      {!value.useLocalMaps && connections && !connections.maps.enabled && (
+        <p>Google Maps is disabled on this server. Addresses can still be entered manually.</p>
+      )}
+      <p>
+        Opening a reservation loads its map. Google Maps receives linked place IDs or selected coordinates for
+        directions and new text you type for address suggestions.{' '}
+        <a href="https://www.google.com/intl/en/help/terms_maps/" target="_blank" rel="noopener noreferrer">
+          Terms
+        </a>
+        {' · '}
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">
+          Privacy
+        </a>
+      </p>
+      {!value.useLocalMaps && routing && <MapPreview maps={routing} />}
+      {!value.useLocalMaps && retryMaps && (
+        <button type="button" className="desk-link" onClick={retryMaps}>
+          Retry map settings
+        </button>
+      )}
       <h3>Online booking widgets</h3>
       <p>
         These public forms collect requests for Dispatch to review. Each form has a separate link. Both work

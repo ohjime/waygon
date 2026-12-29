@@ -107,11 +107,11 @@ export function createRideProvider(client: ReturnType<typeof createRideClient>) 
           )
         : changed(api.POST('/api/dispatch/rides', { body }))
     },
-    cancel(requestId: string, { id, version }: Revision) {
+    cancel(requestId: string, { id, version }: Revision, archive = false) {
       return changed(
         api.POST('/api/dispatch/rides/{id}/cancel', {
           params: { path: { id } },
-          body: { version, requestId, confirm: true },
+          body: { version, requestId, confirm: true, archive: archive || undefined },
         }),
         { id, version },
       )

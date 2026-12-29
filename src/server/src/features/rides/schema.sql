@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS ride_events (
     PRIMARY KEY (ride_id,version),
     UNIQUE (actor,request_id)
 );
+-- Keep the private identity for replay. Snapshot the visible name and role at
+-- the time of the change, without duplicating the booking or its note values.
+ALTER TABLE ride_events ADD COLUMN IF NOT EXISTS author text;
+ALTER TABLE ride_events ADD COLUMN IF NOT EXISTS actor_role text;
+ALTER TABLE ride_events ADD COLUMN IF NOT EXISTS changed_fields text[] NOT NULL DEFAULT '{}';
 CREATE TABLE IF NOT EXISTS ride_notices (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     ride_id text NOT NULL,

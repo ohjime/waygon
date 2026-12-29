@@ -1,6 +1,7 @@
 /// <reference types="google.maps" />
 import { edmonton, type Area, type Drawing } from '../models/map.ts'
 import type { Point } from '../models/rides.ts'
+import { roadMap } from './googleRoadmap.ts'
 
 const ll = (p: Point) => ({ lat: p.latitude, lng: p.longitude })
 const point = (p: google.maps.LatLng) => ({ latitude: p.lat(), longitude: p.lng() })
@@ -8,18 +9,19 @@ const point = (p: google.maps.LatLng) => ({ latitude: p.lat(), longitude: p.lng(
 // Draw our own editable path. Postal areas are resolved on the Waygon server.
 export function zoneMap(target: HTMLElement, maps: google.maps.MapsLibrary, core: google.maps.CoreLibrary) {
   const map = new maps.Map(target, {
+    ...roadMap,
     center: ll(edmonton),
-    zoom: 11,
     gestureHandling: 'greedy',
     streetViewControl: false,
     clickableIcons: false,
     fullscreenControl: true,
   })
   let drawing: Drawing | undefined
+  let moveCenter: ((p: Point) => void) | undefined
   const shapes: (google.maps.Polygon | google.maps.Polyline | google.maps.Circle)[] = []
   let focus = ''
   const click = map.addListener('click', (e: google.maps.MapMouseEvent) => {
-    if (e.latLng) drawing?.add(point(e.latLng))
+    if (e.latLng) (drawing?.add ?? moveCenter)?.(point(e.latLng))
   })
   let handles: google.maps.Circle[] = []
   function radii() {
@@ -37,9 +39,10 @@ export function zoneMap(target: HTMLElement, maps: google.maps.MapsLibrary, core
     handles = []
   }
   return {
-    render(areas: Area[], draft: Drawing | undefined, key: string) {
+    render(areas: Area[], draft: Drawing | undefined, key: string, move?: (p: Point) => void) {
       clear()
       drawing = draft
+      moveCenter = move
       map.setOptions({ draggableCursor: drawing ? 'crosshair' : '', disableDoubleClickZoom: !!drawing })
       const bounds = new core.LatLngBounds()
       for (const { tint, paths } of areas) {

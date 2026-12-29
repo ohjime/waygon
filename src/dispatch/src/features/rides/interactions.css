@@ -206,24 +206,6 @@
 .ow-book-foot button:enabled:hover {
   filter: brightness(0.94);
 }
-.ow-res-contacts {
-  gap: 4px;
-  overflow-wrap: anywhere;
-}
-.ow-history {
-  margin-top: 12px;
-  line-height: 1.5;
-}
-.ow-history summary {
-  color: var(--link);
-}
-.ow-history p {
-  margin: 6px 0;
-  color: var(--quiet);
-}
-.ow-history p::first-letter {
-  text-transform: uppercase;
-}
 .ow-drawer-message {
   display: flex;
   gap: 10px;

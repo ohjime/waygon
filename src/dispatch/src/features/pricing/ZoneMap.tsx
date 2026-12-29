@@ -1,69 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
-import type { Rule, Routing } from '../../core/repositories/operations.ts'
+import { GoogleMap, MapStatus } from '../../core/ui/GoogleMap.tsx'
+import type { Rule } from '../../core/repositories/operations.ts'
 import type { Area, Drawing } from '../../core/models/map.ts'
 import type { Point } from '../../core/models/rides.ts'
 import './zones.css'
 
-type Chart = ReturnType<Awaited<ReturnType<Routing['zones']>>>
 export type Region = NonNullable<Rule['data']['regions']>[number]
-type Props = { zones: Rule['data'][]; drawing?: Drawing; reset?: string; compact?: boolean; editing?: number }
-
-function GoogleZones({
-  areas,
-  drawing,
-  reset,
-  routing,
-  local,
-}: {
-  areas: Area[]
+type Props = {
+  zones: Rule['data'][]
   drawing?: Drawing
-  reset: string
-  routing: Routing
-  local: () => void
-}) {
-  const element = useRef<HTMLDivElement>(null)
-  const [chart, set] = useState<Chart>()
-  const [error, fail] = useState(false)
-  useEffect(() => {
-    let active = true
-    let instance: Chart | undefined
-    const el = element.current!
-    routing
-      .zones()
-      .then((create) => {
-        if (!active) return
-        instance = create(el)
-        set(instance)
-      })
-      .catch(() => {
-        if (active) fail(true)
-      })
-    return () => {
-      active = false
-      instance?.dispose()
-    }
-  }, [routing])
-  useEffect(() => {
-    try {
-      chart?.render(areas, drawing, reset)
-    } catch {
-      fail(true)
-    }
-  }, [chart, areas, drawing, reset])
-  return (
-    <div className="street-map" role="region" aria-label="Zone boundaries">
-      <div className="zone-google" ref={element} />
-      {error ? (
-        <button type="button" className="street-info" onClick={local}>
-          Google Maps unavailable · Use local map
-        </button>
-      ) : (
-        !chart && <span className="street-info">Loading map…</span>
-      )}
-    </div>
-  )
+  reset?: string
+  compact?: boolean
+  editing?: number
+  moveCenter?: (p: Point) => void
 }
 
 function circle(c: Point, meters: number) {
@@ -76,9 +27,8 @@ function circle(c: Point, meters: number) {
 }
 
 const colors = ['#2679ba', '#18895c', '#8257a2', '#ba5f2c', '#1495a4']
-export function ZoneMap({ zones, drawing, reset = '', compact = false, editing }: Props) {
-  const { operations, describe, routing } = useDesk()
-  const [useGoogle, enable] = useState(true)
+export function ZoneMap({ zones, drawing, reset = '', compact = false, editing, moveCenter }: Props) {
+  const { operations, describe, routing, localMaps } = useDesk()
   const [loaded, set] = useState<Record<string, Point[][]>>({})
   const [error, fail] = useState('')
   const [attempt, retry] = useState(0)
@@ -132,15 +82,15 @@ export function ZoneMap({ zones, drawing, reset = '', compact = false, editing }
     (areas.length + (editing !== undefined && editing < (zones[0]?.regions?.length ?? 0) ? 1 : 0))
   return (
     <div className="zone-map" data-drawing={!!drawing}>
-      {useGoogle && routing ? (
-        <GoogleZones
-          areas={areas}
-          reset={focus}
-          drawing={drawing}
-          routing={routing}
-          local={() => enable(false)}
+      {routing ? (
+        <GoogleMap
+          label="Zone boundaries"
+          className="zone-google"
+          load={routing.zones}
+          draw={(chart) => chart.render(areas, drawing, focus, moveCenter)}
+          caption={moveCenter ? 'Click to move the centre' : undefined}
         />
-      ) : (
+      ) : localMaps ? (
         <StreetMap
           areas={areas}
           drawing={drawing}
@@ -149,11 +99,8 @@ export function ZoneMap({ zones, drawing, reset = '', compact = false, editing }
           compact={compact}
           label="Zone boundaries"
         />
-      )}
-      {routing && !compact && (
-        <button type="button" className="zone-source" onClick={() => enable(!useGoogle)}>
-          {useGoogle ? 'Local map' : 'Google Maps'}
-        </button>
+      ) : (
+        <MapStatus label="Zone boundaries" />
       )}
       {postal && (
         <small className="zone-credit">Boundaries · Statistics Canada 2021 / U.S. Census 2020</small>

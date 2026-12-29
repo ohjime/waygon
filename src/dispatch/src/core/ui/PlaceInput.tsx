@@ -1,49 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { Stop } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
 import { useDesk } from './desk.tsx'
+import { useSuggestionMenu } from './useSuggestionMenu.ts'
 
 type Suggestion = { label: string; stop: Stop }
 type Lookup = { query: string; maps?: Routing; result: 'searching' | 'failed' | Suggestion[] }
-
-// The drawer scrolls separately from its footer. A phone keyboard can also
-// cover part of the drawer without changing the layout viewport.
-function usePlaceMenu(compact: boolean, result?: Lookup['result']) {
-  const menu = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const panel = menu.current
-    const form = panel?.closest('form')
-    if (!compact || !panel || !form) return
-    const viewport = window.visualViewport
-    const reveal = () => {
-      const bounds = form.getBoundingClientRect()
-      const top = Math.max(bounds.top, viewport?.offsetTop ?? 0)
-      const bottom = Math.min(bounds.bottom, viewport ? viewport.offsetTop + viewport.height : innerHeight)
-      // Leave room for the label and input above the scrollable choices.
-      const limit = Math.max(80, Math.min(235, bottom - top - 64))
-      panel.style.bottom = ''
-      panel.style.maxHeight = limit + 'px'
-      const overflow = panel.getBoundingClientRect().bottom + 6 - bottom
-      if (overflow <= 0) return
-      form.scrollTop += Math.ceil(overflow)
-      // A wide form may have no more scroll range above a soft keyboard.
-      const rect = panel.getBoundingClientRect()
-      if (rect.bottom <= bottom) return
-      const below = bottom - rect.top - 6
-      const above = panel.parentElement!.getBoundingClientRect().top - top - 6
-      if (above > below) panel.style.bottom = '100%'
-      panel.style.maxHeight = Math.max(80, Math.min(limit, Math.max(above, below))) + 'px'
-    }
-    reveal()
-    viewport?.addEventListener('resize', reveal)
-    viewport?.addEventListener('scroll', reveal)
-    return () => {
-      viewport?.removeEventListener('resize', reveal)
-      viewport?.removeEventListener('scroll', reveal)
-    }
-  }, [compact, result])
-  return menu
-}
 
 export function PlaceInput({
   label,
@@ -52,6 +14,7 @@ export function PlaceInput({
   placeholder,
   required,
   compact = false,
+  plain = false,
   maps,
 }: {
   label: string
@@ -60,9 +23,10 @@ export function PlaceInput({
   placeholder?: string
   required?: boolean
   compact?: boolean
+  plain?: boolean
   maps?: Routing
 }) {
-  const { operations } = useDesk()
+  const { operations, localMaps } = useDesk()
   const list = useId()
   const [query, search] = useState('')
   const [index, select] = useState(-1)
@@ -78,7 +42,7 @@ export function PlaceInput({
   }
   // A reload, opening a reservation or merely focusing a saved address
   // must never send that address to the provider.
-  const active = !composing && query.trim().length >= 3 && query === stop.address
+  const active = (!!maps || localMaps) && !composing && query.trim().length >= 3 && query === stop.address
   useEffect(() => {
     if (!active) return
     let valid = true
@@ -124,9 +88,9 @@ export function PlaceInput({
     change(s.stop)
     clear()
   }
-  // Maps configuration can arrive after the first local search.
+  // Discard results from a previous provider or query.
   const result = active && lookup?.query === query && lookup.maps === maps ? lookup.result : undefined
-  const menu = usePlaceMenu(compact, result)
+  const menu = useSuggestionMenu(compact, result)
   const places = Array.isArray(result) ? result : []
   const open = places.length > 0
   const hint = maps && linked && linked.id === stop.placeId ? linked.label : ''
@@ -146,8 +110,8 @@ export function PlaceInput({
     >
       <label className={compact ? 'ow-book-field' : 'desk-field'}>
         {label}
-        {stop.placeId && <span className="ow-pinned">Linked</span>}
-        {stop.point && (
+        {!plain && stop.placeId && <span className="ow-pinned">Linked</span>}
+        {!plain && stop.point && (
           <span aria-hidden="true" className="ow-pinned" title="Pin selected">
             ●
           </span>
@@ -204,8 +168,8 @@ export function PlaceInput({
           ) : result === 'failed' ? (
             <>
               <p role="status">
-                {maps
-                  ? 'Google search unavailable. Use the local map or enter an address.'
+                {maps && !plain
+                  ? 'Google search unavailable. Retry or enter an address.'
                   : 'Search unavailable. You can still enter an address.'}
               </p>
               <button

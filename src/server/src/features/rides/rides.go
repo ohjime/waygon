@@ -111,6 +111,7 @@ type Booking struct {
 	Pickup         string `json:"pickup" minLength:"1" maxLength:"300"`
 	Destination    string `json:"destination,omitempty" maxLength:"300"`
 	ExternalTripID string `json:"externalTripId,omitempty" maxLength:"100"`
+	BookingAgent   string `json:"bookingAgent,omitempty" maxLength:"120" doc:"Optional booking contact for Dispatch. Does not change the original bookedBy audit entry."`
 	Passengers     int    `json:"passengers" minimum:"1" maximum:"50"`
 	CustomerNotes  string `json:"customerNotes,omitempty" maxLength:"1500"`
 	DriverNotes    string `json:"driverNotes,omitempty" maxLength:"1500"`
@@ -182,6 +183,10 @@ type Delivery struct {
 	ReceivedAt *time.Time `json:"receivedAt,omitempty"`
 }
 type RideEvent struct {
+	Version    int       `json:"version"`
+	Author     string    `json:"author,omitempty"`
+	Role       string    `json:"role,omitempty"`
+	Fields     []string  `json:"fields" nullable:"false" doc:"Names of changed fields. Values are not logged."`
 	Action     string    `json:"action"`
 	OccurredAt time.Time `json:"occurredAt"`
 	RecordedAt time.Time `json:"recordedAt"`

@@ -1160,11 +1160,16 @@ export interface components {
         Attempt: {
             /** Format: int64 */
             attempts: number;
+            /** Format: date-time */
+            changedAt: string;
             channel: string;
             /** Format: date-time */
             created: string;
+            /** @description Delivery state changes in recorded order. */
+            events?: components["schemas"]["DeliveryEvent"][];
             id: string;
             purpose: string;
+            requestedBy?: string;
             state: string;
             /** Format: int64 */
             version: number;
@@ -1256,6 +1261,8 @@ export interface components {
         Booking: {
             accountId?: string;
             answers?: components["schemas"]["Answer"][];
+            /** @description Optional booking contact for Dispatch. Does not change the original bookedBy audit entry. */
+            bookingAgent?: string;
             coupon?: string;
             customerId?: string;
             customerNotes?: string;
@@ -1307,6 +1314,8 @@ export interface components {
             logo?: string;
         };
         CancelRide: {
+            /** @description Move to Archived in the same transaction as cancellation. */
+            archive?: boolean;
             confirm: boolean;
             requestId: string;
             /** Format: int64 */
@@ -1444,6 +1453,11 @@ export interface components {
             /** Format: date-time */
             receivedAt?: string;
             rideId: string;
+        };
+        DeliveryEvent: {
+            /** Format: date-time */
+            recordedAt: string;
+            state: string;
         };
         DeviceRegistration: {
             driverId: string;
@@ -1657,6 +1671,8 @@ export interface components {
             phone: string;
             phoneOptional?: boolean;
             reportZone?: string;
+            /** @description Opt into the Edmonton development maps and address index across Dispatch. Google Maps is the default. */
+            useLocalMaps?: boolean;
             /** Format: int64 */
             version: number;
         };
@@ -2257,10 +2273,16 @@ export interface components {
         };
         RideEvent: {
             action: string;
+            author?: string;
+            /** @description Names of changed fields. Values are not logged. */
+            fields: string[];
             /** Format: date-time */
             occurredAt: string;
             /** Format: date-time */
             recordedAt: string;
+            role?: string;
+            /** Format: int64 */
+            version: number;
         };
         RideInput: {
             /** @enum {string} */

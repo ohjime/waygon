@@ -41,6 +41,10 @@ func TestFleetPolicyAndForceOffline(t *testing.T) {
 	db := testDatabase(t)
 	web, d := account(t, db, "dispatch"), account(t, db, "D1")
 	c := web.settings(t)
+	if c.UseLocalMaps {
+		t.Fatal("the default must respect the configured map provider")
+	}
+	c.UseLocalMaps = true
 	c.Permissions.RadiusKm = 1
 	c.Permissions.ViewDestination = true
 	web.configure(t, c)
@@ -67,6 +71,9 @@ func TestFleetPolicyAndForceOffline(t *testing.T) {
 		t.Fatal("pinned preview")
 	}
 	c = web.settings(t)
+	if !c.UseLocalMaps {
+		t.Fatal("local Dispatch map preference was lost")
+	}
 	c.Permissions.AcceptJobs = false
 	web.configure(t, c)
 	d.call(t, "POST", claim, revision(1), 422)
@@ -384,8 +391,13 @@ func TestConversationReassignmentAndDriverHistory(t *testing.T) {
 	d2.call(t, "POST", phone+"/actions", edit, 422)
 	edit.Action = "update"
 	edit.Destination = "Community centre"
+	edit.Notes = "Updated driver notes"
 	edit.Stops = []core.Stop{{Address: "East gate"}}
 	d2.call(t, "POST", phone+"/actions", edit, 200)
+	event := web.details(t, id).Events[2]
+	if event.Role != "Driver" || event.Author != "D2" || event.Action != "driver_updated" || strings.Join(event.Fields, ",") != "Stops,Destination,Driver notes" {
+		t.Fatalf("unexpected ride history for %s %s: %s %v", event.Role, event.Author, event.Action, event.Fields)
+	}
 	for i, step := range []string{"en_route", "arrived", "in_progress"} {
 		d2.call(t, "POST", phone+"/progress", rides.AdvanceRide{Revision: revision(3 + i), Progress: step, OccurredAt: time.Now().UTC()}, 200)
 	}

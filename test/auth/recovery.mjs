@@ -156,7 +156,7 @@ export async function checkNotificationRetry(context, id) {
   await button(p, id).click()
   const reservation = dialog(p, 'Reservation')
   await button(reservation, /^Actions/).click()
-  await button(reservation, 'Passenger confirmation').click()
+  await button(reservation, 'Notifications').click()
   const preview = dialog(p, /Passenger confirmation/)
   const consent = preview.getByRole('checkbox', { name: /verified this recipient/ })
   const queue = button(preview, 'Queue delivery')

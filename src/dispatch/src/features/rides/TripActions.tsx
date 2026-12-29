@@ -1,7 +1,7 @@
 import type { Reservation, Progress } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { Confirm } from '../../core/ui/Status.tsx'
-import { GuestContact } from './NotifyGuest.tsx'
+import { GuestContact, type NotificationHistory } from './NotifyGuest.tsx'
 import { CloseBill } from './CloseBill.tsx'
 import { Conversation } from './Conversation.tsx'
 import { progressLabel } from './format.ts'
@@ -20,18 +20,20 @@ export function nextStage(ride: Reservation) {
 export type Action = { type: 'progress' | 'bill' | 'messages' | 'notify' | 'archive'; ride: Reservation }
 export function TripActions({
   action,
+  history,
   blocked,
   close,
   done,
 }: {
   action: Action
+  history: NotificationHistory
   blocked?: string
   close: () => void
   done: () => void
 }) {
   const { operations } = useDesk()
   const { type, ride } = action
-  if (type === 'notify') return <GuestContact ride={ride} blocked={blocked} close={close} />
+  if (type === 'notify') return <GuestContact ride={ride} history={history} blocked={blocked} close={close} />
   if (type === 'messages') return <Conversation ride={ride} blocked={blocked} close={close} />
   if (type === 'bill') return <CloseBill ride={ride} blocked={blocked} close={close} done={done} />
   if (type === 'archive') {

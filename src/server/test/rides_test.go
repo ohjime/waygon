@@ -467,3 +467,57 @@ func TestCancelAgainstClaimOrProgress(t *testing.T) {
 		t.Fatalf("inconsistent outcome: canceled %d, driver %d, state %s", canceled, changed, r.Progress)
 	}
 }
+
+func TestReservationAuditAndSoftDelete(t *testing.T) {
+	db := testDatabase(t)
+	office, agent, driver := account(t, db, "dispatch"), account(t, db, "desk"), account(t, db, "D1")
+	b := guestBooking("")
+	id := office.book(t, b)
+	path := dispatchPath + "/" + id
+	// Existing rows predate the display-name snapshot. Do not expose subjects
+	// or infer that the person who booked a ride made all subsequent changes.
+	if _, err := db.Exec("UPDATE ride_events SET author=NULL,actor_role=NULL WHERE ride_id=$1", id); err != nil {
+		t.Fatal(err)
+	}
+	booking := office.details(t, id).Booking
+	booking.BookingAgent = " Sample Agent "
+	booking.InternalNotes = "Private test"
+	update := rides.UpdateRide{Revision: revision(1), Booking: booking, DriverID: driver.id}
+	for range 2 {
+		agent.call(t, "PUT", path, update, 200)
+	}
+	update.Revision = revision(1)
+	office.call(t, "PUT", path, update, 409)
+	got := office.details(t, id)
+	if got.BookedBy != "dispatch" || got.Booking.BookingAgent != "Sample Agent" || len(got.Events) != 2 || got.Events[0].Author != got.BookedBy {
+		t.Fatal("booking attribution, contact or revision count changed")
+	}
+	edit := got.Events[1]
+	if edit.Version != 2 || edit.Author != "desk" || edit.Role != "Dispatch" || strings.Join(edit.Fields, ",") != "Booking agent,Internal notes,Driver" {
+		t.Fatal("missing author or changed fields")
+	}
+	events, _ := json.Marshal(got.Events)
+	for _, text := range []string{"account-desk", "Private test", "Sample Agent", booking.Guest.Phone, booking.Pickup, update.RequestID} {
+		if bytes.Contains(events, []byte(text)) {
+			t.Fatal("audit projection contains private values")
+		}
+	}
+	if bytes.Contains(driver.call(t, "GET", workPath, nil, 200), []byte("Sample Agent")) {
+		t.Fatal("driver received the booking agent")
+	}
+	remove := rides.CancelRide{Revision: revision(2), Archive: true}
+	office.call(t, "POST", path+"/cancel", remove, 422)
+	remove.Confirm = true
+	for range 2 {
+		office.call(t, "POST", path+"/cancel", remove, 200)
+	}
+	got = office.details(t, id)
+	if !got.Archived || got.Progress != "canceled" || got.Billing != "void" || len(got.Events) != 3 || got.Events[2].Action != "deleted" || got.Deliveries[0].Kind != "canceled" {
+		t.Fatal("soft delete must cancel, notify the driver and retain one audit event")
+	}
+	office.call(t, "POST", path+"/archive", rides.ArchiveRide{Revision: revision(3), Confirm: true}, 200)
+	got = office.details(t, id)
+	if got.Archived || got.Progress != "canceled" || got.Billing != "void" || got.Events[3].Action != "restored" {
+		t.Fatal("restore reopened a trip or lost its audit history")
+	}
+}

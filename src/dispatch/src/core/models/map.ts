@@ -9,6 +9,7 @@ export type MapPin = {
   text: string
   title: string
   color?: string
+  stop?: boolean
   vehicle?: 'available' | 'busy' | 'last'
 }
 
@@ -112,13 +113,18 @@ export function bar(scale: number) {
 }
 
 export type RouteLocation = Point | { placeId: string }
+export function stopLocation(stop: Stop): RouteLocation | null {
+  if (stop.placeId) return { placeId: stop.placeId }
+  if (stop.point) return { latitude: stop.point.latitude, longitude: stop.point.longitude }
+  return null
+}
 export function routeLocations(stops: Stop[]): RouteLocation[] | null {
   if (stops.length < 2) return null
   const result: RouteLocation[] = []
   for (const stop of stops) {
-    if (stop.placeId) result.push({ placeId: stop.placeId })
-    else if (stop.point) result.push({ latitude: stop.point.latitude, longitude: stop.point.longitude })
-    else return null
+    const location = stopLocation(stop)
+    if (!location) return null
+    result.push(location)
   }
   return result
 }
