@@ -1,0 +1,320 @@
+import { mockPolicy } from '../src/core/clients/mockRides'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { act, fireEvent, render, screen } from '@testing-library/react-native'
+import { ActionSheetIOS, Appearance, Platform, type ActionSheetIOSOptions } from 'react-native'
+import { App } from '../src/app/App'
+import { createRepositories } from '../src/app/bootstrap'
+import { edmontonTime } from '../src/core/models/pickup'
+import type { Work } from '../src/core/models/rides'
+import { sections } from '../src/features/rides/RideBoard'
+import { createShift } from '../src/features/rides/shift'
+import { covered, fit, project } from '../src/features/rides/map/LocalMap'
+import { pinLift } from '../src/features/rides/map/Markers'
+import { mapProvider } from '../src/features/rides/map/TripMap'
+import * as Location from 'expo-location'
+import { signedIn } from './rideFixtures'
+import { advance, back, button } from './driverUI'
+
+jest.mock(
+  'react-native-safe-area-context',
+  () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
+)
+jest.mock('expo-constants', () => ({ expoConfig: { version: '0.4.0' } }))
+
+afterEach(async () => {
+  jest.restoreAllMocks()
+  await AsyncStorage.clear()
+  jest.clearAllMocks()
+})
+
+const press = async (text: string) => fireEvent.press(await screen.findByText(text))
+
+async function board(change?: (work: Work) => void) {
+  const send = await signedIn()
+  const calls = jest.fn(async (path: string, options: RequestInit) => {
+    const original = await send(path, options)
+    if (!change || !path.endsWith('/work')) return original
+    const work = await original.json()
+    if (work.online) change(work)
+    return new Response(JSON.stringify(work))
+  })
+  const connect = () => createRepositories('local', calls)
+  await render(<App startMode="local" connect={connect} />)
+  await press('Go online')
+  return calls
+}
+
+test('only open jobs move at Edmonton midnight, including across both daylight saving offsets', () => {
+  const empty = createShift(createRepositories('mock').rides).snapshot()
+  const example = { id: 'R1', version: 1, service: 'Van', passengers: 2, pickup: 'Plaza' }
+  for (const [day, zone] of [
+    ['2026-07-11', '-06:00'],
+    ['2026-12-30', '-07:00'],
+  ]) {
+    const job = { ...example, pickupAt: day + 'T00:00:00' + zone }
+    const at = Date.parse(job.pickupAt)
+    const state = { ...empty, available: [job], permissions: { ...mockPolicy } }
+    expect(edmontonTime(at).date).toBe(day)
+    expect(sections(state, 'Future', at - 1)[0].data).toEqual([job])
+    expect(sections(state, 'Available', at - 1)).toEqual([])
+    expect(sections(state, 'Future', at)).toEqual([])
+    expect(sections(state, 'Available', at)[0].data).toEqual([job])
+    state.permissions.viewJobs = false
+    expect(sections(state, 'Available', at)).toEqual([])
+    expect(sections(state, 'Future', at - 1)).toEqual([])
+  }
+})
+
+test('system, light and dark take effect in the open sheet and only the preference is saved', async () => {
+  const set = jest.spyOn(Appearance, 'setColorScheme')
+  await AsyncStorage.setItem('waygon.appearance.v1', 'dark')
+  const send = await signedIn()
+  await render(<App startMode="local" connect={() => createRepositories('local', send)} />)
+  await button('Settings')
+  await press('Appearance')
+  expect(screen.getByLabelText('Dark').props.accessibilityState.checked).toBe(true)
+  await button('Light')
+  expect(set).toHaveBeenLastCalledWith('light')
+  expect(await AsyncStorage.getItem('waygon.appearance.v1')).toBe('light')
+  await button('System')
+  expect(set).toHaveBeenLastCalledWith('auto')
+  expect(await AsyncStorage.getAllKeys()).toEqual(['waygon.appearance.v1'])
+})
+
+test('a later job is redacted until claimed, stays in My Rides and reaches its intermediate stop', async () => {
+  await board()
+  await press('Future')
+  expect(screen.queryByText('Orchard Plaza')).toBeNull()
+  await press('Hilltop Centre')
+  expect(screen.queryByText('Westlake Clinic')).toBeNull()
+  expect(screen.queryByLabelText('Call rider')).toBeNull()
+  await press('Claim job')
+  await press('Confirm claim')
+  expect(await screen.findByLabelText('Show ride details')).toBeTruthy()
+  await back()
+  expect(screen.getByRole('tab', { name: 'My Rides', selected: true })).toBeTruthy()
+  await press('Sam Rivera')
+  await advance('Mark en route')
+  await advance('Mark arrived')
+  await advance('Start trip')
+  expect(screen.queryByLabelText('Complete trip')).toBeNull()
+  await press('Complete stop 1')
+  await press('Confirm stop')
+  expect(await screen.findByLabelText('Complete trip')).toBeTruthy()
+})
+
+test('a tap is only a review and skipping en route follows fleet policy', async () => {
+  jest.replaceProperty(mockPolicy, 'markEnRoute', false)
+  const calls = await board()
+  await press('Northview Centre')
+  expect(screen.queryByLabelText('Mark en route')).toBeNull()
+  await button('Mark arrived')
+  await press('Go back')
+  expect(calls.mock.calls.some(([path]) => path.endsWith('/progress'))).toBe(false)
+  await advance('Mark arrived')
+  expect(await screen.findByLabelText('Start trip')).toBeTruthy()
+  expect(calls.mock.calls.filter(([path]) => path.endsWith('/progress'))).toHaveLength(1)
+})
+
+test('a withdrawn assignment immediately closes the ride and its draft message', async () => {
+  let remove = false
+  await board((work) => {
+    if (!remove) return
+    work.mine = []
+    work.notices = [{ id: 'gone', rideId: 'RES-OW1001', kind: 'removed' }]
+  })
+  await press('Northview Centre')
+  await button('Message dispatch')
+  await fireEvent.changeText(screen.getByLabelText('Message to dispatch'), 'Still here')
+  remove = true
+  await button('Refresh')
+  expect(await screen.findByText('No longer assigned to you · RES-OW1001')).toBeTruthy()
+  expect(screen.queryByDisplayValue('Still here')).toBeNull()
+  expect(screen.queryByText('Casey Ellis')).toBeNull()
+  expect(screen.queryByLabelText('Ride options')).toBeNull()
+})
+
+test('a newly visible job has an in-app notice and losing permission closes its preview', async () => {
+  let phase = 0
+  await board((work) => {
+    if (!phase) work.available = []
+    if (phase === 2) work.permissions.viewJobs = false
+  })
+  expect(screen.queryByText('New ride available')).toBeNull()
+  phase = 1
+  await button('Refresh')
+  await press('New ride available')
+  expect(await screen.findByText('Available ride')).toBeTruthy()
+  phase = 2
+  await button('Refresh')
+  expect(screen.queryByText('Available ride')).toBeNull()
+  expect(screen.queryByText('Available')).toBeNull()
+  expect(screen.queryByText('Future')).toBeNull()
+  expect(screen.queryByText('Orchard Plaza')).toBeNull()
+})
+
+test('native iOS ride options require a separate confirmation before releasing an assignment', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
+  let menu: ActionSheetIOSOptions | undefined
+  let choose: ((index: number) => void) | undefined
+  jest.spyOn(ActionSheetIOS, 'showActionSheetWithOptions').mockImplementation((options, select) => {
+    menu = options
+    choose = select
+  })
+  const calls = await board()
+  await press('Northview Centre')
+  await button('Ride options')
+  expect(menu?.options).toContain('Release ride')
+  expect(menu?.destructiveButtonIndex).toBe(menu?.options.indexOf('Cancel ride'))
+  await act(() => choose!(menu!.options.indexOf('Release ride')))
+  expect(calls.mock.calls.some(([path]) => path.endsWith('/actions'))).toBe(false)
+  await press('Confirm release')
+  expect(await screen.findByText(/RES-OW1001 · Ride released/)).toBeTruthy()
+  expect(screen.queryByText('Casey Ellis')).toBeNull()
+})
+
+test('ratings are Dispatch feedback, not the rating given by the driver', async () => {
+  await board()
+  await button('Settings')
+  await press('Ratings')
+  expect(await screen.findByLabelText('5 out of 5 stars')).toBeTruthy()
+  expect(screen.getByText('Arrived on time.')).toBeTruthy()
+  expect(screen.queryByText('Rate ride')).toBeNull()
+})
+
+test('the offline preview has real local coverage and does not invent out-of-region pins', () => {
+  expect(covered({ latitude: 53.5436, longitude: -113.4896 })).toBe(true)
+  expect(covered({ latitude: 53.30975, longitude: -113.58192 })).toBe(true)
+  expect(covered({ latitude: 0, longitude: 0 })).toBe(false)
+})
+
+test('only configured native builds use Google, and Mock never requests map tiles', () => {
+  for (const platform of ['ios', 'android'] as const) {
+    expect(mapProvider(true, platform, true, { android: true, ios: true })).toBe('offline')
+    expect(mapProvider(false, platform, false, { [platform]: true })).toBe('google')
+  }
+  expect(mapProvider(false, 'ios', false, { android: true })).toBe('apple')
+  expect(mapProvider(false, 'android', false, { ios: true })).toBe('offline')
+  expect(mapProvider(false, 'android', true, {})).toBe('google')
+  expect(mapProvider(false, 'ios', true, {})).toBe('apple')
+})
+
+test('car and hailing rider fit clear of the badge row, including after a long pickup approach', () => {
+  const pickup = { latitude: 53.5436, longitude: -113.4896 }
+  for (const driver of [
+    { latitude: 53.5376, longitude: -113.5042 },
+    { latitude: 53.61, longitude: -113.47 },
+    pickup,
+  ]) {
+    for (const size of [
+      { width: 412, height: 450 },
+      { width: 320, height: 240 },
+    ]) {
+      const camera = fit(pickup, driver, size, 90)
+      for (const point of [driver, pickup]) {
+        const offset = project(point)
+        const x = (offset.x - camera.x) / camera.resolution + size.width / 2
+        const y = (offset.y - camera.y) / camera.resolution + size.height / 2
+        expect(x).toBeGreaterThan(42)
+        expect(x).toBeLessThan(size.width - 75)
+        expect(y).toBeGreaterThan(85)
+        expect(y).toBeLessThan(size.height - 85)
+      }
+    }
+  }
+})
+
+test('the hailing rider stays readable as the car reaches or passes underneath the pickup', () => {
+  expect(pinLift(150, -30)).toBe(0)
+  expect(pinLift(0, 50)).toBe(0)
+  for (const x of [-32, 0, 32]) {
+    for (let y = -95; y <= 50; y++) {
+      const lift = pinLift(x, y)
+      expect(Math.hypot(x, y + 32 + lift)).toBeGreaterThanOrEqual(45)
+    }
+  }
+})
+
+test('a short map at 200% text size keeps both markers above the measured badge area', () => {
+  const pickup = { latitude: 53.5436, longitude: -113.4896 }
+  const size = { width: 320, height: 227 }
+  const bottom = 106
+  for (const driver of [
+    { latitude: 53.5376, longitude: -113.5042 },
+    { latitude: 53.61, longitude: -113.47 },
+    pickup,
+  ]) {
+    const camera = fit(pickup, driver, size, bottom)
+    const [car, rider] = [driver, pickup].map((point) => ({
+      x: (project(point).x - camera.x) / camera.resolution + size.width / 2,
+      y: (project(point).y - camera.y) / camera.resolution + size.height / 2,
+    }))
+    const lift = pinLift(car.x - rider.x, car.y - rider.y)
+    expect(car.y + 27).toBeLessThanOrEqual(size.height - bottom + 0.5)
+    expect(rider.y).toBeLessThan(size.height - bottom)
+    expect(rider.y - 54 - lift).toBeGreaterThan(0)
+    for (const marker of [rider, car]) {
+      expect(marker.x).toBeGreaterThan(141)
+      expect(marker.x).toBeLessThan(235)
+    }
+  }
+})
+
+test('a pickup is visible without permission, and Show me can be declined without blocking the ride', async () => {
+  await board()
+  await press('Northview Centre')
+  expect(await screen.findByLabelText('Pickup location')).toBeTruthy()
+  expect(screen.queryByLabelText('Your location')).toBeNull()
+  expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
+  await button('Show my location')
+  expect(await screen.findByLabelText('Location settings')).toBeTruthy()
+  expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1)
+  expect(Location.watchPositionAsync).not.toHaveBeenCalled()
+  await advance('Mark en route')
+  expect(await screen.findByLabelText('Pickup location')).toBeTruthy()
+})
+
+test('map-only GPS shows the driver through arrival, follows the next target and never publishes a fix', async () => {
+  const permission = { granted: true } as Location.LocationPermissionResponse
+  jest.mocked(Location.getForegroundPermissionsAsync).mockResolvedValueOnce(permission)
+  const remove = jest.fn()
+  jest.mocked(Location.watchPositionAsync).mockImplementationOnce(async (_, onPosition) => {
+    onPosition({
+      coords: { latitude: 53.5376, longitude: -113.5042 },
+      timestamp: Date.now(),
+    } as Location.LocationObject)
+    return { remove }
+  })
+  const calls = await board()
+  expect(Location.getForegroundPermissionsAsync).not.toHaveBeenCalled()
+  await press('Northview Centre')
+  expect(await screen.findByLabelText('Your location')).toBeTruthy()
+  expect(screen.getByLabelText('Pickup location')).toBeTruthy()
+  expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
+  await advance('Mark en route')
+  await advance('Mark arrived')
+  expect(await screen.findByLabelText('Pickup location')).toBeTruthy()
+  await advance('Start trip')
+  expect(await screen.findByLabelText('Drop-off location')).toBeTruthy()
+  expect(screen.getByLabelText('Your location')).toBeTruthy()
+  await back()
+  expect(remove).toHaveBeenCalledTimes(1)
+  for (const [path, options] of calls.mock.calls) {
+    if (!path.endsWith('/presence')) continue
+    const body = JSON.parse(String(options.body))
+    expect(body.clearLocation).toBe(true)
+    expect(body.location).toBeUndefined()
+    expect(body.rememberLocation).toBeUndefined()
+  }
+})
+
+test('an address without coordinates offers directions but never starts a location watch', async () => {
+  await board((work) => {
+    delete work.mine[0].pickupPoint
+  })
+  await press('Northview Centre')
+  expect(await screen.findByLabelText('Navigate')).toBeTruthy()
+  expect(screen.queryByLabelText('Recenter map')).toBeNull()
+  expect(Location.getForegroundPermissionsAsync).not.toHaveBeenCalled()
+  expect(Location.watchPositionAsync).not.toHaveBeenCalled()
+})

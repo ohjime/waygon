@@ -5,7 +5,7 @@ import { RideFailure } from '../../core/models/rides'
 import { describe } from '../../core/models/failure'
 import { Action, Problem } from '../../core/ui/controls'
 import { useRead } from '../../core/ui/useRequest'
-import { styles } from '../../core/ui/styles'
+import { useStyles } from '../../core/ui/styles'
 
 type Props = { repository: DriverRepository; driverId?: string; expire: () => void; refresh: () => void }
 
@@ -122,6 +122,7 @@ export function useAlerts({ repository, driverId, expire, refresh }: Props) {
 }
 
 export function Push({ alerts: a }: { alerts: ReturnType<typeof useAlerts> }) {
+  const styles = useStyles()
   return (
     <View style={styles.options}>
       <Text style={styles.title}>Push notifications</Text>

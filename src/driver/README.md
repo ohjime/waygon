@@ -14,7 +14,7 @@ Run from the repository root. On the Mac and iPhone, use the same Expo account a
 | **Local** | `make driver MODE=local` | Starts the Mac API and sends requests through Metro. Approve on the Mac |
 | **Production** | `make driver MODE=production` | Calls [api.waygon.dev](https://api.waygon.dev/) directly. Use private sign-in or manual approval |
 
-Change the selection on the sign-in screen. Sign out to switch from Home. When switching from Mock to Local, run `make server` in another terminal if necessary and tap **Retry**. Each switch creates a new set of repositories and discards the previous view. A session belongs to its original server. A release build starts in Production and hides the selector. The QR code still needs a connection to Metro when using Expo Go, even if the API is remote.
+Change the selection on the sign-in screen. Open **Settings** and sign out to switch from the ride board. When switching from Mock to Local, run `make server` in another terminal if necessary and tap **Retry**. Each switch creates a new set of repositories and discards the previous view. A session belongs to its original server. A release build starts in Production and hides the selector. The QR code still needs a connection to Metro when using Expo Go, even if the API is remote.
 
 ## Sign in
 
@@ -28,15 +28,48 @@ The [Android module](modules/waygon-sign-in/) requests an [ephemeral Custom Tab]
 
 A shift refresh validates your session. Off shift, returning to the foreground also checks it. Activity on Home can trigger another check after five minutes. A temporary network failure leaves an open session in place, with a retry on later use. Keycloak's idle timeout is 30 minutes and Waygon requires a fresh sign-in after eight hours. The app sends no background keep-alives to bypass those limits.
 
+## Ride board and appearance
+
+Open the gear in the upper left for **Settings**. Tap your profile to change contact details or choose a vehicle. **Ride history** shows service, reservation, date and the authorized amounts. The history API omits passenger contacts and street addresses. **Ratings** shows feedback received from Dispatch. A driver can rate a completed ride separately. Account deletion is managed by the fleet administrator.
+
+In **Settings → Appearance**, **System** follows the device by default. **Light** and **Dark** override it. Connected modes remember only the preference on the phone. Mock keeps it in memory. The app uses the system text size, safe areas and platform symbols. On supported iPhones, floating map controls use [Liquid Glass](https://docs.expo.dev/versions/latest/sdk/glass-effect/) unless Reduce Transparency is enabled. Other devices show solid controls.
+
 ## Work a shift
 
-1. **Go online** with the app open. The first successful connection creates the roster entry that Dispatch can assign to. **My rides** shows direct assignments and claimed rides. **Available** shows the fields permitted by the fleet. Destination visibility, job acceptance, proximity and lead time are configurable. Choose **Claim job** and **Confirm claim** while connected. A competing driver may win, in which case the list refreshes.
-2. Use **Mark en route**, **Mark arrived**, **Start trip** and **Complete trip** in order. Pickup labels use Edmonton time. Finish intermediate stops in order. A completed ride stays in **My rides** until billing closes. A cash confirmation records money already collected. Invoice adds the charge for invoicing and External records a handoff. Route edits flag the fare for Dispatch review.
-3. **Refresh** fetches current work. Automatic checks run every 12 seconds in the foreground and on return. The next heartbeat acknowledges notices the app loaded. Dismissing an update only hides the local banner. Open **Messages** to talk to Dispatch. Configured native builds can register for Firebase updates in **My profile**. Foreground refresh continues even if notifications are unavailable.
-4. **Share location** is optional. Only a button press requests permission. A denial leaves rides usable. The app pauses its watch in the background and asks Go to clear the live fix. Loss of signal can delay clearing. Starting with 0.2.0, sharing also saves the most recent sample for Dispatch. After sharing stops, the fix expires or the shift ends, the map shows that point in gray with its timestamp. A new shared fix replaces it. Suspension erases it. A historical fix never makes a driver eligible to claim a nearby job. Mock supplies a fictional fix without requesting permission.
-5. **Go offline** ends availability. **Sign out** also ends the session. If the phone disappears, Go treats the driver as offline after 45 seconds. Allow for the next Dispatch refresh. A confirmed heartbeat timeout reconnects on refresh. Losing permission during a claim, progress update or closure clears the screen immediately. Unsent steps remain scoped to their original account.
+1. **Go online** with the app open. The first successful connection creates the roster entry that Dispatch can assign to. **My Rides** groups all assignments by pickup date. **Available** includes unclaimed pickups through today and **Future** includes later openings. Dates and countdowns use Edmonton time. Fleet rules control job visibility, destination visibility, acceptance, proximity and lead time. Choose **Claim job** and **Confirm claim** while connected. If another driver claims it first, the list refreshes.
+2. Open an assignment. Tap the note to dismiss it. Pull up the rider panel or tap the rider name to see the itinerary, service, notes and authorized fare information. The chat bubble opens the private thread with **Dispatch**. The phone button opens the rider’s number in the dialer. Mock keeps calls and navigation inside the app. The overflow menu includes permitted edits, release and cancellation, each with a separate review.
+3. Slide the bottom handle to record **Mark en route**, **Mark arrived**, **Start trip** and **Complete trip**. The fleet can skip the en route step. A tap or screen reader activation opens a separate confirmation. Complete intermediate stops in order. The finished ride stays in **My Rides** until billing closes. A cash confirmation records money already collected. Invoice adds the charge for invoicing and External records a handoff. Route edits flag the fare for Dispatch review.
+4. Pull down or use **Refresh** for current work. Driver also checks every 12 seconds in the foreground and on return. The next heartbeat acknowledges notices the app loaded. Dismissing an update only hides the local banner. New openings can appear in the app without enabling any outbound channel. If an assignment is withdrawn, the ride, map and conversation close.
+5. **Go offline** ends availability after confirmation. **Sign out** in Settings also ends the session. After 45 seconds without a heartbeat, Go marks the driver offline. Allow for the next Dispatch refresh. A confirmed heartbeat timeout reconnects on refresh. Losing permission during a claim, progress update or closure clears the screen immediately. Unsent steps remain scoped to their original account.
 
-In **My profile**, drivers with a staff-managed email address can opt in to assignment and pickup email. Reminders also require the reminder preference. The fleet needs to enable email separately. Changing the staff email or suspending the driver clears that consent.
+**Settings → Ride reminders** contains the existing reminder, email consent and device notification controls. A staff-managed email can receive assignment notices only when the driver opts in and the fleet enables delivery. Changing the staff email or suspending the driver clears consent.
+
+## Maps and location
+
+The green hailing rider marks the pickup through arrival. Starting the ride changes the target to the next stop or drop-off. The blue car shows the phone's current foreground fix. The map frames both points, leaving space for the pickup and distance badges. Pan or zoom to inspect the streets. Recenter restores automatic framing. The distance is the trip estimate from Dispatch. Driver does not calculate a route or estimate driving time from GPS.
+
+**Show me** requests foreground permission if needed. With permission, opening a mapped ride starts the local watch. Closing the ride, leaving the foreground or losing the fix clears the local marker. No GPS is needed to use the other ride controls. Mock uses a fictional location and makes no permission request.
+
+**Share location** on the board is a separate opt-in. While sharing, Dispatch receives updates from the same foreground watch. Sharing pauses in the background and the app asks Go to clear the live fix. Loss of signal can delay clearing. Dispatch keeps a gray last-known point with its timestamp until replaced or erased by suspension. This historical fix never qualifies the driver for a nearby job.
+
+**Settings → Directions** selects the external app for **Navigate**. It can use Google Maps, Waze or the platform default independently of the embedded map. For an address without coordinates or outside offline coverage, the ride shows the address and directions action instead of guessing a pin.
+
+### Embedded providers
+
+| Runtime | Ride preview |
+| --- | --- |
+| Mock | Bundled Edmonton-area street map, including the airport |
+| Expo Go, connected | Apple Maps on iOS and Google Maps on Android |
+| Native build, connected | Google Maps when built with a platform-specific Maps SDK key. Otherwise Apple Maps on iOS and the bundled map on Android |
+
+For the [Google Maps native SDK setup](https://docs.expo.dev/versions/latest/sdk/map-view/), use separate restricted client keys for the Android package plus signing certificate SHA-1 and the iOS bundle ID. Both app IDs are `com.openwagon.mobile`. Keep these files private and outside the repository. Do not reuse Dispatch browser or server credentials.
+
+* The signed Android build reads the optional `~/.local/share/waygon/android/maps.key` with mode 0600. Its contents are included in the build input checksum. The verifier checks the native manifest and the absence of this key from the JavaScript bundle.
+* Other native prebuilds accept `WAYGON_MAPS_ANDROID` and `WAYGON_MAPS_IOS` as absolute paths to the corresponding key files. The public Expo configuration receives only capability flags. A change requires a new native build. A native client key is present in the app binary and needs application and SDK restrictions.
+
+[The offline map generator](dev/local-map.py) rebuilds the bundled overview and street grid from public geometry. It omits house numbers and uses no Google tiles, fleet data or customer records. The generator is optional for builds. The local map contains information licensed under the [Open Government Licence – City of Edmonton](https://data.edmonton.ca/stories/s/City-of-Edmonton-Open-Data-Terms-of-Use/msh8-if28/). Adapted from Statistics Canada, [National Road Network, Alberta](https://open.canada.ca/data/en/dataset/3d282116-e556-400c-9306-ca1a3cada77f), edition 17.0 (2024). This does not constitute an endorsement by Statistics Canada of this product. See the [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/terms-conditions/open-licence).
+
+## Vehicles and fares
 
 Service levels can limit vehicle types and require equipment such as wheelchair access. Select a matching vehicle before starting the shift. At close, enter the meter reading and confirm passengers when required. If the passenger count changed or the price needs an override outside your permissions, have Dispatch review the ride. Editable surcharges appear separately from fixed fees.
 

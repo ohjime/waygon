@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { AppState, Linking, type AppStateStatus } from 'react-native'
+import { AppState, Linking, Platform, type AppStateStatus } from 'react-native'
 import { act, render, fireEvent, screen, renderHook } from '@testing-library/react-native'
 import * as Location from 'expo-location'
 import { App } from '../src/app/App'
@@ -15,6 +15,7 @@ import { DeviceLogin } from '../src/features/auth/DeviceLogin'
 import { useAlerts } from '../src/features/account/Push'
 import { useWrite, useRead } from '../src/core/ui/useRequest'
 import { RideFailure } from '../src/core/models/rides'
+import { advance, button, back } from './driverUI'
 import { signal, signedIn } from './rideFixtures'
 
 jest.mock(
@@ -108,7 +109,7 @@ test('Driver keeps a device code over a transient failure and respects slow down
 test('a parked driver gets a new sample, never a fresh timestamp attached to a cached fix', async () => {
   jest.useFakeTimers()
   const permission = { granted: true } as Location.LocationPermissionResponse
-  jest.mocked(Location.getForegroundPermissionsAsync).mockResolvedValue(permission)
+  jest.mocked(Location.getForegroundPermissionsAsync).mockResolvedValueOnce(permission).mockResolvedValueOnce(permission).mockResolvedValueOnce(permission)
   const fix = (time: number) =>
     ({ coords: { latitude: 53.5, longitude: -113.5 }, timestamp: time }) as Location.LocationObject
   const start = Date.now()
@@ -184,33 +185,48 @@ test('mock profile selects a vehicle offline, never opens other apps and records
   const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
   await render(<App startMode="mock" />)
   await press('Open mock driver')
-  await press('My profile')
+  await button('Settings')
+  await press('Ride reminders')
   const emailLabel = 'Email me assignments and pickup reminders'
   expect(screen.getByLabelText(emailLabel).props.value).toBe(false)
   await fireEvent(screen.getByLabelText(emailLabel), 'valueChange', true)
-  await press('Van 01 · 5 seats')
+  await press('Save preferences')
+  await press('Directions')
   await press('Waze')
+  await press('Save preferences')
+  await button('My profile')
+  await press('Van 01 · 5 seats')
   await fireEvent.changeText(screen.getByLabelText('First name'), 'D2')
   await press('Save profile')
   expect(await screen.findByText('Profile saved')).toBeTruthy()
+  await back()
   await press('Go online')
-  await press('My profile')
-  expect(await screen.findByDisplayValue('D2')).toBeTruthy()
+  await button('Settings')
+  await press('Ride reminders')
   expect(screen.getByLabelText(emailLabel).props.value).toBe(true)
+  await press('Close')
+  await button('My profile')
+  expect(await screen.findByDisplayValue('D2')).toBeTruthy()
   expect(screen.getByText('Go offline before switching vehicles.')).toBeTruthy()
   await press('Close')
-  await press('Navigate')
-  await press('Call')
+  await back()
+  await press('Northview Centre')
+  await button('Navigate')
+  await button('Call rider')
   expect(screen.getByText(/Mock keeps calls/)).toBeTruthy()
   expect(open).not.toHaveBeenCalled()
+  await back()
+  await button('Settings')
   await press('Ride history')
+  await press('CA$21.00')
   await press('Rate ride')
   await fireEvent.press(screen.getByLabelText('4 stars'))
   await fireEvent.changeText(screen.getByLabelText('Feedback (optional)'), 'On time')
   await press('Submit rating')
   expect(await screen.findByText('Rating submitted')).toBeTruthy()
-  await press('Close')
+  await back()
   await press('Ride history')
+  await press('CA$21.00')
   expect(await screen.findByText('Rating submitted')).toBeTruthy()
 })
 test('an in-progress message keeps its text and request ID through a ride revision and lost acknowledgement', async () => {
@@ -233,12 +249,13 @@ test('an in-progress message keeps its text and request ID through a ride revisi
     }
     return r
   })
-  await press('Messages')
+  await press('Northview Centre')
+  await button('Message dispatch')
   await fireEvent.changeText(screen.getByLabelText('Message to dispatch'), 'Ready')
-  await press('Send to dispatch')
-  await press('Refresh')
+  await button('Send to dispatch')
+  await button('Refresh')
   expect(await screen.findByDisplayValue('Ready')).toBeTruthy()
-  await press('Retry message')
+  await button('Retry message')
   expect(await screen.findByText('Message sent')).toBeTruthy()
   expect(writes).toHaveLength(2)
   expect(writes[0]).toBe(writes[1])
@@ -258,11 +275,13 @@ test('a changed assignment leaves an open draft for reading but blocks saving it
     if (path.endsWith('/actions')) edits()
     return r
   })
-  await press('More')
+  await press('Northview Centre')
+  jest.replaceProperty(Platform, 'OS', 'android')
+  await button('Ride options')
   await press('Edit ride')
   await fireEvent.changeText(screen.getByLabelText('Driver notes'), 'A draft')
   rev = 1
-  await press('Refresh')
+  await button('Refresh')
   expect(await screen.findByText(/This ride changed/)).toBeTruthy()
   expect(screen.getByDisplayValue('A draft')).toBeTruthy()
   await press('Review changes')
@@ -279,14 +298,16 @@ test('a lost update reuses the confirmed payload after an explicit reconnect', a
     }
     return server(path, options)
   })
-  await press('More')
+  await press('Northview Centre')
+  jest.replaceProperty(Platform, 'OS', 'android')
+  await button('Ride options')
   await press('Edit ride')
   await fireEvent.changeText(screen.getByLabelText('Driver notes'), 'Test note')
   await press('Review changes')
   await press('Save changes')
   await press('Reconnect')
   await press('Retry same change')
-  expect(await screen.findByText('Dispatch · Test note')).toBeTruthy()
+  expect(await screen.findByText('Test note')).toBeTruthy()
   expect(writes).toHaveLength(2)
   expect(writes[0]).toBe(writes[1])
 })
@@ -413,11 +434,12 @@ test('a cash total is reviewed with the exact terms sent and a lost reply never 
     }
     return server(path, options)
   })
-  await press('Available · 2')
-  await fireEvent.press(screen.getAllByText('Claim job')[0])
+  await press('Available')
+  await press('Orchard Plaza')
+  await press('Claim job')
   await press('Confirm claim')
-  await fireEvent.press(screen.getAllByText('Mark en route')[1])
-  for (const step of ['Mark arrived', 'Start trip', 'Complete trip', 'Close Cash billing']) await press(step)
+  for (const step of ['Mark en route', 'Mark arrived', 'Start trip', 'Complete trip']) await advance(step)
+  await press('Close Cash billing')
   await fireEvent.changeText(screen.getByLabelText('Tip'), '1.25')
   const previewRequest = fireEvent.press(await screen.findByText('Preview total'))
   await screen.findByText('Checking total…')
@@ -435,8 +457,9 @@ test('a cash total is reviewed with the exact terms sent and a lost reply never 
   expect(seen).toHaveLength(2)
   expect(seen[1]).toBe(seen[0])
   expect(JSON.parse(seen[0]).adjustments).toEqual(JSON.parse(preview).adjustments)
+  await button('Settings')
   await press('Ride history')
-  expect(await screen.findByText(/Fare \$22.25/)).toBeTruthy()
+  expect(await screen.findByText('CA$22.25')).toBeTruthy()
 })
 test('a driver completes intermediate stops in order and Dispatch must review fare after a route edit', async () => {
   const server = await signedIn()

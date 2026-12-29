@@ -3,7 +3,7 @@ import { Text, View } from 'react-native'
 import type { Ride } from '../../core/models/rides'
 import type { ChangeTrip, Permissions, Stop } from '../../core/models/driver'
 import { Action, Field, Link, Problem, Sheet } from '../../core/ui/controls'
-import { styles } from '../../core/ui/styles'
+import { useStyles } from '../../core/ui/styles'
 import type { Shift } from './shift'
 
 export type Kind = ChangeTrip['action']
@@ -32,6 +32,7 @@ type Props = {
   done: () => void
 }
 export function Changes({ ride: latest, shift, kind, disabled, connected, close, done }: Props) {
+  const styles = useStyles()
   const [ride] = useState(latest)
   const stale = ride.version !== latest.version
   const [uncertain, hold] = useState(false)
@@ -177,6 +178,7 @@ export function Changes({ ride: latest, shift, kind, disabled, connected, close,
                     update: 'Save changes',
                   }[kind]
             }
+            tone={kind === 'cancel' ? 'danger' : 'primary'}
             disabled={disabled || pending || stale}
             onPress={submit}
           />

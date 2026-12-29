@@ -1,79 +1,75 @@
 import { StyleSheet } from 'react-native'
-import { colors, hitTarget, radii } from '../theme'
+import { colors, darkColors, hitTarget, radii, type Palette } from '../theme'
+import { useTheme } from './Appearance'
 
-export const styles = StyleSheet.create({
-  sheet: { flex: 1, backgroundColor: colors.paper },
-  sheetBody: { gap: 18, padding: 20, paddingBottom: 48 },
-  sheetHeader: {
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.field,
-  },
-  field: {
-    backgroundColor: colors.field,
-    borderColor: colors.line,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: colors.navy,
-    fontSize: 16,
-    minHeight: 46,
-  },
-  link: { color: colors.primary, fontSize: 15, fontWeight: '600', textDecorationLine: 'underline' },
-  tap: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 3 },
-  rule: { backgroundColor: colors.line, height: 1 },
-  options: { gap: 8 },
-  section: { gap: 14, marginTop: 20 },
-  hero: { backgroundColor: colors.navy, borderRadius: 16, padding: 18, gap: 12 },
-  line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
-  grow: { flex: 1 },
-  dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.line },
-  connected: { backgroundColor: colors.mint },
-  waiting: { backgroundColor: colors.secondary },
-  head: { color: colors.field, fontSize: 20, fontWeight: '700', flexShrink: 1 },
-  pale: { color: '#c9dee3', fontSize: 14, lineHeight: 20 },
-  action: {
-    minHeight: hitTarget.minSize,
-    borderRadius: radii.control,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
-  },
-  accent: { backgroundColor: colors.mint },
-  secondary: { backgroundColor: '#e7efee' },
-  disabled: { opacity: 0.55 },
-  pressed: { opacity: 0.78 },
-  actionText: { color: colors.field, fontSize: 16, fontWeight: '600', textAlign: 'center' },
-  dark: { color: colors.navy },
-  tabs: { display: 'flex', flexDirection: 'row', padding: 4, backgroundColor: '#e7efee', borderRadius: 14 },
-  tab: { flex: 1, justifyContent: 'center', alignItems: 'center', borderRadius: 10, minHeight: 44, padding: 6 },
-  activeTab: { backgroundColor: colors.field, borderWidth: 1, borderColor: '#d4e4e1' },
-  tabText: { fontSize: 15, fontWeight: '600', color: colors.muted, textAlign: 'center' },
-  tabSelected: { color: colors.primary },
-  notice: { borderRadius: 12, gap: 5, padding: 14, backgroundColor: '#e3f7f1' },
-  warning: { backgroundColor: '#fff1d7' },
-  card: {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#cbdcda',
-    borderRadius: 14,
-    backgroundColor: colors.field,
-    gap: 12,
-  },
-  title: { fontSize: 18, fontWeight: '700', color: colors.navy, lineHeight: 25 },
-  label: { fontSize: 13, color: colors.muted, lineHeight: 19, fontWeight: '500' },
-  text: { fontSize: 15, color: colors.navy, lineHeight: 22 },
-  problem: { color: colors.error, lineHeight: 22, fontSize: 15, fontWeight: '600' },
-  tag: { color: colors.primary, fontSize: 13, fontWeight: '700' },
-  step: { height: 4, backgroundColor: '#dce8e6', borderRadius: 2, flex: 1 },
-  stepDone: { backgroundColor: colors.primary },
-  separator: { borderTopColor: '#dce8e6', borderTopWidth: 1, paddingTop: 12 },
-  pin: { width: 10, height: 10, borderRadius: 6, borderColor: colors.primary, borderWidth: 3 },
-  destination: { backgroundColor: colors.navy, borderColor: colors.navy, borderRadius: 2 },
-  small: { fontSize: 14, lineHeight: 20, color: colors.muted },
-})
+function createStyles(c: Palette) {
+  return StyleSheet.create({
+    sheet: { flex: 1, backgroundColor: c.paper },
+    sheetBody: { gap: 18, padding: 18, paddingBottom: 48, width: '100%', maxWidth: 640, alignSelf: 'center' },
+    sheetHeader: {
+      paddingHorizontal: 18,
+      paddingVertical: 8,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderColor: c.line,
+      backgroundColor: c.field,
+    },
+    field: {
+      backgroundColor: c.field,
+      borderColor: c.border,
+      borderWidth: 1,
+      borderRadius: radii.control,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      color: c.navy,
+      fontSize: 16,
+      minHeight: 48,
+    },
+    link: { color: c.primary, fontSize: 16, fontWeight: '600' },
+    tap: { minHeight: hitTarget.minSize, justifyContent: 'center', paddingHorizontal: 3 },
+    rule: { backgroundColor: c.line, height: StyleSheet.hairlineWidth },
+    options: { gap: 8 },
+    line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 },
+    grow: { flex: 1 },
+    action: {
+      minHeight: hitTarget.minSize,
+      borderRadius: radii.control,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.primary,
+      overflow: 'hidden',
+    },
+    secondary: { backgroundColor: c.soft },
+    danger: { backgroundColor: c.error },
+    disabled: { opacity: 0.5 },
+    pressed: { opacity: 0.72 },
+    actionText: { color: c.onPrimary, fontSize: 16, fontWeight: '600', textAlign: 'center' },
+    dark: { color: c.navy },
+    notice: { borderRadius: 15, gap: 6, padding: 14, backgroundColor: c.tint },
+    warning: { backgroundColor: c.caution },
+    card: { padding: 16, borderRadius: 16, backgroundColor: c.field, gap: 12 },
+    title: { fontSize: 18, fontWeight: '700', color: c.navy, lineHeight: 24 },
+    label: { fontSize: 13, color: c.muted, lineHeight: 18, fontWeight: '500' },
+    text: { fontSize: 16, color: c.navy, lineHeight: 22 },
+    problem: { color: c.error, lineHeight: 21, fontSize: 15, fontWeight: '600' },
+    tag: { color: c.primary, fontSize: 14, fontWeight: '600' },
+    separator: { borderTopColor: c.line, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12 },
+    pin: { width: 16, height: 16, borderRadius: 8, borderColor: c.primary, borderWidth: 2 },
+    small: { fontSize: 14, lineHeight: 20, color: c.muted },
+  })
+}
+const light = createStyles(colors)
+const dark = createStyles(darkColors)
+
+export function useStyles() {
+  return useTheme().dark ? dark : light
+}
+
+export function themed<T>(make: (palette: Palette) => T) {
+  const day = make(colors)
+  const night = make(darkColors)
+  return function useThemedStyles() {
+    return useTheme().dark ? night : day
+  }
+}

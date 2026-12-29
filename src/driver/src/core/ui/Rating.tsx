@@ -1,9 +1,10 @@
+import { useTheme } from './Appearance'
 import { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import type { DriverRepository } from '../repositories/driver'
 import { Action, Field, Problem } from './controls'
 import { useWrite } from './useRequest'
-import { styles } from './styles'
+import { useStyles } from './styles'
 
 export function Rating({
   repository,
@@ -22,6 +23,8 @@ export function Rating({
   onBusy: (busy: boolean) => void
   connected?: boolean
 }) {
+  const styles = useStyles()
+  const { palette: c } = useTheme()
   const [stars, rate] = useState(0)
   const [comment, edit] = useState('')
   const write = useWrite<void>(repository.requestId, expire)
@@ -43,7 +46,7 @@ export function Rating({
             disabled={write.locked}
             onPress={() => rate(n)}
           >
-            <Text style={{ fontSize: 30, color: n <= stars ? '#aa6400' : '#a3b3b7' }}>
+            <Text style={{ fontSize: 30, color: n <= stars ? c.star : c.subtle }}>
               {n <= stars ? '★' : '☆'}
             </Text>
           </Pressable>

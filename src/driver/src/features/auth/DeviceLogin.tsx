@@ -3,11 +3,12 @@ import { Pressable, Text, View } from 'react-native'
 import type { Device, Mode } from '../../core/models/connection'
 import type { AuthRepository } from '../../core/repositories/auth'
 import { DeviceApproval } from './DeviceApproval'
-import { styles } from './signInActions'
+import { useActionStyles } from './signInActions'
 
 type Props = { mode: Mode; auth: AuthRepository; onSuccess: () => void }
 
 export function DeviceLogin({ mode, auth, onSuccess }: Props) {
+  const styles = useActionStyles()
   const [challenge, setChallenge] = useState<Device | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')

@@ -4,6 +4,7 @@ import { AppState } from 'react-native'
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context'
 import type { Mode, Session } from '../core/models/connection'
 
+import { ThemeProvider } from '../core/ui/Appearance'
 import { SignIn } from '../features/auth/SignIn'
 import { Account } from '../features/account/Account'
 import { Rides } from '../features/rides/Rides'
@@ -17,7 +18,9 @@ export function App({ startMode = initialMode(), connect = createRepositories }:
   const [mode, setMode] = useState<Mode>(__DEV__ ? startMode : 'production')
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <SessionGate key={mode} mode={mode} onMode={setMode} connect={connect} />
+      <ThemeProvider key={mode} mock={__DEV__ && mode === 'mock'}>
+        <SessionGate mode={mode} onMode={setMode} connect={connect} />
+      </ThemeProvider>
     </SafeAreaProvider>
   )
 }
@@ -101,6 +104,7 @@ function SessionGate({
   }, [session, shift, auth, expire])
 
   async function signOut() {
+    if (signingOut.current) return true
     signingOut.current = true
     try {
       await shift.stop()
@@ -114,32 +118,35 @@ function SessionGate({
   }
 
   if (session === 'signedIn') {
+    const mock = __DEV__ && mode === 'mock'
     return (
-      <>
-        <StatusBar style="dark" />
-        <Home mode={mode} onSignOut={signOut} onInteraction={() => interaction.current?.()}>
+      <Home onSignOut={signOut} onInteraction={() => interaction.current?.()}>
+        {(logout) => (
           <Account
+            mode={mode}
             repository={driver}
             expectedId={work.driverId}
             online={work.active}
             connected={work.connected}
-            mock={__DEV__ && mode === 'mock'}
             expire={expire}
             refresh={shift.refresh}
+            signOut={logout}
+            examples={Examples && examples && <Examples repository={examples} onExpired={expire} />}
           >
-            {(profile) => (
+            {(profile, settings, updates) => (
               <Rides
                 shift={shift}
-                mock={__DEV__ && mode === 'mock'}
+                mock={mock}
                 onExpired={expire}
                 repository={driver}
                 profile={profile}
+                settings={settings}
+                updates={updates}
               />
             )}
           </Account>
-          {Examples && examples && <Examples repository={examples} onExpired={expire} />}
-        </Home>
-      </>
+        )}
+      </Home>
     )
   }
 

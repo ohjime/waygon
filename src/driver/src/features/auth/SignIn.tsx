@@ -1,3 +1,4 @@
+import { themed } from '../../core/ui/styles'
 import {
   KeyboardAvoidingView,
   Platform,
@@ -26,6 +27,7 @@ type Props = {
 }
 
 export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props) {
+  const styles = useScreenStyles()
   const insets = useSafeAreaInsets()
   const { height: windowHeight } = useWindowDimensions()
   const artworkHeight = Math.min(180, Math.max(90, Math.round(windowHeight * 0.21)))
@@ -34,14 +36,14 @@ export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props
     <View style={styles.screen}>
       <View style={[styles.statusCap, { height: insets.top }]} />
       <KeyboardAvoidingView
-        style={styles.flex}
+        style={[styles.flex, { paddingBottom: insets.bottom }]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
           style={styles.flex}
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: Math.max(insets.bottom, 24) },
+            { paddingBottom: Math.max(0, 24 - insets.bottom) },
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
@@ -90,7 +92,7 @@ export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props
                     {modes.map(option => (
                       <Pressable key={option} accessibilityRole="radio" accessibilityState={{ checked: mode === option }}
                         onPress={() => onMode(option)} style={[styles.mode, option === mode && styles.selected]}>
-                        <Text style={[styles.modeLabel, option === mode && styles.selectedLabel]}>{labels[option]}</Text>
+                        <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.modeLabel, option === mode && styles.selectedLabel]}>{labels[option]}</Text>
                       </Pressable>
                     ))}
                   </View>
@@ -142,15 +144,15 @@ export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props
   )
 }
 
-const styles = StyleSheet.create({
-  switcher: { flexDirection: 'row', backgroundColor: '#e6eeeb', padding: 4, borderRadius: 13, marginBottom: 24 },
+const useScreenStyles = themed((palette) => StyleSheet.create({
+  switcher: { flexDirection: 'row', backgroundColor: palette.soft, padding: 4, borderRadius: 13, marginBottom: 24 },
   mode: { minHeight: 44, flex: 1, justifyContent: 'center', alignItems: 'center', borderRadius: 10 },
-  selected: { backgroundColor: colors.navy },
-  modeLabel: { fontWeight: '600', color: colors.navy, fontSize: 14 },
-  selectedLabel: { color: colors.field },
+  selected: { backgroundColor: palette.navy },
+  modeLabel: { fontWeight: '600', color: palette.navy, fontSize: 14 },
+  selectedLabel: { color: palette.field },
   screen: {
     flex: 1,
-    backgroundColor: colors.paper,
+    backgroundColor: palette.paper,
   },
   flex: {
     flex: 1,
@@ -189,14 +191,14 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   brandText: {
-    color: colors.navy,
+    color: palette.navy,
     fontSize: 19,
     lineHeight: 24,
     fontWeight: '700',
     letterSpacing: -0.7,
   },
   title: {
-    color: colors.navy,
+    color: palette.navy,
     fontSize: 31,
     lineHeight: 36,
     fontWeight: '700',
@@ -205,17 +207,17 @@ const styles = StyleSheet.create({
   subtitle: {
     marginTop: 12,
     marginBottom: 26,
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 16,
     lineHeight: 24,
   },
   statusText: {
-    color: colors.navy,
+    color: palette.navy,
     fontSize: 16,
     lineHeight: 24,
   },
   alert: {
-    color: colors.error,
+    color: palette.error,
     fontSize: 14,
     lineHeight: 21,
   },
@@ -226,22 +228,22 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
     borderRadius: radii.control,
-    backgroundColor: colors.primary,
+    backgroundColor: palette.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   primaryButtonPressed: {
-    backgroundColor: colors.hover,
+    backgroundColor: palette.hover,
   },
   primaryButtonText: {
-    color: colors.field,
+    color: palette.onPrimary,
     fontSize: 16,
     lineHeight: 22,
     fontWeight: '600',
   },
   footer: {
-    color: colors.muted,
+    color: palette.muted,
     fontSize: 13,
     lineHeight: 20,
   },
-})
+}))

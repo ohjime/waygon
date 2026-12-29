@@ -5,7 +5,8 @@ import * as Location from 'expo-location'
 import { App } from '../src/app/App'
 import { createRepositories } from '../src/app/bootstrap'
 import type { Send } from '../src/core/clients/http'
-import { pickupLabel } from '../src/features/rides/RideCard'
+import { pickupLabel } from '../src/core/models/pickup'
+import { advance, back, button } from './driverUI'
 import { signal, signedIn } from './rideFixtures'
 
 jest.mock(
@@ -42,34 +43,39 @@ test('Mock uses no network, disk or real GPS during a full ride, a claim, and go
   await press('Open mock driver')
   await press('Go online')
   expect(await screen.findByText('Assigned to you · RES-OW1001')).toBeTruthy()
-  await press('Dismiss updates')
+  await button('Dismiss updates')
+  await button('Location sharing')
   await press('Share sample location')
+  await button('Location sharing on')
   await press('Stop sharing location')
+  await press('Northview Centre')
   for (const label of [
     'Mark en route',
     'Mark arrived',
     'Start trip',
     'Complete trip',
-    'Close External billing',
   ]) {
-    await press(label)
+    await advance(label)
   }
+  await press('Close External billing')
   expect(await screen.findByText(/No payment is taken/)).toBeTruthy()
   await press('Go back')
   await press('Close External billing')
   await press('Confirm external close')
-  expect(await screen.findByText('My rides · 0')).toBeTruthy()
-  await press('Available · 2')
+  expect(await screen.findByText('Ready to drive')).toBeTruthy()
+  await press('Available')
+  await press('Orchard Plaza')
   expect(screen.queryByText('Westlake Clinic')).toBeNull()
   expect(screen.queryByText('555-0100')).toBeNull()
   await fireEvent.press(screen.getAllByText('Claim job')[0])
   await press('Confirm claim')
-  await press('My rides · 1')
-  expect(await screen.findByText('Passenger P2')).toBeTruthy()
+  await back()
+  expect(await screen.findByText('1 RIDE')).toBeTruthy()
+  expect(await screen.findByText('Riley Park')).toBeTruthy()
   await press('Go offline')
   await press('Confirm offline')
   expect(await screen.findByText('Go online')).toBeTruthy()
-  expect(screen.queryByText('Passenger P2')).toBeNull()
+  expect(screen.queryByText('Riley Park')).toBeNull()
   expect(network).not.toHaveBeenCalled()
   expect(AsyncStorage.setItem).not.toHaveBeenCalled()
   expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
@@ -80,11 +86,14 @@ test('a denied location request is optional and never starts tracking', async ()
   await render(<App startMode="local" connect={(mode) => createRepositories(mode, server)} />)
   await press('Go online')
   expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled()
+  await button('Location sharing')
   await press('Share location')
   expect(await screen.findByText(/Location unavailable/)).toBeTruthy()
   expect(Location.watchPositionAsync).not.toHaveBeenCalled()
-  await press('Mark en route')
-  expect(await screen.findByText('Mark arrived')).toBeTruthy()
+  await press('Close')
+  await press('Northview Centre')
+  await advance('Mark en route')
+  expect(await screen.findByLabelText('Mark arrived')).toBeTruthy()
 })
 
 test('pickup labels preserve Edmonton midnight and noon', () => {
@@ -103,6 +112,7 @@ test('backgrounding the permission sheet never causes a second request after den
   })
   await render(<App startMode="local" connect={(mode) => createRepositories(mode, server)} />)
   await press('Go online')
+  await button('Location sharing')
   const request = fireEvent.press(await screen.findByText('Share location'))
   await screen.findByText('Requesting…')
   await move('background')
@@ -133,7 +143,8 @@ test('returning to the foreground during startup does not mount another session 
     release.release()
     await request
   })
-  expect(await screen.findByText('Mark en route')).toBeTruthy()
+  await press('Northview Centre')
+  expect(await screen.findByLabelText('Mark en route')).toBeTruthy()
   expect(send.mock.calls.filter(([path]) => path === '/api/auth/session')).toHaveLength(1)
 })
 
@@ -155,7 +166,7 @@ test('a late local session cannot open a production shift after switching enviro
   await press('Production')
   await act(async () => release.release())
   expect(await screen.findByText('Sign in')).toBeTruthy()
-  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.queryByText('Go online')).toBeNull()
 })
 
 test('an approved watch pauses in the background, clears its fix and resumes without a second prompt', async () => {
@@ -180,8 +191,9 @@ test('an approved watch pauses in the background, clears its fix and resumes wit
   }
   await render(<App startMode="local" connect={(mode) => createRepositories(mode, send)} />)
   await press('Go online')
+  await button('Location sharing')
   await press('Share location')
-  await screen.findByText('Stop sharing location')
+  await screen.findByLabelText('Location sharing on')
   expect(bodies.at(-1)?.clearLocation).toBe(false)
   expect(bodies.at(-1)?.rememberLocation).toBe(true)
   await move('background')
@@ -193,6 +205,7 @@ test('an approved watch pauses in the background, clears its fix and resumes wit
   expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1)
   expect(bodies.at(-1)?.clearLocation).toBe(false)
   expect(bodies.at(-1)?.rememberLocation).toBe(true)
+  await button('Location sharing on')
   await press('Stop sharing location')
   expect(remove).toHaveBeenCalledTimes(2)
   expect(bodies.at(-1)?.clearLocation).toBe(true)
@@ -206,12 +219,12 @@ test('a revoked work session signs out, removes private data and stops refreshin
     revoked ? Promise.resolve(new Response(null, { status: 401 })) : server(path, options)
   await render(<App startMode="local" connect={(mode) => createRepositories(mode, send)} />)
   await press('Go online')
-  await screen.findByText('Passenger P1')
+  await screen.findByText('Casey Ellis')
   revoked = true
-  await press('Refresh')
+  await button('Refresh')
   expect(await screen.findByText('Sign in')).toBeTruthy()
-  expect(screen.queryByText('Passenger P1')).toBeNull()
-  expect(screen.queryByText('Refresh')).toBeNull()
+  expect(screen.queryByText('Casey Ellis')).toBeNull()
+  expect(screen.queryByLabelText('Refresh')).toBeNull()
 })
 
 test('the shift cannot restart while sign-out is still awaiting a server response', async () => {
@@ -223,13 +236,54 @@ test('the shift cannot restart while sign-out is still awaiting a server respons
   }
   await render(<App startMode="local" connect={(mode) => createRepositories(mode, send)} />)
   await press('Go online')
+  await button('Settings')
   const logout = fireEvent.press(await screen.findByText('Sign out'))
   await screen.findByText('Ending your shift…')
   expect(screen.queryByText('Go online')).toBeNull()
-  expect(screen.queryByText('Passenger P1')).toBeNull()
+  expect(screen.queryByText('Casey Ellis')).toBeNull()
   await act(async () => {
     release.release()
     await logout
   })
   expect(await screen.findByText('Sign in')).toBeTruthy()
+})
+
+test('showing my car resumes a private watch in the foreground and clears it on Back', async () => {
+  const move = appState()
+  const permission = { granted: true } as Location.LocationPermissionResponse
+  jest.mocked(Location.getForegroundPermissionsAsync)
+    .mockResolvedValueOnce({ granted: false } as Location.LocationPermissionResponse)
+    .mockResolvedValueOnce(permission)
+    .mockResolvedValueOnce(permission)
+  jest.mocked(Location.requestForegroundPermissionsAsync).mockResolvedValueOnce(permission)
+  const remove = jest.fn()
+  const watch = jest.mocked(Location.watchPositionAsync)
+  watch.mockImplementation(async (_opts, onPosition) => {
+    onPosition({ coords: { latitude: 53.53, longitude: -113.5 }, timestamp: Date.now() } as Location.LocationObject)
+    return { remove }
+  })
+  const server = await signedIn()
+  const presence: { clearLocation: boolean; location?: unknown; rememberLocation?: boolean }[] = []
+  const send: Send = async (path, options) => {
+    if (path.endsWith('/presence')) presence.push(JSON.parse(String(options.body)))
+    return server(path, options)
+  }
+  await render(<App startMode="local" connect={(mode) => createRepositories(mode, send)} />)
+  await press('Go online')
+  await press('Northview Centre')
+  await button('Show my location')
+  expect(await screen.findByLabelText('Your location')).toBeTruthy()
+  expect(watch).toHaveBeenCalledTimes(1)
+  await move('background')
+  expect(remove).toHaveBeenCalledTimes(1)
+  expect(screen.queryByLabelText('Your location')).toBeNull()
+  await move('active')
+  expect(await screen.findByLabelText('Your location')).toBeTruthy()
+  expect(watch).toHaveBeenCalledTimes(2)
+  expect(Location.requestForegroundPermissionsAsync).toHaveBeenCalledTimes(1)
+  await back()
+  expect(remove).toHaveBeenCalledTimes(2)
+  expect(screen.queryByLabelText('Location sharing on')).toBeNull()
+  expect(presence.length).toBeGreaterThan(1)
+  expect(presence.every((p) => p.clearLocation && !p.location && !p.rememberLocation)).toBe(true)
 })

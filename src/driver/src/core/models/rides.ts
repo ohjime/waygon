@@ -80,6 +80,24 @@ export class RideFailure extends Error {
     super(reason)
   }
 }
+export function nextStop(ride: Ride): { target: string; station?: Stop } {
+  if (ride.progress === 'completed') return { target: 'Completed' }
+  if (ride.progress === 'scheduled' || ride.progress === 'en_route' || ride.progress === 'arrived') {
+    return {
+      target: 'Pickup',
+      station: { address: ride.pickup, point: ride.pickupPoint, placeId: ride.pickupPlaceId },
+    }
+  }
+  const next = ride.stops?.[ride.stopsDone]
+  if (next) return { target: 'Stop ' + (ride.stopsDone + 1), station: next }
+  return {
+    target: 'Drop-off',
+    station: ride.destination
+      ? { address: ride.destination, point: ride.destinationPoint, placeId: ride.destinationPlaceId }
+      : undefined,
+  }
+}
+
 export function nextStage(stage: Stage, markEnRoute = true): Progress['progress'] | undefined {
   switch (stage) {
     case 'scheduled':

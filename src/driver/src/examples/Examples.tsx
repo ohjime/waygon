@@ -1,6 +1,7 @@
+import { themed } from '../core/ui/styles'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { colors, hitTarget, radii } from '../core/theme'
+import { hitTarget, radii } from '../core/theme'
 import type { ExamplesRepository } from '../core/repositories/examples'
 
 type Props = {
@@ -9,6 +10,7 @@ type Props = {
 }
 
 export function Examples({ repository, onExpired }: Props) {
+  const styles = useScreenStyles()
   const [expanded, setExpanded] = useState(false)
   const [pending, setPending] = useState<keyof ExamplesRepository | null>(null)
   const [result, setResult] = useState('')
@@ -71,7 +73,7 @@ export function Examples({ repository, onExpired }: Props) {
   )
 }
 
-const styles = StyleSheet.create({
+const useScreenStyles = themed((colors) => StyleSheet.create({
   panel: {
     marginTop: 24,
     borderWidth: 1,
@@ -98,4 +100,4 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.65 },
   result: { color: colors.primary, fontWeight: '600', fontSize: 16, lineHeight: 24 },
   error: { color: colors.error, fontSize: 15, lineHeight: 22 },
-})
+}))

@@ -37,14 +37,17 @@ export function createDeviceClient(mode: Mode) {
     async allowLocation() {
       return mock || (await Location.requestForegroundPermissionsAsync()).granted
     },
-    async watch(onPosition: (fix: Fix) => void, failed: () => void) {
+    async watch(onPosition: (fix: Fix) => void, failed: () => void, mapOnly = false) {
       if (mock) {
-        onPosition({ latitude: 1.25, longitude: 2.5, sampledAt: new Date().toISOString() })
-        return () => {}
+        const sample = () =>
+          onPosition({ latitude: 53.5376, longitude: -113.5042, sampledAt: new Date().toISOString() })
+        sample()
+        const refresh = setInterval(sample, 60_000)
+        return () => clearInterval(refresh)
       }
       const permission = await Location.getForegroundPermissionsAsync()
       if (!permission.granted) throw new Error('No location permission')
-      const accuracy = Location.Accuracy.Balanced
+      const accuracy = mapOnly ? Location.Accuracy.High : Location.Accuracy.Balanced
       let active = true
       let checking = false
       let latest = 0
@@ -68,7 +71,7 @@ export function createDeviceClient(mode: Mode) {
         onPosition({ latitude, longitude, sampledAt: new Date(timestamp).toISOString() })
       }
       const subscription = await Location.watchPositionAsync(
-        { accuracy, distanceInterval: 100, timeInterval: 15_000 },
+        { accuracy, distanceInterval: mapOnly ? 15 : 100, timeInterval: mapOnly ? 5_000 : 15_000 },
         deliver,
         () => {
           if (active) failed()
