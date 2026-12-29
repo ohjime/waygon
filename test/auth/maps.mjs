@@ -7,6 +7,9 @@ export function fakeMaps() {
   calls.lookups = []
   calls.pinLookups = []
   calls.baseMaps = []
+  calls.cameras = []
+  calls.mapListeners = 0
+  calls.activeLines = 0
   const AutocompleteSuggestion = {
     async fetchAutocompleteSuggestions({ input, includedRegionCodes, sessionToken }) {
       if (!sessionToken) throw new Error('Missing session token')
@@ -116,8 +119,9 @@ export function fakeMaps() {
             })),
             createPolylines: () => [
               {
-                setMap: () => {
+                setMap: (map) => {
                   calls.polylines++
+                  calls.activeLines += map ? 1 : -1
                 },
               },
             ],
@@ -133,14 +137,26 @@ export function fakeMaps() {
       el.setAttribute('data-rendered', 'true')
       this.parent = el
     }
-    addListener(type,cb){
-      if(type==='click')calls.tap=(lat,lng)=>cb({latLng:{lat:()=>lat,lng:()=>lng}})
-      return {remove(){}}
+    addListener(type, cb) {
+      calls.mapListeners++
+      const tap = (lat, lng, placeId) => cb({
+        latLng: { lat: () => lat, lng: () => lng },
+        ...(placeId && { placeId }),
+      })
+      if (type === 'click') calls.tap = tap
+      return {
+        remove() {
+          calls.mapListeners--
+          if (calls.tap === tap) delete calls.tap
+        },
+      }
     }
+    getStreetView() { return { getVisible: () => !!window.panorama } }
+    moveCamera(options) { calls.cameras.push(options) }
     getZoom(){return 11}
     getCenter(){return {lat:()=>53.55}}
     setOptions(){}
-    fitBounds() {}
+    fitBounds() { if (window.failMapDraw) throw new Error('Map drawing failed') }
     setZoom() {}
     setCenter() {}
     panTo() {
@@ -410,7 +426,7 @@ async function checkReservationMap(page, base) {
     await sheet.getByText('Sample Guest').waitFor()
   }
   await open()
-  await sheet.locator('.ow-google-map[data-rendered=true]').waitFor()
+  await sheet.locator('.ow-google-map [data-rendered=true]').waitFor()
   await pins.nth(2).waitFor({ state: 'attached' })
   await checkRoadMap(page)
   assert.deepEqual(await pins.allTextContents(), ['A', '1', 'B'])
@@ -541,7 +557,7 @@ async function checkReservationMap(page, base) {
   await page.addInitScript(() => { window.failRoute = true })
   await open()
   await button('Route unavailable · Retry').waitFor()
-  await sheet.locator('.ow-google-map[data-rendered=true]').waitFor()
+  await sheet.locator('.ow-google-map [data-rendered=true]').waitFor()
   assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
   assert.equal(await sheet.locator('.street-map canvas').count(), 0)
   assert.equal(await page.evaluate(() => window.calls.routes.length), 1)
@@ -550,6 +566,37 @@ async function checkReservationMap(page, base) {
   await sheet.getByText('Synthetic directions').waitFor()
   assert.equal(await page.evaluate(() => window.calls.routes.length), 2)
   assert.equal(await page.evaluate(() => window.calls.maps), 1)
+  // Reopening in the same signed-in session reuses the map, never the previous
+  // line, stop overlays, camera or click handler. No reload between these reads.
+  const closeMap = async () => {
+    await button('Close').click()
+    await sheet.waitFor({ state: 'detached' })
+    await page.waitForFunction(() => window.calls.mapListeners === 0 && window.calls.activeLines === 0)
+  }
+  const reopen = () => page.getByRole('button', { name: id }).click()
+  await closeMap()
+  const point = booking.destinationPoint
+  delete booking.destinationPoint
+  await reopen()
+  await pins.first().waitFor({ state: 'attached' })
+  assert.deepEqual(await pins.allTextContents(), ['A'])
+  assert.equal(await page.evaluate(() => window.calls.maps), 1)
+  assert.equal(await page.evaluate(() => window.calls.cameras[0].zoom), 11)
+  assert.equal(await page.evaluate(() => window.calls.mapListeners), 1)
+  await page.evaluate(() => { window.panorama = true })
+  await closeMap()
+  booking.destinationPoint = point
+  await page.evaluate(() => { window.panorama = false })
+  await reopen()
+  await pins.nth(1).waitFor({ state: 'attached' })
+  assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
+  assert.equal(await page.evaluate(() => window.calls.maps), 2, 'Discard any map left in Street View')
+  await page.evaluate(() => window.calls.tap(53.54, -113.5, 'sample-landmark'))
+  await closeMap()
+  await reopen()
+  await pins.nth(1).waitFor({ state: 'attached' })
+  assert.equal(await page.evaluate(() => window.calls.maps), 3, 'Do not carry over a place popup')
+  await closeMap()
   await page.route(api + '/settings', async (r) => {
     const settings = await (await r.fetch()).json()
     await r.fulfill({ json: { ...settings, useLocalMaps: true } })
@@ -866,7 +913,7 @@ export async function checkMaps(context, base) {
     await profile.getByRole('button', { name: 'Public Profile' }).waitFor()
     assert.equal(await profile.getAttribute('data-side'), 'right')
     assert.equal(await profile.getByLabel('Last name').inputValue(), id)
-    await profile.locator(local ? '.street-map canvas' : '.fleet-canvas[data-rendered=true]').waitFor()
+    await profile.locator(local ? '.street-map canvas' : '.fleet-canvas [data-rendered=true]').waitFor()
     await profile.getByRole('button', { name: 'Details', exact: true }).click()
     assert.equal(await profile.getByLabel('Keycloak username').inputValue(), 'sample-' + id)
     await profile.getByRole('button', { name: 'Cancel', exact: true }).click()
@@ -897,6 +944,12 @@ export async function checkMaps(context, base) {
   await fleet.getByRole('button', { name: 'Zoom to Fit' }).click()
   // The profile has its own compact map. Closing it preserves the fleet instance.
   assert.equal(await fleet.evaluate(() => window.calls.maps), 2)
+  await busy.click()
+  const next = fleet.getByRole('dialog', { name: 'Driver: Driver D3', exact: true })
+  await next.locator('[data-vehicle="busy"]').waitFor()
+  assert.equal(await next.locator('[data-vehicle]').count(), 1)
+  await checkProfile('D3')
+  assert.equal(await fleet.evaluate(() => window.calls.maps), 2, 'Reuse the separate compact driver map')
   assert.equal(await fleet.getByRole('button', { name: 'Use local map' }).count(), 0)
   const settingsPath = base + '/api/dispatch/settings'
   const local = async (r) => {
@@ -942,7 +995,7 @@ export async function checkMaps(context, base) {
   ]}}))
   await fleet.goto(base+'/#/pricing/serviceLevels/example')
   await fleet.reload()
-  const area = fleet.locator('.service-coverage .zone-google[data-rendered="true"]')
+  const area = fleet.locator('.service-coverage .zone-google [data-rendered="true"]')
   await area.waitFor()
   await checkRoadMap(fleet)
   assert(await fleet.evaluate(()=>window.calls.polygons>0))
@@ -952,9 +1005,12 @@ export async function checkMaps(context, base) {
     assert(size.width>200 && size.height>260)
   }
   await fleet.setViewportSize({width:1280,height:820})
+  const beforeZones = await fleet.evaluate(() => window.calls.maps)
   await fleet.goto(base+'/#/pricing/zones')
   await fleet.getByRole('button',{name:'Add Zone',exact:true}).click()
-  await fleet.locator('.zone-google[data-rendered="true"]').waitFor()
+  await fleet.locator('.zone-google [data-rendered="true"]').waitFor()
+  assert.equal(await fleet.evaluate(() => window.calls.maps), beforeZones)
+  assert.equal(await fleet.evaluate(() => window.calls.mapListeners), 2)
   await checkRoadMap(fleet)
   await fleet.getByRole('button',{name:'Draw New Shape',exact:true}).click()
   for(const [i,[lat,lng]] of [[53.55,-113.52],[53.56,-113.48],[53.52,-113.47]].entries()){
@@ -982,6 +1038,15 @@ export async function checkMaps(context, base) {
   assert(await settings.getByRole('button', { name: 'Save changes' }).isDisabled())
   await settings.getByRole('button', { name: 'Hide map preview' }).click()
   assert.equal(await settings.locator('.settings-map').count(), 0)
+  await settings.evaluate(() => { window.failMapDraw = true })
+  await sample.click()
+  const retryMap = settings.getByRole('button', { name: 'Map unavailable · Retry' })
+  await retryMap.waitFor()
+  await settings.evaluate(() => { window.failMapDraw = false })
+  await retryMap.click()
+  await settings.locator('.settings-map .ow-route-pin').nth(1).waitFor()
+  assert.equal(await settings.evaluate(() => window.calls.maps), 2, 'Discard a failed map before retrying')
+  assert.equal(await settings.evaluate(() => window.calls.routes.length), 2)
   await settings.close()
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useDesk } from './desk.tsx'
 import './street.css'
 
-type Chart = { dispose: () => void }
+type Chart = { dispose: (reusable: boolean) => void }
 type Props<T extends Chart> = {
   label: string
   className: string
@@ -34,8 +34,8 @@ export function GoogleMap<T extends Chart>(props: Props<T>) {
   return <MapInstance key={attempt} {...props} retry={() => retry((n) => n + 1)} />
 }
 
-// Each surface owns one SDK instance. Draft edits and live board updates
-// redraw overlays without loading another map. Dispose even after a failure.
+// Draft edits and live board updates only redraw overlays. A map that failed
+// during drawing must not be offered to a retry or the next reservation.
 function MapInstance<T extends Chart>({
   label,
   className,
@@ -45,6 +45,7 @@ function MapInstance<T extends Chart>({
   retry,
 }: Props<T> & { retry: () => void }) {
   const container = useRef<HTMLDivElement>(null)
+  const activeChart = useRef<T | null>(null)
   const [chart, set] = useState<T>()
   const [failed, fail] = useState(false)
   useEffect(() => {
@@ -59,6 +60,7 @@ function MapInstance<T extends Chart>({
         if (!active) return
         clearTimeout(timeout)
         instance = create(container.current!)
+        activeChart.current = instance
         set(instance)
       })
       .catch(() => {
@@ -68,14 +70,18 @@ function MapInstance<T extends Chart>({
     return () => {
       active = false
       clearTimeout(timeout)
-      instance?.dispose()
+      const reusable = activeChart.current === instance
+      activeChart.current = null
+      instance?.dispose(reusable)
     }
   }, [load])
   useEffect(() => {
-    if (!chart || failed) return
+    // A changed loader can release a map before the next drawing effect runs.
+    if (!chart || failed || chart !== activeChart.current) return
     try {
       draw(chart)
     } catch {
+      activeChart.current = null
       fail(true)
     }
   }, [chart, draw, failed])

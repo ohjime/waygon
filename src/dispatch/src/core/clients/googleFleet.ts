@@ -1,6 +1,6 @@
 /// <reference types="google.maps" />
 import { edmonton, type MapPin } from '../models/map.ts'
-import { roadMap } from './googleRoadmap.ts'
+import type { MountMap } from './googleRoadmap.ts'
 
 const center = { lat: edmonton.latitude, lng: edmonton.longitude }
 
@@ -11,10 +11,9 @@ export function fleetMap(
   select: ((id: string) => void) | undefined,
   maps: google.maps.MapsLibrary,
   core: google.maps.CoreLibrary,
+  mount: MountMap,
 ) {
-  const map = new maps.Map(target, {
-    ...roadMap,
-    center,
+  const { map, release } = mount(select ? 'fleet' : 'driver', target, maps, {
     streetViewControl: false,
     clickableIcons: false,
     disableDefaultUI: !select,
@@ -88,11 +87,10 @@ export function fleetMap(
         map.setZoom(14)
       } else map.fitBounds(bounds, 50)
     },
-    dispose() {
+    dispose(reusable = true) {
       for (const marker of markers.values()) marker.setMap(null)
       markers.clear()
-      core.event.clearInstanceListeners(map)
-      target.replaceChildren()
+      release(reusable)
     },
   }
 }

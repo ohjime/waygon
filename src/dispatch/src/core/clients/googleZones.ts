@@ -1,16 +1,19 @@
 /// <reference types="google.maps" />
 import { edmonton, type Area, type Drawing } from '../models/map.ts'
 import type { Point } from '../models/rides.ts'
-import { roadMap } from './googleRoadmap.ts'
+import type { MountMap } from './googleRoadmap.ts'
 
 const ll = (p: Point) => ({ lat: p.latitude, lng: p.longitude })
 const point = (p: google.maps.LatLng) => ({ latitude: p.lat(), longitude: p.lng() })
 
 // Draw our own editable path. Postal areas are resolved on the Waygon server.
-export function zoneMap(target: HTMLElement, maps: google.maps.MapsLibrary, core: google.maps.CoreLibrary) {
-  const map = new maps.Map(target, {
-    ...roadMap,
-    center: ll(edmonton),
+export function zoneMap(
+  target: HTMLElement,
+  maps: google.maps.MapsLibrary,
+  core: google.maps.CoreLibrary,
+  mount: MountMap,
+) {
+  const { map, release } = mount('zone', target, maps, {
     gestureHandling: 'greedy',
     streetViewControl: false,
     clickableIcons: false,
@@ -29,7 +32,7 @@ export function zoneMap(target: HTMLElement, maps: google.maps.MapsLibrary, core
     const radius = (156543.03 * Math.cos((lat * Math.PI) / 180)) / 2 ** (map.getZoom() ?? 11)
     handles.forEach((dot, i) => dot.setRadius(radius * (i ? 5 : 7)))
   }
-  map.addListener('zoom_changed', radii)
+  const zoom = map.addListener('zoom_changed', radii)
   function clear() {
     for (const shape of shapes) {
       core.event.clearInstanceListeners(shape)
@@ -102,11 +105,11 @@ export function zoneMap(target: HTMLElement, maps: google.maps.MapsLibrary, core
       }
       radii()
     },
-    dispose() {
+    dispose(reusable = true) {
       click.remove()
+      zoom.remove()
       clear()
-      core.event.clearInstanceListeners(map)
-      target.replaceChildren()
+      release(reusable)
     },
   }
 }

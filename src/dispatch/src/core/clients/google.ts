@@ -3,6 +3,7 @@ import { googlePlaces } from './googlePlaces.ts'
 import { zoneMap } from './googleZones.ts'
 import { tripChart, type TripChart } from './googleTrip.ts'
 import { fleetMap } from './googleFleet.ts'
+import { createMapViews } from './googleRoadmap.ts'
 import { edmonton, type RouteLocation } from '../models/map.ts'
 
 type SDK = typeof import('@googlemaps/js-api-loader')
@@ -31,22 +32,23 @@ function load(key: string): Promise<SDK> {
 
 export function googleClient(key: string) {
   const places = googlePlaces(async () => (await load(key)).importLibrary('places'), center)
+  const mount = createMapViews()
   return {
     ...places,
     async zones() {
       const sdk = await load(key)
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
-      return (target: HTMLElement) => zoneMap(target, maps, core)
+      return (target: HTMLElement) => zoneMap(target, maps, core, mount)
     },
     async fleet() {
       const sdk = await load(key)
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
-      return (target: HTMLElement, select?: (id: string) => void) => fleetMap(target, select, maps, core)
+      return (target: HTMLElement, select?: (id: string) => void) => fleetMap(target, select, maps, core, mount)
     },
     async tripMap() {
       const sdk = await load(key)
       const [maps, core] = await Promise.all([sdk.importLibrary('maps'), sdk.importLibrary('core')])
-      return (target: HTMLElement) => tripChart(target, maps, core)
+      return (target: HTMLElement) => tripChart(target, maps, core, mount)
     },
     // A pickup without a destination still gets a pin. Never submit a saved
     // address or a passenger label to geocode an incomplete itinerary.
