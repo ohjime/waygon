@@ -4,7 +4,7 @@
 set -eu
 usage() {
     cat <<'EOF'
-Usage: bin/import-trips [--ssh] [--dry-run | --apply] [--cents] [--legacy] [--hold-open | --live-upcoming | --include-open] FILE.csv
+Usage: bin/import-trips [--ssh] [--dry-run | --apply] [--cents] [--legacy] [--coordinates-only | --hold-open | --live-upcoming | --include-open] FILE.csv
 
 Preview one ride export against the local Waygon database by default.
   --ssh           Stream from this machine to the production Waygon host.
@@ -12,6 +12,7 @@ Preview one ride export against the local Waygon database by default.
   --apply         Commit the entire file if every record passes.
   --cents         Amounts are integer cents instead of CAD dollars.
   --legacy        Handle shared contacts and historical export exceptions.
+  --coordinates-only  Fill missing pins on unchanged closed or void imports only.
   --hold-open     Keep open trips in Dispatch with no driver visibility.
   --live-upcoming Make only future scheduled pickups live for drivers.
   --include-open  Allow open trips to enter live dispatch on apply.
@@ -26,7 +27,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --help|-h) usage; exit 0 ;;
         --ssh) remote=yes ;;
-        --dry-run|--apply|--cents|--include-open|--hold-open|--live-upcoming|--legacy) flags="$flags $1" ;;
+        --dry-run|--apply|--cents|--include-open|--hold-open|--live-upcoming|--legacy|--coordinates-only) flags="$flags $1" ;;
         --stream=*) digest=${1#--stream=} ;;
         --) shift; break ;;
         -*) usage >&2; exit 2 ;;

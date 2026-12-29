@@ -25,6 +25,102 @@ func applyOptions(file string) tripimport.Options {
 	return tripimport.Options{Apply: true, SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(file)))}
 }
 
+func withPins(file string) string {
+	file = strings.Replace(file, "ride_startAddr,ride_endAddr,", "ride_startAddr,ride_endAddr,ride_start_coordinate,ride_end_coordinate,", 1)
+	return strings.ReplaceAll(file, "South Gate,", `South Gate,"[53.512345,-113.467891]","[53.567891,-113.412345]",`)
+}
+
+func TestImportFleetPlaces(t *testing.T) {
+	db := testDatabase(t)
+	web := account(t, db, "dispatch")
+	file := withPins(tripHeader + tripRow)
+	got, err := tripimport.Import(t.Context(), db, strings.NewReader(file), tripimport.Options{})
+	if err != nil || got.PickupPins != 1 || got.DestinationPins != 1 {
+		t.Fatal("missing preview counts", got, err)
+	}
+	checkImportCount(t, db, "rides", 0)
+	if applied, err := tripimport.Import(t.Context(), db, strings.NewReader(file), applyOptions(file)); err != nil || applied != got {
+		t.Fatal("preview differed from apply", applied, err)
+	}
+	row := web.board(t, map[string]string{"status": "completed"}).Rows[0]
+	if row.Pickup != "North, Gate" || row.Destination != "South Gate" || row.PickupLandmarkID != "" || row.DestinationLandmarkID != "" {
+		t.Fatal("fleet labels must display without a Google lookup")
+	}
+	r := web.details(t, row.ID)
+	if len(r.PlacePoints) != 0 || r.Booking.PickupPlaceID != "" || r.Booking.DestinationPlaceID != "" ||
+		r.Booking.PickupPoint == nil || *r.Booking.PickupPoint != (core.Point{Latitude: 53.512345, Longitude: -113.467891}) ||
+		r.Booking.DestinationPoint == nil || *r.Booking.DestinationPoint != (core.Point{Latitude: 53.567891, Longitude: -113.412345}) {
+		t.Fatal("lost the fleet's own route pins or stored them as Google results")
+	}
+	changed := strings.Replace(file, "53.512345", "53.500001", 1)
+	if _, err := tripimport.Import(t.Context(), db, strings.NewReader(changed), applyOptions(changed)); err == nil {
+		t.Fatal("accepted a changed coordinate under an existing ride ID")
+	}
+	blank := strings.NewReplacer("trip-A", "trip-B", `"[53.567891,-113.412345]"`, "[]").Replace(file)
+	if result, err := tripimport.Import(t.Context(), db, strings.NewReader(blank), applyOptions(blank)); err != nil || result.PickupPins != 1 || result.DestinationPins != 0 {
+		t.Fatal("empty destination coordinates should not prevent importing a named stop", result, err)
+	}
+	bad := strings.NewReplacer("trip-A", "trip-C", "53.567891", "99.567891").Replace(file)
+	if _, err := tripimport.Import(t.Context(), db, strings.NewReader(bad), applyOptions(bad)); err == nil || strings.Contains(err.Error(), "99.567891") || !strings.Contains(err.Error(), "ride_end_coordinate") {
+		t.Fatal("malformed coordinate should identify only the record number and column")
+	}
+	checkImportCount(t, db, "rides", 2)
+}
+
+func TestImportExistingPinsOnly(t *testing.T) {
+	db := testDatabase(t)
+	web := account(t, db, "dispatch")
+	edited := strings.NewReplacer("trip-A", "trip-B", "ext-A", "ext-B").Replace(tripRow)
+	open := strings.NewReplacer("trip-A", "trip-C", "ext-A", "ext-C", "Completed", "Scheduled").Replace(tripRow)
+	before := tripHeader + tripRow + edited + open
+	opts := applyOptions(before)
+	opts.HoldOpen = true
+	if _, err := tripimport.Import(t.Context(), db, strings.NewReader(before), opts); err != nil {
+		t.Fatal(err)
+	}
+	get := func(ref string) rides.Reservation {
+		row := web.board(t, map[string]string{"status": "completed", "query": ref}).Rows[0]
+		return web.details(t, row.ID)
+	}
+	original, corrected := get("ext-A"), get("ext-B")
+	edit := rides.UpdateRide{Booking: corrected.Booking, DriverID: corrected.DriverID, Revision: revision(corrected.Version)}
+	edit.Booking.InternalNotes = "Correction after import"
+	web.call(t, "PUT", dispatchPath+"/"+corrected.ID, edit, 200)
+	file := withPins(before)
+	if retry, err := tripimport.Import(t.Context(), db, strings.NewReader(file), applyOptions(file)); err != nil || retry.Duplicates != 3 || retry.EarlierImports != 3 {
+		t.Fatal("normal retry should skip earlier imports", retry, err)
+	}
+	file += withPins(strings.ReplaceAll(tripRow, "trip-A", "unmatched"))
+	pins := applyOptions(file)
+	pins.CoordinatesOnly = true
+	pins.Apply = false
+	want := tripimport.Summary{PinsAdded: 1, PickupPins: 1, DestinationPins: 1, Skipped: 3}
+	if result, err := tripimport.Import(t.Context(), db, strings.NewReader(file), pins); err != nil || result != want {
+		t.Fatal("preview", result, err)
+	}
+	checkImportCount(t, db, "rides WHERE booking ? 'pickupPoint'", 0)
+	pins.Apply = true
+	if result, err := tripimport.Import(t.Context(), db, strings.NewReader(file), pins); err != nil || result != want {
+		t.Fatal("apply", result, err)
+	}
+	r := get("ext-A")
+	if r.Version != original.Version+1 || r.Booking.Pickup != original.Booking.Pickup || r.Booking.Destination != original.Booking.Destination ||
+		r.Booking.PickupPoint == nil || r.Booking.DestinationPoint == nil || r.Fare.Charges != original.Fare.Charges || !r.PickupAt.Equal(original.PickupAt) ||
+		r.Events[len(r.Events)-1].Action != "coordinates_imported" || len(r.Events[len(r.Events)-1].Fields) != 2 {
+		t.Fatal("expected an audited location-only import")
+	}
+	if retry, err := tripimport.Import(t.Context(), db, strings.NewReader(file), pins); err != nil || retry.Duplicates != 1 || retry.PinsAdded != 0 {
+		t.Fatal("second coordinate pass should not rewrite trips", retry, err)
+	}
+	if get("ext-B").Booking.InternalNotes != edit.Booking.InternalNotes {
+		t.Fatal("lost later correction")
+	}
+	checkImportCount(t, db, "rides", 3)
+	checkImportCount(t, db, "rides WHERE booking ? 'pickupPoint'", 1)
+	checkImportCount(t, db, "ride_events WHERE action='coordinates_imported'", 1)
+	checkImportCount(t, db, "ride_notices", 0)
+}
+
 func checkImportCount(t *testing.T, db *sql.DB, clause string, want int) {
 	t.Helper()
 	var got int

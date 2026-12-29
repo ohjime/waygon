@@ -1,13 +1,42 @@
 package tripimport
 
 import (
+	"encoding/json"
 	"errors"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 	_ "time/tzdata"
+
+	"github.com/ohjime/waygon/src/server/src/core"
 )
+
+// The fleet export stores [latitude,longitude], the reverse of GeoJSON.
+// Missing pins stay missing. Never guess a coordinate order or geocode a name.
+func coordinate(raw string) (*core.Point, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var pair []*float64
+	if len(raw) > 128 || json.Unmarshal([]byte(raw), &pair) != nil {
+		return nil, errors.New("expected a latitude and longitude pair")
+	}
+	if len(pair) == 0 {
+		return nil, nil
+	}
+	if len(pair) != 2 || pair[0] == nil || pair[1] == nil {
+		return nil, errors.New("expected a latitude and longitude pair")
+	}
+	lat, lng := *pair[0], *pair[1]
+	if lat == 0 && lng == 0 {
+		return nil, nil
+	}
+	if lat < -90 || lat > 90 || lng < -180 || lng > 180 {
+		return nil, errors.New("coordinate outside valid range")
+	}
+	return &core.Point{Latitude: lat, Longitude: lng}, nil
+}
 
 var edmonton = func() *time.Location {
 	loc, err := time.LoadLocation("America/Edmonton")

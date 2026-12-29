@@ -172,6 +172,12 @@ func (cols columns) parse(row []string, opts Options) (trip, error) {
 	}
 	b.PickupLocal = d.Pickup.In(edmonton).Format("2006-01-02T15:04")
 	b.Pickup, b.Destination = get("ride_startAddr"), get("ride_endAddr")
+	if b.PickupPoint, err = coordinate(get("ride_start_coordinate")); err != nil {
+		return t, fmt.Errorf("ride_start_coordinate — %w", err)
+	}
+	if b.DestinationPoint, err = coordinate(get("ride_end_coordinate")); err != nil {
+		return t, fmt.Errorf("ride_end_coordinate — %w", err)
+	}
 	b.ExternalTripID = cmp.Or(get("ride_external_id"), d.ID)
 	b.BookingAgent = get("booking_agent")
 	b.DriverNotes, b.InternalNotes = get("ride_drivers_notes"), get("ride_dispatcher_notes")

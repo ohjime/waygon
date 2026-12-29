@@ -29,6 +29,27 @@ func TestAmount(t *testing.T) {
 	}
 }
 
+func TestExportCoordinate(t *testing.T) {
+	for _, raw := range []string{"", "null", "[]", "[ ]", "[0,0]"} {
+		if p, err := coordinate(raw); err != nil || p != nil {
+			t.Errorf("missing coordinate became a pin for %q", raw)
+		}
+	}
+	for _, raw := range []string{"[53.555123, -113.456789]", "[53.555123,-113.456789]"} {
+		if p, err := coordinate(raw); err != nil || p == nil || p.Latitude != 53.555123 || p.Longitude != -113.456789 {
+			t.Fatal("incorrect latitude or longitude")
+		}
+	}
+	if p, err := coordinate("[52,-74]"); err != nil || p == nil || p.Latitude != 52 || p.Longitude != -74 {
+		t.Fatal("order must remain latitude first even when both numbers fit either axis")
+	}
+	for _, raw := range []string{"[-113,53]", "[91,0]", "[-91,0]", "[53,181]", "[53,-181]", "[53]", "[1,2,3]", "[null,1]", "[1,null]", "[NaN,2]", "[1e999,2]", "malformed", `["1","2"]`} {
+		if _, err := coordinate(raw); err == nil || strings.Contains(err.Error(), raw) {
+			t.Fatal("bad coordinate accepted or reported in the diagnostic")
+		}
+	}
+}
+
 func TestMeasurement(t *testing.T) {
 	for _, tc := range []struct {
 		input               string

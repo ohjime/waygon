@@ -27,6 +27,7 @@ var errDatabase = errors.New("database operation failed — check the Waygon rel
 type Options struct {
 	Apply, Cents, IncludeOpen      bool
 	Legacy, HoldOpen, LiveUpcoming bool
+	CoordinatesOnly                bool
 	SHA256                         string
 }
 
@@ -34,6 +35,8 @@ type Summary struct {
 	Completed, Canceled, Open, Duplicates int
 	Held, WithoutDriver, ClockExceptions  int
 	Riders, Drivers, Accounts             int
+	PickupPins, DestinationPins           int
+	EarlierImports, PinsAdded, Skipped    int
 }
 
 type batch struct {
@@ -57,6 +60,7 @@ func Run(ctx context.Context, db *sql.DB, args []string, in io.Reader, out io.Wr
 	flags.BoolVar(&opts.HoldOpen, "hold-open", false, "keep open trips in Dispatch only")
 	flags.BoolVar(&opts.LiveUpcoming, "live-upcoming", false, "make only future pickups live for drivers")
 	flags.BoolVar(&opts.Legacy, "legacy", false, "handle historical exceptions")
+	flags.BoolVar(&opts.CoordinatesOnly, "coordinates-only", false, "add missing pins to unchanged closed or void imports only")
 	flags.StringVar(&opts.SHA256, "sha256", "", "source file checksum")
 	if flags.Parse(args) != nil || flags.NArg() != 0 || *preview && opts.Apply {
 		return errors.New("invalid import options — see bin/import-trips --help")
@@ -76,6 +80,12 @@ func Run(ctx context.Context, db *sql.DB, args []string, in io.Reader, out io.Wr
 	fmt.Fprintf(out, "New trips %d (%d completed, %d canceled, %d open). Identical trips skipped %d.\n",
 		result.Completed+result.Canceled+result.Open, result.Completed, result.Canceled, result.Open, result.Duplicates)
 	fmt.Fprintf(out, "New riders %d, drivers %d, accounts %d.\n", result.Riders, result.Drivers, result.Accounts)
+	fmt.Fprintf(out, "Pickup pins %d, destination pins %d.\n", result.PickupPins, result.DestinationPins)
+	if opts.CoordinatesOnly {
+		fmt.Fprintf(out, "Existing trips receiving pins %d. Unmatched, open or edited trips skipped %d.\n", result.PinsAdded, result.Skipped)
+	} else if result.EarlierImports > 0 {
+		fmt.Fprintf(out, "Earlier imports without pins skipped %d. Preview with --coordinates-only to check eligibility.\n", result.EarlierImports)
+	}
 	if !opts.Apply && !opts.Cents {
 		fmt.Fprintln(out, "If the export uses integer cents, preview again with --cents before applying.")
 	}
@@ -95,6 +105,9 @@ func Run(ctx context.Context, db *sql.DB, args []string, in io.Reader, out io.Wr
 // Import reads exactly one CSV. A truncated SSH stream can end on a perfectly
 // valid record boundary. Check the original file's digest before committing.
 func Import(ctx context.Context, db *sql.DB, input io.Reader, opts Options) (Summary, error) {
+	if opts.CoordinatesOnly && (opts.IncludeOpen || opts.HoldOpen || opts.LiveUpcoming) {
+		return Summary{}, errors.New("omit open trip policies with --coordinates-only")
+	}
 	if opts.HoldOpen && opts.IncludeOpen || opts.LiveUpcoming && (opts.HoldOpen || opts.IncludeOpen) {
 		return Summary{}, errors.New("choose only one open trip policy")
 	}
@@ -107,6 +120,13 @@ func Import(ctx context.Context, db *sql.DB, input io.Reader, opts Options) (Sum
 	if err != nil {
 		return Summary{}, err
 	}
+	if opts.CoordinatesOnly {
+		_, pickup := cols["ride_start_coordinate"]
+		_, destination := cols["ride_end_coordinate"]
+		if !pickup && !destination {
+			return Summary{}, errors.New("expected a coordinate column for --coordinates-only")
+		}
+	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: !opts.Apply})
 	if err != nil {
 		return Summary{}, errDatabase
@@ -117,9 +137,12 @@ func Import(ctx context.Context, db *sql.DB, input io.Reader, opts Options) (Sum
 	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(7170012)"); err != nil {
 		return Summary{}, errDatabase
 	}
-	d, err := loadDirectory(ctx, tx)
-	if err != nil {
-		return Summary{}, err
+	var d directory
+	if !opts.CoordinatesOnly {
+		d, err = loadDirectory(ctx, tx)
+		if err != nil {
+			return Summary{}, err
+		}
 	}
 	b := batch{tx: tx, options: opts, directory: d, seen: make(map[string][32]byte), cutoff: time.Now()}
 	// During preview, group failures by our own fixed messages. This lets an
@@ -181,13 +204,24 @@ func (b *batch) process(ctx context.Context, t trip) error {
 	previous, seen := b.seen[id]
 	digest := previous[:]
 	if !seen {
-		err := b.tx.QueryRowContext(ctx, `SELECT fingerprint FROM ride_events
- WHERE actor=$1 AND request_id=$2`, actor, "imported/"+id).Scan(&digest)
+		var rideID string
+		var version int
+		err := b.tx.QueryRowContext(ctx, `SELECT fingerprint,ride_id,version FROM ride_events
+ WHERE actor=$1 AND request_id IN ($2,$3) ORDER BY version DESC LIMIT 1`,
+			actor, "imported/"+id, "coordinates/"+id).Scan(&digest, &rideID, &version)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return errDatabase
 		}
 		seen = err == nil
 		b.seen[strings.Clone(id)] = sum
+		if seen && !bytes.Equal(sum[:], digest) && t.matchesBeforePins(digest) {
+			if b.options.CoordinatesOnly {
+				return b.fillPins(ctx, t, rideID, version, sum[:])
+			}
+			b.summary.EarlierImports++
+			b.summary.Duplicates++
+			return nil
+		}
 	}
 	if seen {
 		if !bytes.Equal(sum[:], digest) {
@@ -195,6 +229,14 @@ func (b *batch) process(ctx context.Context, t trip) error {
 		}
 		b.summary.Duplicates++
 		return nil
+	}
+	if b.options.CoordinatesOnly {
+		b.summary.Skipped++
+		return nil
+	}
+	b.countPins(t)
+	if p := t.Booking.DestinationPoint; p != nil && t.Booking.Destination == "" {
+		t.Booking.Destination = fmt.Sprintf("%g, %g", p.Latitude, p.Longitude)
 	}
 	// Completed but unpaid rides are for Dispatch review, never an invitation
 	// for a driver to collect money. A retry cannot change driver visibility.
