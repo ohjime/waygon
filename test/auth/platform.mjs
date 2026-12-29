@@ -499,7 +499,12 @@ export async function checkPlatform(context, base) {
   for (const progress of ['arrived', 'in_progress', 'completed'])
     await command('rides/' + id + '/progress', { version: version++, progress, confirm: true })
   await p.getByLabel('Search rides').fill(id)
-  await p.getByRole('table', { name: 'Rides' }).locator('tbody tr').nth(1).waitFor({ state: 'detached' })
+  // A completed ride leaves the default board even when its ID matches.
+  await p.getByText('No matching rides.', { exact: false }).waitFor()
+  await button(p, 'Status').click()
+  await p.getByRole('group', { name: 'Ride statuses' }).getByLabel('Completed').check()
+  await p.keyboard.press('Escape')
+  assert.equal(await p.getByLabel('Search rides').inputValue(), id)
   await checkBill(p, id, version)
   // Exercise opt-in screens without accessing any processor. Never follow a payment URL.
   await p.route(api + 'connections', async (route) => {
