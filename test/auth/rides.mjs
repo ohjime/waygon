@@ -84,6 +84,8 @@ export async function previewFixtures(context) {
   ].map(([latitude,longitude])=>({latitude,longitude}))}]}}]
   const records = Array.from({ length: 45 }, (_, i) => {
     const booking = {...sample(i),serviceId:'van', pickupPoint:{latitude:53.546,longitude:-113.496},destinationPoint:{latitude:53.537,longitude:-113.487}}
+    const day = i < 24 ? '2026-12-29' : '2026-12-30'
+    booking.pickupLocal = day + 'T' + (i === 0 ? '09:00' : booking.pickupLocal.slice(11))
     if (i === 1) Object.assign(booking, {
       guest: { firstName: 'Lena', lastName: 'Sample', phone: '+1 780-555-0145', email: 'lena@example.test' },
       pickupLocal: '2026-12-29T09:00', pickup: 'Northview Centre, Edmonton, AB, Canada',
@@ -91,7 +93,7 @@ export async function previewFixtures(context) {
       pickupPoint: {latitude:53.5446,longitude:-113.4909},
       destinationPoint: {latitude:53.5230,longitude:-113.6244}, customerNotes: '',
     })
-    const status = previewStatuses[i] ?? 'assigned'
+    const status = previewStatuses[i] ?? (i % 8 === 0 ? 'assigned' : 'unassigned')
     const driver = status === 'unassigned' ? undefined : drivers[i * 5 % drivers.length]
     const events = [{action:'booked', version:1, author:'Dispatcher', role:'Dispatch',
       fields:[], occurredAt:'2026-12-23T18:05:00Z', recordedAt:'2026-12-23T18:05:01Z'}]
@@ -189,9 +191,14 @@ export async function previewFixtures(context) {
       })) } })
     }
     if (path === '/api/dispatch/rides/search') {
-      const { offset } = req.postDataJSON()
+      const { offset, status = 'all', statuses } = req.postDataJSON()
+      const selected = statuses ?? ({
+        all: previewStatuses.slice(0, 5), active: previewStatuses.slice(2, 5), scheduled: previewStatuses.slice(0, 2),
+      }[status] ?? [status])
+      const matches = rows.filter(r => selected.includes(r.progress === 'scheduled'
+        ? (r.driverId ? 'assigned' : 'unassigned') : r.progress))
       return route.fulfill({ json: { drivers, unconfirmed: 0, fleetNow: '2026-12-25T01:05:00-06:00',
-        rows: rows.slice(offset, offset + 40), more: offset + 40 < rows.length } })
+        rows: matches.slice(offset, offset + 40), more: offset + 40 < matches.length } })
     }
     const record = records.find(r => path === '/api/dispatch/rides/' + r.id)
     if (record && req.method() === 'GET') return route.fulfill({ json: record })
@@ -208,6 +215,21 @@ export async function captureRides(page, capture) {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await button(page, 'RES-OW1001').waitFor()
   await button(page, 'Account menu for Casey Morgan').waitFor()
+  const menu = page.getByRole('group', { name: 'Ride statuses' })
+  const choice = name => menu.getByRole('checkbox', { name, exact: true })
+  assert.deepEqual(await table(page).locator('tbody tr').evaluateAll(rows => [...new Set(rows.map(r => r.dataset.status))]),
+    previewStatuses.slice(0, 5))
+  await button(page, 'Status').click()
+  await page.mouse.move(310, 10)
+  await capture(page, 'ride-status', 1440, 960)
+  const swatches = await menu.locator('label').evaluateAll(labels => Object.fromEntries(
+    labels.map(el => [el.dataset.status, getComputedStyle(el).backgroundColor])))
+  await choice('Completed').check()
+  await button(page, 'RES-OW1006').waitFor()
+  assert.equal(await button(page, 'RES-OW1007').count(), 0)
+  await choice('Canceled').check()
+  await button(page, 'RES-OW1007').waitFor()
+  await page.keyboard.press('Escape')
   const colors = await table(page).locator('tbody tr').evaluateAll(rows =>
     Object.fromEntries(rows.map(row => [row.dataset.status, getComputedStyle(row).backgroundColor])),
   )
@@ -217,6 +239,7 @@ export async function captureRides(page, capture) {
     arrived:'rgb(255, 239, 209)',in_progress:'rgb(255, 231, 226)',completed:'rgb(223, 242, 251)',canceled:'rgb(237, 235, 230)',
   }
   assert.deepEqual(colors,statusColor)
+  assert.deepEqual(swatches,statusColor)
   for(const status of previewStatuses){
     const row=table(page).locator('tbody tr[data-status="'+status+'"]').first()
     await row.click()
@@ -226,6 +249,13 @@ export async function captureRides(page, capture) {
     await page.keyboard.press('Escape')
     await dialog(page).waitFor({state:'detached'})
   }
+  await button(page, 'Status').click()
+  await choice('Completed').uncheck()
+  await button(page, 'RES-OW1007').waitFor()
+  assert.equal(await button(page, 'RES-OW1006').count(), 0)
+  await choice('Canceled').uncheck()
+  await button(page, 'RES-OW1001').waitFor()
+  await page.keyboard.press('Escape')
   await page.mouse.move(310,10)
   const nav = page.locator('.ow-sidebar')
   await page.evaluate(() => document.fonts.ready)
@@ -234,8 +264,12 @@ export async function captureRides(page, capture) {
     assert.equal(await nav.locator(selector).first().evaluate(el => getComputedStyle(el).fontSize), '13px')
   }
   await page.setViewportSize({ width: 1280, height: 820 })
-  assert.ok(await page.locator('.ow-table-window').evaluate(el => el.scrollWidth <= el.clientWidth))
+  assert.ok(await page.locator('.ow-table-window').evaluate(el =>
+    el.scrollWidth > el.clientWidth && document.documentElement.scrollWidth <= innerWidth))
   await capture(page, 'dispatch', 1440, 960)
+  await button(page, 'Customize').click()
+  await capture(page, 'ride-columns', 1440, 960)
+  await button(page, 'Done').click()
   await page.setViewportSize({ width: 574, height: 518 })
   await page.reload()
   await button(page, 'Expand').waitFor()
@@ -250,6 +284,14 @@ export async function captureRides(page, capture) {
   assert.ok(await sidebar.locator('.ow-nav-list').evaluate(el => el.scrollHeight <= el.clientHeight))
   await capture(page, 'compact', 574, 518)
   await capture(page, 'phone', 390, 844)
+  await button(page, 'Status').tap()
+  assert.ok(await menu.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
+  await capture(page, 'ride-status-phone', 390, 844)
+  await page.locator('.ow-bar h1').tap()
+  await menu.waitFor({state:'hidden'})
+  await button(page, 'Customize').tap()
+  await capture(page, 'ride-columns-phone', 390, 844)
+  await button(page, 'Done').tap()
   await accountMenu(page).tap()
   await button(page, 'Log out').waitFor()
   await capture(page, 'account-phone', 390, 844)
@@ -703,6 +745,60 @@ async function checkMobileNavigation(page) {
   await title.click()
 }
 
+async function checkBoardControls(page) {
+  const trigger = button(page, 'Status')
+  const list = page.getByRole('group', { name: 'Ride statuses' })
+  await trigger.press('ArrowDown')
+  assert.deepEqual(await list.locator('label').allTextContents(),
+    ['Unassigned', 'Assigned', 'En Route', 'Arrived', 'In Progress', 'Completed', 'Canceled'])
+  assert.deepEqual(await list.locator('input').evaluateAll(inputs => inputs.map(i => i.checked)),
+    [true, true, true, true, true, false, false])
+  assert.ok(await list.getByLabel('Unassigned').evaluate(el => el === document.activeElement))
+  await page.keyboard.press('Escape')
+  assert.ok(await trigger.evaluate(el => el === document.activeElement))
+  await button(page, 'Clear status selection').click()
+  await page.getByText('No matching rides.', { exact: false }).waitFor()
+  assert.equal(await list.locator('input:checked').count(), 0)
+  await page.getByLabel('Search rides').click()
+  await list.waitFor({ state: 'hidden' })
+  await button(page, 'Clear filters').click()
+  await button(page,'RES-OW1001').waitFor()
+
+  const headers = table(page).getByRole('columnheader')
+  const defaults = ['Reservation', 'Date', 'Time', 'Pick-Up', 'Drop-Off', 'Passengers', 'Driver',
+    'Service', 'Account', 'Payment', 'Status']
+  assert.deepEqual(await headers.allTextContents(), defaults)
+  assert.deepEqual(await headers.evaluateAll(items => items.slice(0,5).map(el => el.offsetWidth)),
+    [200, 140, 100, 260, 260])
+  assert.equal(await table(page).locator('tbody td').nth(1).textContent(), 'Fri, December 25')
+  const handle = table(page).getByRole('separator', { name: 'Resize Pick-Up' })
+  const width = () => table(page).getByRole('columnheader', {name:'Pick-Up'}).evaluate(e => e.offsetWidth)
+  const box = await handle.boundingBox()
+  await page.mouse.move(box.x + 5, box.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 55, box.y + 35, { steps: 5 })
+  await page.mouse.up()
+  assert.equal(await width(), 310)
+  await handle.press('ArrowLeft')
+  assert.equal(await width(), 305)
+  await button(page, 'Customize').click()
+  await button(page, 'Move Time earlier').click()
+  await page.getByRole('spinbutton', {name:'Date width in pixels'}).fill('155')
+  await button(page, 'Done').click()
+  await page.reload()
+  await button(page, 'RES-OW1001').waitFor()
+  assert.equal(await width(), 305)
+  assert.deepEqual((await headers.allTextContents()).slice(0,3), ['Reservation', 'Time', 'Date'])
+  assert.equal(await headers.nth(2).evaluate(e => e.offsetWidth),155)
+  await handle.dblclick()
+  assert.equal(await width(), 260)
+  await button(page, 'Customize').click()
+  await button(page, 'Reset columns').click()
+  await button(page, 'Done').click()
+  assert.deepEqual(await headers.allTextContents(), defaults)
+  assert.equal(await headers.nth(1).evaluate(e => e.offsetWidth), 140)
+}
+
 export async function checkRides(context, base) {
   const page = await context.newPage()
   page.on('pageerror', e => { throw e })
@@ -716,7 +812,8 @@ export async function checkRides(context, base) {
   assert.equal(await page.locator('.ow-rides').evaluate(el=>getComputedStyle(el).colorScheme),'light')
   assert.equal(await page.getByText('Live',{exact:true}).count(),0)
   assert.equal((await page.locator('.ow-bar').boundingBox()).y,0)
-  assert.equal((await rows.first().boundingBox()).height, 25)
+  assert.equal((await rows.first().boundingBox()).height, 30)
+  await checkBoardControls(page)
   const newBooking = button(page, 'New Booking')
   const booking = page.getByRole('dialog', { name: 'New Booking' })
   const requestPath = base + '/api/dispatch/rides'
@@ -800,7 +897,12 @@ export async function checkRides(context, base) {
     r.request().postDataJSON().status === 'scheduled' &&
     r.request().postDataJSON().query === 'P42' && r.ok())
   await page.getByLabel('Search rides').fill('P42')
-  await page.getByLabel('Status', { exact: true }).selectOption('scheduled')
+  await button(page, 'Status').click()
+  const statuses = page.getByRole('group', { name: 'Ride statuses' })
+  for (const name of ['En Route', 'Arrived', 'In Progress']) {
+    await statuses.getByRole('checkbox', {name, exact:true}).uncheck()
+  }
+  await page.keyboard.press('Escape')
   await filtered
   assert.equal(await page.getByLabel('Search rides').inputValue(), 'P42')
   await button(page, 'Filters').click()
@@ -992,12 +1094,15 @@ export async function checkRides(context, base) {
   await page.getByRole('dialog', { name: 'Filters' }).getByLabel('Billing').selectOption('void')
   await button(page, 'Apply').click()
   await table(page).getByText(original.id).waitFor()
-  await page.getByLabel('Status', { exact: true }).selectOption('scheduled')
+  await button(page, 'Clear status selection').click()
+  await statuses.getByRole('checkbox', {name:'Unassigned'}).check()
+  await statuses.getByRole('checkbox', {name:'Assigned',exact:true}).check()
+  await page.keyboard.press('Escape')
   await table(page).getByText('RES-OW1001').waitFor()
   await page.reload()
   await table(page).getByText('RES-OW1001').waitFor()
   await checkMobileNavigation(page)
-  for (const control of [page.getByLabel('Status', { exact: true }), table(page).getByRole('columnheader', { name: 'Date', exact: true })]) {
+  for (const control of [button(page, 'Status'), table(page).getByRole('columnheader', { name: 'Date', exact: true })]) {
     assert.ok(await control.evaluate(el => el.getBoundingClientRect().right <= innerWidth))
   }
   await newBooking.click()

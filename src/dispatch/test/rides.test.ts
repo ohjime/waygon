@@ -7,6 +7,9 @@ import { createRideProvider } from '../src/core/providers/rides.ts'
 import { createRideRepository } from '../src/core/repositories/rides.ts'
 import {
   allRides,
+  rideStatuses,
+  selectedStatuses,
+  statusSelection,
   repeatBooking,
   mergeSearch,
   newDraft,
@@ -20,7 +23,7 @@ import {
 const now = '2026-12-31T23:49:59-07:00'
 
 test('pickup times use the supplied fleet offset, including midnight, noon and a year rollover', () => {
-  assert.equal(rideDay(now), 'Thu, Dec 31')
+  assert.equal(rideDay(now), 'Thu, December 31')
   assert.equal(rideTime(now), '11:49 PM')
   assert.equal(timeZone(now), 'Edmonton (UTC-07:00)')
   assert.equal(rideTime('2026-12-31T00:03:00-06:00'), '12:03 AM')
@@ -44,6 +47,35 @@ test('row colors and labels reflect assignment until the ride leaves the schedul
   }
 })
 
+test('the board defaults to live rides and all 128 status combinations round-trip', () => {
+  assert.deepEqual(selectedStatuses(allRides.status), [
+    'unassigned',
+    'assigned',
+    'en_route',
+    'arrived',
+    'in_progress',
+  ])
+  assert.equal(statusSelection(['arrived', 'in_progress', 'en_route']), 'active')
+  assert.equal(statusSelection(['assigned', 'unassigned']), 'scheduled')
+  for (let bits = 0; bits < 128; bits++) {
+    const selected = rideStatuses.filter((_, i) => bits & (1 << i))
+    const filter = statusSelection([...selected].reverse())
+    assert.deepEqual(selectedStatuses(filter), selected)
+    assert.equal(filter === 'all', bits === 31)
+  }
+  const history = statusSelection(['completed', 'canceled'])
+  assert.deepEqual(mergeSearch({ ...allRides, status: history }, { billing: 'closed' }), {
+    ...allRides,
+    status: history,
+    billing: 'closed',
+  })
+  assert.deepEqual(mergeSearch({ ...allRides, status: history }, { billing: 'void' }), {
+    ...allRides,
+    status: history,
+    billing: 'void',
+  })
+})
+
 test('the last status, driver or billing choice clears only incompatible filters', () => {
   const query = { ...allRides, date: '2026-12-27', query: 'Station', driverId: 'd1' }
   const canceled = mergeSearch(query, { billing: 'void' })
@@ -53,7 +85,11 @@ test('the last status, driver or billing choice clears only incompatible filters
     driverId: '',
     status: 'unassigned',
   })
-  assert.deepEqual(mergeSearch(canceled, { billing: 'closed' }), { ...query, billing: 'closed' })
+  assert.deepEqual(mergeSearch(canceled, { billing: 'closed' }), {
+    ...query,
+    billing: 'closed',
+    status: 'completed',
+  })
   assert.deepEqual(mergeSearch({ ...query, billing: 'closed' }, { status: 'active' }), {
     ...query,
     status: 'active',
@@ -94,11 +130,14 @@ test('a return draft reverses locations and drops external IDs, assignment, fare
   assert.equal(back.booking.destination, 'A')
   assert.equal(back.booking.stops?.[0].address, 'via 2')
   assert.equal(back.booking.pickupLocal, '2027-01-01T01:35')
-  const estimated = repeatBooking({
-    ...draft,
-    booking: { ...draft.booking, durationMinutes: undefined },
-    routeEstimate: { source: 'google', durationMinutes: 12, distanceMeters: 8250 },
-  }, true)
+  const estimated = repeatBooking(
+    {
+      ...draft,
+      booking: { ...draft.booking, durationMinutes: undefined },
+      routeEstimate: { source: 'google', durationMinutes: 12, distanceMeters: 8250 },
+    },
+    true,
+  )
   assert.equal(estimated.booking.pickupLocal, '2027-01-01T01:17')
   assert.equal(estimated.booking.durationMinutes, undefined)
   assert.equal('routeEstimate' in estimated, false)

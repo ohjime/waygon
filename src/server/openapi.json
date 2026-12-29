@@ -5505,6 +5505,24 @@
               "scheduled"
             ],
             "type": "string"
+          },
+          "statuses": {
+            "description": "Exact board statuses, including the two scheduled assignment states. An empty selection matches no rides. Omit to use the status preset.",
+            "items": {
+              "enum": [
+                "unassigned",
+                "assigned",
+                "en_route",
+                "arrived",
+                "in_progress",
+                "completed",
+                "canceled"
+              ],
+              "type": "string"
+            },
+            "maxItems": 7,
+            "type": "array",
+            "uniqueItems": true
           }
         },
         "type": "object"

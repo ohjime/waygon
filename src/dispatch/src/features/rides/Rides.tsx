@@ -14,6 +14,7 @@ import { Booking } from './Booking.tsx'
 import { AccountMenu } from './AccountMenu.tsx'
 import { Controls, Roster, Sidebar, Popup, narrowScreen } from './Controls.tsx'
 import { allRides, mergeSearch, newDraft, repeatBooking } from './format.ts'
+import { columnWidth, loadLayout, saveLayout, type ColumnView } from './columns.ts'
 import { RideTable } from './RideTable.tsx'
 import { Reservation } from './Reservation.tsx'
 import type { Guard, NextStep, SavedAction } from './useSave.ts'
@@ -138,14 +139,26 @@ export function Rides({
     flushSync(() => setDiscard(false))
     reservationForm.current?.requestSubmit()
   }
-  const [collapsed, setCollapsed] = useState(() => window.matchMedia(narrowScreen).matches)
+  const [compact, setCompact] = useState(() => window.matchMedia(narrowScreen).matches)
+  const [collapsed, setCollapsed] = useState(compact)
   useEffect(() => {
     const screen = window.matchMedia(narrowScreen)
-    const sync = () => setCollapsed(screen.matches)
+    const sync = () => {
+      setCompact(screen.matches)
+      setCollapsed(screen.matches)
+    }
     screen.addEventListener('change', sync)
     return () => screen.removeEventListener('change', sync)
   }, [])
-  const [hidden, setHidden] = useState(['Timezone'])
+  const [layout, setLayout] = useState(loadLayout)
+  const columnView: ColumnView = {
+    layout,
+    change(next) {
+      setLayout(next)
+      saveLayout(next)
+    },
+    width: (name) => layout.widths[name] ?? columnWidth(name, compact),
+  }
   const drivers = board?.drivers ?? []
   const online = drivers.filter((driver) => driver.online).length
   const driverLabel = online === 1 ? 'driver' : 'drivers'
@@ -368,19 +381,13 @@ export function Rides({
         </header>
         {boardPage ? (
           <>
-            <Controls
-              value={filters}
-              search={filterRides}
-              drivers={drivers}
-              hidden={hidden}
-              changeHidden={setHidden}
-            />
+            <Controls value={filters} search={filterRides} drivers={drivers} columnView={columnView} />
             <RideTable
               key={JSON.stringify(filters)}
               board={displayBoard}
               loading={pending}
               failed={error}
-              hidden={hidden}
+              columnView={columnView}
               selected={panel?.kind === 'trip' ? panel.id : undefined}
               onOpen={open}
               loadMore={more}

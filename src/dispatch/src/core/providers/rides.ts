@@ -67,7 +67,11 @@ export function createRideProvider(client: ReturnType<typeof createRideClient>) 
     watch: (refresh: () => void, connected: (live: boolean) => void) =>
       client.watch('/api/dispatch/events', refresh, connected),
     async board(filters: Search, offset: number) {
-      const board = await decode(api.POST('/api/dispatch/rides/search', { body: { ...filters, offset } }))
+      const { status, ...criteria } = filters
+      const selection = Array.isArray(status) ? { statuses: status } : { status }
+      const board = await decode(
+        api.POST('/api/dispatch/rides/search', { body: { ...criteria, ...selection, offset } }),
+      )
       if (
         !Array.isArray(board.rows) ||
         !Array.isArray(board.drivers) ||

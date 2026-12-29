@@ -12,7 +12,7 @@
 | Dispatcher Admin | `GET /auth/login` and `GET /auth/callback` | Authorization code sign-in with PKCE |
 | Driver | `POST /api/auth/device` and `POST /api/auth/device/poll` | Device challenge, then browser approval and a session cookie |
 | Either account | `GET /api/auth/session` and `POST /api/auth/logout` | Current identity or revoked session |
-| Dispatcher Admin | `POST /api/dispatch/rides/search` | Filtered rows, roster, fleet time and overdue receipts |
+| Dispatcher Admin | `POST /api/dispatch/rides/search` | 40 rows per page, roster, fleet time and overdue receipts. Defaults to the five active statuses. Pass an exact `statuses` list to include completed or canceled rides, or a single `status` preset. |
 | Dispatcher Admin | `POST /api/dispatch/guests/search` | Up to eight matching guest contacts, without trip history |
 | Dispatcher Admin | `POST /api/dispatch/rides` | Guest booking, optionally assigned in the same transaction |
 | Dispatcher Admin | `GET` and `PUT /api/dispatch/rides/{id}` | Reservation with history or a version-checked edit |
