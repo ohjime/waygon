@@ -75,12 +75,7 @@ export function Sidebar({
   return (
     <nav className="ow-sidebar" aria-label="Dispatch">
       <div className="ow-brand">
-        <img
-          data-custom={!!references?.settings.branding?.logo}
-          src={references?.settings.branding?.logo || logo}
-          alt={references?.settings.branding?.logo ? references.settings.company : 'Royal Wagon'}
-        />
-        {!collapsed && 'Waygon'}
+        <img src={logo} alt="Royal Wagon" />
       </div>
       <button
         className="ow-new"

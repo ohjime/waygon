@@ -2,6 +2,9 @@
 .ow-rides[data-collapsed='true'] {
   --rail: 50px;
 }
+.ow-rides[data-collapsed='true'] .ow-brand {
+  height: var(--bar);
+}
 .ow-rides[data-collapsed='true'] .ow-sidebar button {
   padding: 0;
   justify-content: center;

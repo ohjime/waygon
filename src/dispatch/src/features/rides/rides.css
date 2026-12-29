@@ -117,18 +117,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 var(--bar);
-  gap: 9px;
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.6px;
+  flex: none;
+  height: calc(var(--bar) + 26px);
+  padding: 3px 4px;
 }
 .ow-brand img {
-  width: 42px;
-  max-height:36px;
-  object-fit:contain;
-}
-.ow-brand img[data-custom=false] {
+  max-width: 100%;
+  max-height: 100%;
   filter: brightness(0) invert(1);
 }
 .ow-sidebar button {
@@ -144,7 +139,7 @@
 .ow-sidebar .ow-new {
   width: calc(100% - 20px);
   height: 38px;
-  margin: 26px auto 29px;
+  margin: 0 auto 29px;
   background: #54a855;
   border-radius: 0;
   box-shadow: 0 1px 1px #0002;

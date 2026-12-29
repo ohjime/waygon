@@ -434,8 +434,11 @@ export async function captureRides(page, capture) {
   await places.close()
   const staff = await page.context().newPage()
   await staff.emulateMedia({ reducedMotion: 'reduce' })
+  // Loading a fleet's saved image must not replace the white Dispatch mark.
+  const companyLogo = await staff.evaluate(() => document.createElement('canvas').toDataURL())
+  await staff.route('**/api/dispatch/branding', r => r.fulfill({ json: { logo: companyLogo } }))
   await staff.route('**/api/dispatch/settings', r =>
-    r.fulfill({ json: { ...previewSettings(true), dispatchOnly: true } }),
+    r.fulfill({ json: { ...previewSettings(true), dispatchOnly: true, brandVersion: 1 } }),
   )
   await staff.setViewportSize({ width: 1316, height: 915 })
   await staff.goto(new URL('/#/drivers', page.url()).href)
@@ -443,6 +446,7 @@ export async function captureRides(page, capture) {
   const driverSheet = staff.getByRole('dialog', { name: 'Driver: Driver D1' })
   await button(driverSheet, 'Commissions').click()
   await driverSheet.getByText('Commissions are disabled.').waitFor()
+  assert.equal(await staff.locator('.ow-brand img').getAttribute('src'), await nav.locator('.ow-brand img').getAttribute('src'))
   await button(driverSheet, 'Cancel').click()
   await staff.goto(new URL('/#/customers', page.url()).href)
   await button(staff, 'Passenger P1').click()
@@ -667,7 +671,24 @@ async function checkMobileNavigation(page) {
   const sidebar = page.getByRole('navigation', { name: 'Dispatch', exact: true })
   const expand = button(sidebar, 'Expand')
   const collapse = button(sidebar, 'Collapse')
+  const booking = button(sidebar, 'New Booking')
+  const logo = sidebar.getByRole('img', { name: 'Royal Wagon', exact: true })
+  const checkExpandedBrand = async bookingTop => {
+    const ratio = await logo.evaluate(async img => {
+      await img.decode()
+      return img.naturalWidth / img.naturalHeight
+    })
+    const mark = await logo.boundingBox()
+    const nav = await sidebar.boundingBox()
+    assert.equal(await sidebar.locator('.ow-brand').textContent(), '')
+    assert.equal(await logo.evaluate(img => getComputedStyle(img).filter), 'brightness(0) invert(1)')
+    assert.equal((await booking.boundingBox()).y, bookingTop)
+    assert.ok(Math.abs(mark.x + mark.width / 2 - nav.width / 2) < 1)
+    assert.ok(Math.abs(mark.y - 3) < 1 && Math.abs(bookingTop - mark.y - mark.height - 3) < 1)
+    assert.ok(Math.abs(mark.width - mark.height * ratio) < 1)
+  }
   await collapse.waitFor()
+  await checkExpandedBrand(66)
   const checkBillingHover = async () => {
     const current = button(sidebar, 'Unsettled')
     const other = button(sidebar, 'Settled')
@@ -688,7 +709,8 @@ async function checkMobileNavigation(page) {
   await page.setViewportSize({ width: 390, height: 844 })
   await expand.waitFor()
   const rail = await sidebar.boundingBox()
-  const booking = button(sidebar, 'New Booking')
+  assert.equal((await logo.boundingBox()).width, 42)
+  assert.equal((await booking.boundingBox()).y, 62)
   assert.ok(Math.abs((await booking.boundingBox()).width - rail.width) <= 1)
   const icons = await sidebar.locator('.ow-nav-list svg, .ow-new svg').evaluateAll(nodes =>
     nodes.map(svg => Math.min(svg.getBoundingClientRect().width, svg.getBoundingClientRect().height)),
@@ -696,6 +718,7 @@ async function checkMobileNavigation(page) {
   assert.ok(icons.length > 1 && icons.every(size => size >= 20))
   await expand.click()
   await collapse.waitFor()
+  await checkExpandedBrand(88)
   assert.ok((await sidebar.boundingBox()).width > rail.width)
   await collapse.click()
   await expand.waitFor()
