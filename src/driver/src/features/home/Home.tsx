@@ -4,7 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { labels, type Mode } from '../../core/models/connection'
 import { colors, hitTarget, radii } from '../../core/theme'
 
-export function Home({ mode, onSignOut, children }: { mode: Mode; onSignOut: () => Promise<boolean>; children?: ReactNode }) {
+type Props = {
+  mode: Mode
+  onSignOut: () => Promise<boolean>
+  onInteraction: () => void
+  children?: ReactNode
+}
+
+export function Home({ mode, onSignOut, onInteraction, children }: Props) {
   const [status, setStatus] = useState<'idle' | 'pending' | 'failed'>('idle')
   const signingOutRef = useRef(false)
   const pending = status === 'pending'
@@ -25,6 +32,7 @@ export function Home({ mode, onSignOut, children }: { mode: Mode; onSignOut: () 
   return (
     <SafeAreaView
       edges={['top', 'left', 'right', 'bottom']}
+      onTouchStart={onInteraction}
       style={styles.screen}
     >
       <ScrollView contentContainerStyle={styles.content}>

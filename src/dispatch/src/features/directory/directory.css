@@ -1,0 +1,214 @@
+/* Internal notes use the same paper color as the private notes in New Booking. */
+.ow-rides .desk-sheet :is(.directory-fields, .directory-account) .desk-field textarea {
+  background: #fffbd3;
+}
+.directory-fields .desk-toggle + .desk-field,
+.directory-fields [aria-label='Saved cards'],
+.desk-sheet .desk-grid + .desk-hint {
+  margin-top: 14px;
+}
+.directory-columns:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 18px 26px;
+}
+.directory-columns .desk-stack {
+  gap: 10px;
+}
+.directory-columns .desk-stack h3 {
+  margin-block: 0;
+}
+.directory-account > section + section:not([hidden]) {
+  margin-top: 20px;
+}
+.directory-tabs > .desk-tabs {
+  padding-inline: 12px;
+  background: var(--panel);
+  margin: -16px -22px 18px;
+  border-bottom: 1px solid var(--edge);
+}
+.directory-tabs > .desk-tabs button {
+  color: var(--link);
+  padding-block: 10px;
+}
+.directory-tabs > .desk-tabs [aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-bottom-color: var(--paper);
+  border-radius: 4px 4px 0 0;
+  margin-bottom: -1px;
+}
+.directory-member {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  padding: 7px 0;
+  gap: 14px;
+  border-bottom: 1px solid var(--rule);
+}
+.directory-member + .desk-field {
+  margin-top: 12px;
+}
+.directory-people fieldset {
+  min-width: 0;
+  border: 1px solid var(--edge);
+  padding: 12px;
+  margin: 0 0 10px;
+}
+.directory-people .desk-link {
+  align-self: center;
+}
+@media (min-width: 760px) {
+  .directory-columns:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 680px) {
+  .directory-tabs > .desk-tabs {
+    margin: -12px -12px 14px;
+    padding-inline: 6px;
+  }
+  .directory-tabs > .desk-tabs button {
+    padding-inline: 9px;
+  }
+}
+
+/* A saved driver has a profile, current vehicle and a read-only view of the shift. */
+.driver-overview:not([hidden]) {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr) minmax(0, 1.08fr);
+  align-items: start;
+  gap: 22px;
+}
+.directory-identity {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.directory-identity > span:first-child {
+  width: 100px;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  color: var(--quiet);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: #eee;
+  font-size: 30px;
+  text-transform: uppercase;
+}
+.directory-identity strong {
+  max-width: 100%;
+  font-size: 14px;
+}
+.driver-position {
+  height: 365px;
+  position: relative;
+  background: var(--panel);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--rule);
+}
+.driver-position > .desk-state {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  border-radius: 10px;
+  padding: 7px 10px;
+  background: #fffffff0;
+  font: 500 14px Roboto, Arial, sans-serif;
+  text-transform: capitalize;
+  pointer-events: none;
+}
+.driver-position > .desk-state::before {
+  width: 12px;
+  height: 12px;
+}
+.driver-location small {
+  display: block;
+  margin-top: 6px;
+  color: var(--quiet);
+}
+.driver-vehicle {
+  padding: 8px;
+  border: 1px solid var(--edge);
+  background: linear-gradient(var(--paper), var(--panel));
+}
+.directory-facts dt {
+  color: var(--quiet);
+  margin-top: 10px;
+  font-size: 11px;
+}
+.directory-facts dd {
+  margin: 2px 0;
+  font-size: 13px;
+}
+.driver-pending {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+}
+.driver-pending th,
+.driver-pending td {
+  padding: 7px;
+  border-bottom: 1px solid var(--rule);
+}
+.driver-pending th {
+  background: var(--panel);
+}
+@media (max-width: 820px) {
+  .driver-overview:not([hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .directory-identity {
+    grid-column: 1/-1;
+    flex-direction: row;
+    text-align: left;
+    flex-wrap: wrap;
+  }
+  .directory-identity > span:first-child {
+    width: 44px;
+    font-size: 16px;
+  }
+}
+@media (max-width: 640px) {
+  .driver-overview:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .driver-position {
+    height: 275px;
+  }
+}
+.customer-overview {
+  display: grid;
+  grid-template-columns: 175px minmax(0, 1fr);
+  gap: 22px;
+}
+.customer-overview > .directory-tabs {
+  border-left: 1px solid var(--rule);
+  padding-left: 22px;
+}
+.customer-bio .directory-facts {
+  border-top: 1px solid var(--rule);
+  margin-top: 18px;
+}
+@media (max-width: 680px) {
+  .customer-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .customer-overview > .directory-tabs {
+    border: 0;
+    padding-left: 0;
+  }
+  .customer-bio .directory-facts {
+    display: none;
+  }
+}

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Charge, AccountingAction, Ledger } from '../../core/repositories/operations.ts'
 import { Checkout } from './Checkout.tsx'
 import { useDesk, useWrite, useData, Problem } from '../../core/ui/desk.tsx'
+import { cancelDialog } from '../../core/ui/Dialog.tsx'
 import { Amounts } from '../../core/ui/Amounts.tsx'
 import { Editor, Input, Numeric, Modal, Toggle } from '../../core/ui/Forms.tsx'
 import { State, LoadError } from '../../core/ui/Status.tsx'
@@ -27,6 +28,7 @@ function Reconcile({
     action === 'payout' ? r.commission : issue ? amount : (r.dispute?.amount ?? r.charges.total)
   return (
     <Editor
+      sheet="compact"
       blocked={blocked}
       title={labels[action] + ' · ' + r.id}
       close={close}
@@ -111,6 +113,7 @@ export function ChargeDialog({
   const status = useWrite()
   const [action, choose] = useState<AccountingAction>()
   const [checkout, chooseCheckout] = useState(false)
+  const payments = events.filter((e) => e.rideId === r.id)
   const canPay =
     r.method === 'External' &&
     !r.settledAt &&
@@ -126,147 +129,157 @@ export function ChargeDialog({
       <Reconcile blocked={blocked} action={action} entry={r} done={close} close={() => choose(undefined)} />
     )
   return (
-    <Modal title={'Billing · ' + r.id} close={close} busy={status.busy} uncertain={status.uncertain}>
+    <Modal
+      sheet="wide"
+      title={'Billing · ' + r.id}
+      close={close}
+      busy={status.busy}
+      uncertain={status.uncertain}
+    >
       <div className="desk-body">
         <LoadError error={error} retry={retry} />
         {blocked && <p role="alert">{blocked}</p>}
-        <dl className="desk-pairs">
-          <dt>Reservation</dt>
-          <dd>
-            <button
-              className="desk-link"
-              disabled={status.locked}
-              onClick={() => {
-                close()
-                open(r.id)
-              }}
-            >
-              {r.id} ↗
-            </button>
-          </dd>
-          <dt>Status</dt>
-          <dd>
-            <State value={state(r)} />
-          </dd>
-          <dt>Passenger</dt>
-          <dd>{r.passenger}</dd>
-          <dt>Driver</dt>
-          <dd>{r.driver || '—'}</dd>
-          <dt>Pickup</dt>
-          <dd>{when(r.pickupAt)}</dd>
-          <dt>Method</dt>
-          <dd>
-            {r.method} {r.account}
-          </dd>
-          {r.invoiceId && (
-            <>
-              <dt>Invoice</dt>
+        <div className="desk-grid charge-summary">
+          <section>
+            <h3>Ride Summary</h3>
+            <dl className="desk-pairs">
+              <dt>Reservation</dt>
               <dd>
-                <button className="desk-link" disabled={status.locked} onClick={() => invoice(r.invoiceId)}>
-                  {r.invoiceId}
-                </button>
-              </dd>
-            </>
-          )}
-          {r.commission !== undefined && (
-            <>
-              <dt>Driver earnings</dt>
-              <dd>
-                {money(r.commission)} {r.payoutRef}
-              </dd>
-            </>
-          )}
-        </dl>
-        <h3>Charges</h3>
-        <Amounts value={r.charges} />
-        {!!r.adjustments.waitingMinutes && <p>Waiting · {r.adjustments.waitingMinutes} min</p>}
-        {r.adjustments.extra && (
-          <p>
-            {r.adjustments.extra.label} · {money(r.adjustments.extra.amount)}
-          </p>
-        )}
-        {!!r.flags.length && (
-          <p>
-            {r.approvedAt ? 'Approved' : 'Review required'} · {r.flags.join(' · ')}
-          </p>
-        )}
-        {r.dispute && (
-          <>
-            <h3>
-              Dispute · {money(r.dispute.amount)} · {r.dispute.status}
-            </h3>
-            <p>{r.dispute.reason}</p>
-            <p>{r.dispute.resolution}</p>
-          </>
-        )}
-        {canPay && (
-          <>
-            <h3>Hosted payment</h3>
-            {r.checkoutOpen && (
-              <p>
-                A provider payment is in progress. Manual settlement is paused until confirmation or expiration.
-              </p>
-            )}
-            {(r.checkoutOpen || config?.payment.enabled) && (
-              <>
                 <button
                   className="desk-link"
-                  disabled={status.locked || !!blocked}
-                  onClick={() =>
-                    void status.save(
-                      () => operations.verifyCheckout(r, r.checkoutOpen || !!config?.livePayments),
-                      '',
-                      (result) => {
-                        report('Provider checkout · ' + result.state)
-                        close()
-                      },
-                    )
-                  }
+                  disabled={status.locked}
+                  onClick={() => {
+                    close()
+                    open(r.id)
+                  }}
                 >
-                  Check provider status
+                  {r.id} ↗
                 </button>
-                <Problem task={status} />
-              </>
-            )}
-            {config?.payment.enabled && (!r.checkoutOpen || config.livePayments) ? (
-              <button
-                type="button"
-                disabled={status.locked || !!blocked}
-                className="desk-button"
-                onClick={() => chooseCheckout(true)}
-              >
-                {config.payment.provider} · {config.livePayments ? 'Live payment link' : 'Sandbox payment link'}
-              </button>
-            ) : (
+              </dd>
+              <dt>Status</dt>
+              <dd>
+                <State value={state(r)} />
+              </dd>
+              <dt>Passenger</dt>
+              <dd>{r.passenger}</dd>
+              <dt>Driver</dt>
+              <dd>{r.driver || '—'}</dd>
+              <dt>Pickup</dt>
+              <dd>{when(r.pickupAt)}</dd>
+              <dt>Method</dt>
+              <dd>
+                {r.method} {r.account}
+              </dd>
+              {r.invoiceId && (
+                <>
+                  <dt>Invoice</dt>
+                  <dd>
+                    <button className="desk-link" disabled={status.locked} onClick={() => invoice(r.invoiceId)}>
+                      {r.invoiceId}
+                    </button>
+                  </dd>
+                </>
+              )}
+              {r.commission !== undefined && (
+                <>
+                  <dt>Driver earnings</dt>
+                  <dd>
+                    {money(r.commission)} {r.payoutRef}
+                  </dd>
+                </>
+              )}
+            </dl>
+          </section>
+          <section>
+            <h3>Charges</h3>
+            <Amounts value={r.charges} />
+            {!!r.adjustments.waitingMinutes && <p>Waiting · {r.adjustments.waitingMinutes} min</p>}
+            {r.adjustments.extra && (
               <p>
-                {error
-                  ? 'Payment status unavailable.'
-                  : config
-                    ? 'Hosted payments are switched off in Integrations.'
-                    : 'Checking payment settings…'}
+                {r.adjustments.extra.label} · {money(r.adjustments.extra.amount)}
               </p>
             )}
-          </>
-        )}
+            {!!r.flags.length && (
+              <p>
+                {r.approvedAt ? 'Approved' : 'Review required'} · {r.flags.join(' · ')}
+              </p>
+            )}
+            {r.dispute && (
+              <>
+                <h3>
+                  Dispute · {money(r.dispute.amount)} · {r.dispute.status}
+                </h3>
+                <p>{r.dispute.reason}</p>
+                <p>{r.dispute.resolution}</p>
+              </>
+            )}
+            {canPay && (
+              <>
+                <h3>Hosted payment</h3>
+                {r.checkoutOpen && (
+                  <p>
+                    A provider payment is in progress. Manual settlement is paused until confirmation or expiration.
+                  </p>
+                )}
+                {(r.checkoutOpen || config?.payment.enabled) && (
+                  <>
+                    <button
+                      className="desk-link"
+                      disabled={status.locked || !!blocked}
+                      onClick={() =>
+                        void status.save(
+                          () => operations.verifyCheckout(r, r.checkoutOpen || !!config?.livePayments),
+                          '',
+                          (result) => {
+                            report('Provider checkout · ' + result.state)
+                            close()
+                          },
+                        )
+                      }
+                    >
+                      Check provider status
+                    </button>
+                    <Problem task={status} />
+                  </>
+                )}
+                {config?.payment.enabled && (!r.checkoutOpen || config.livePayments) ? (
+                  <button
+                    type="button"
+                    disabled={status.locked || !!blocked}
+                    className="desk-button"
+                    onClick={() => chooseCheckout(true)}
+                  >
+                    {config.payment.provider} · {config.livePayments ? 'Live payment link' : 'Sandbox payment link'}
+                  </button>
+                ) : (
+                  <p>
+                    {error
+                      ? 'Payment status unavailable.'
+                      : config
+                        ? 'Hosted payments are switched off in Integrations.'
+                        : 'Checking payment settings…'}
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+        </div>
         <h3>Payment log</h3>
-        {events
-          .filter((e) => e.rideId === r.id)
-          .map((e, i) => (
-            <p key={i}>
-              <b>{e.action}</b> · {when(e.at)} · {e.author}
-              <br />
-              {e.reference}
-            </p>
-          ))}
+        {!payments.length && <p>No payment activity recorded.</p>}
+        {payments.map((e, i) => (
+          <p key={i}>
+            <b>{e.action}</b> · {when(e.at)} · {e.author}
+            <br />
+            {e.reference}
+          </p>
+        ))}
       </div>
       <div className="desk-actions">
         <button
           type="button"
           className="desk-button desk-left"
           disabled={status.busy}
-          onClick={(e) =>
-            e.currentTarget.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
-          }
+          onClick={cancelDialog}
         >
           Close
         </button>

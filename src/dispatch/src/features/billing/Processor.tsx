@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react'
 import type { ProcessorPage, Settings } from '../../core/repositories/operations.ts'
-import { Problem, useData, useDesk, useWrite } from '../../core/ui/desk.tsx'
+import { useData, useDesk, useWrite } from '../../core/ui/desk.tsx'
 import { when } from '../../core/models/display.ts'
-import { Input, Modal } from '../../core/ui/Forms.tsx'
+import { Editor, Input } from '../../core/ui/Forms.tsx'
 import { LoadError, State } from '../../core/ui/Status.tsx'
 import { Table, type Column } from '../../core/ui/Table.tsx'
 import './processor.css'
@@ -143,73 +143,51 @@ function BankEditor({ settings, close }: { settings: Settings; close: () => void
     (k) => draft[k as keyof typeof draft] !== (original.bank?.[k as keyof typeof draft] ?? ''),
   )
   return (
-    <Modal
+    <Editor
+      sheet="compact"
       title="Edit banking details"
       close={close}
-      busy={task.busy}
+      task={task}
       dirty={dirty}
-      uncertain={task.uncertain}
+      disabled={!dirty}
+      review={close}
+      blocked={stale ? 'Settings changed. Close and reopen to review the new details.' : undefined}
+      submit={() =>
+        void task.save(
+          (key) => operations.saveSettings(key, { ...original, bank: draft }),
+          'Banking details saved.',
+          close,
+        )
+      }
     >
-      <form
-        autoComplete="off"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!stale && dirty)
-            void task.save(
-              (key) => operations.saveSettings(key, { ...original, bank: draft }),
-              'Banking details saved.',
-              close,
-            )
-        }}
-      >
-        <fieldset className="desk-body" disabled={task.locked || stale}>
-          <p>
-            These details help reconcile payouts in Waygon. Change your actual bank account in the Stripe
-            dashboard. Never enter account or routing numbers here.
-          </p>
-          <div className="desk-grid">
-            <Input
-              label="Bank name"
-              maxLength={90}
-              value={draft.institution}
-              set={(institution) => edit({ ...draft, institution })}
-            />
-            <Input
-              label="Last four digits"
-              inputMode="numeric"
-              pattern="[0-9]{4}"
-              maxLength={4}
-              value={draft.last4}
-              set={(last4) => edit({ ...draft, last4 })}
-            />
-            <Input
-              wide
-              label="Finance contact email"
-              type="email"
-              maxLength={254}
-              value={draft.contact}
-              set={(contact) => edit({ ...draft, contact })}
-            />
-          </div>
-        </fieldset>
-        {stale && <p role="alert">Settings changed. Close and reopen to review the new details.</p>}
-        <Problem task={task} review={close} />
-        <footer className="desk-actions">
-          <button
-            className="desk-button"
-            type="button"
-            disabled={task.locked}
-            onClick={() => {
-              if (!dirty || window.confirm('Discard changes to banking details?')) close()
-            }}
-          >
-            Cancel
-          </button>
-          <button className="desk-primary" disabled={!dirty || task.locked || stale}>
-            Save
-          </button>
-        </footer>
-      </form>
-    </Modal>
+      <p>
+        These details help reconcile payouts in Waygon. Change your actual bank account in the Stripe
+        dashboard. Never enter account or routing numbers here.
+      </p>
+      <div className="desk-grid">
+        <Input
+          label="Bank name"
+          maxLength={90}
+          value={draft.institution}
+          set={(institution) => edit({ ...draft, institution })}
+        />
+        <Input
+          label="Last four digits"
+          inputMode="numeric"
+          pattern="[0-9]{4}"
+          maxLength={4}
+          value={draft.last4}
+          set={(last4) => edit({ ...draft, last4 })}
+        />
+        <Input
+          wide
+          label="Finance contact email"
+          type="email"
+          maxLength={254}
+          value={draft.contact}
+          set={(contact) => edit({ ...draft, contact })}
+        />
+      </div>
+    </Editor>
   )
 }

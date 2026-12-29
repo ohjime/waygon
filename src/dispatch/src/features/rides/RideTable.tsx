@@ -2,23 +2,25 @@ import { useEffect, useRef } from 'react'
 import type { Board, RideRow } from '../../core/models/rides.ts'
 import { rideDay, rideTime, rowStatus, rowStatusKey, timeZone } from './format.ts'
 
+// Minimum widths keep all default columns visible beside the expanded rail at 1280px.
+// The fixed-layout table shares any extra room across the visible columns.
 export const columns = [
-  ['Reservation', 120, (r: RideRow) => r.id],
-  ['Date', 98, (r: RideRow) => rideDay(r.pickupAt)],
-  ['Time', 76, (r: RideRow) => rideTime(r.pickupAt)],
+  ['Reservation', 108, (r: RideRow) => r.id],
+  ['Date', 78, (r: RideRow) => rideDay(r.pickupAt)],
+  ['Time', 72, (r: RideRow) => rideTime(r.pickupAt)],
   ['Timezone', 148, (r: RideRow) => timeZone(r.pickupAt)],
-  ['Pick-Up', 190, (r: RideRow) => r.pickup],
-  ['Drop-Off', 190, (r: RideRow) => r.destination || '—'],
-  ['Passengers', 127, (r: RideRow) => '(' + r.passengers + ') ' + r.passenger],
-  ['Driver', 103, (r: RideRow) => r.driverName || 'Unassigned'],
-  ['Service', 103, (r: RideRow) => r.service],
-  ['Account', 92, (r: RideRow) => r.account || 'Personal'],
+  ['Pick-Up', 144, (r: RideRow) => r.pickup],
+  ['Drop-Off', 144, (r: RideRow) => r.destination || '—'],
+  ['Passengers', 115, (r: RideRow) => '(' + r.passengers + ') ' + r.passenger],
+  ['Driver', 84, (r: RideRow) => r.driverName || 'Unassigned'],
+  ['Service', 84, (r: RideRow) => r.service],
+  ['Account', 80, (r: RideRow) => r.account || 'Personal'],
   [
     'Payment',
-    84,
+    71,
     (r: RideRow) => (r.billing === 'open' ? r.payment : r.billing === 'closed' ? 'Closed' : 'Void'),
   ],
-  ['Status', 93, rowStatus],
+  ['Status', 88, rowStatus],
 ] as const
 
 export function RideTable({

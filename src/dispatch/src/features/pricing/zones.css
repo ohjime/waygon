@@ -238,14 +238,14 @@
   margin: 15px auto;
   padding: 5px;
 }
-.desk-dialog:has(.price-dialog) {
+.zone-workspace .desk-dialog:has(.price-dialog) {
   width: min(480px, calc(100vw - 25px));
 }
-.desk-dialog:has(.price-dialog) > header {
+.zone-workspace .desk-dialog:has(.price-dialog) > header {
   padding: 14px 16px;
   background: white;
 }
-.desk-dialog:has(.price-dialog) > header h2 {
+.zone-workspace .desk-dialog:has(.price-dialog) > header h2 {
   font: 400 18px Arial;
   color: #333;
 }
@@ -262,7 +262,7 @@
   margin: 0;
   font: 14px/1.4 Arial;
 }
-.price-dialog .desk-actions {
+.desk-dialog .price-dialog .desk-actions {
   justify-content: flex-end;
   background: white;
 }

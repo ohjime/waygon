@@ -1,5 +1,6 @@
-import { keepOpen, useDraftGuard } from './guard.ts'
-import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useDraftGuard } from './guard.ts'
+import { cancelDialog, Dialog } from './Dialog.tsx'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 import { Problem, type Task } from './desk.tsx'
 
 type FieldProps = { label: string; children: ReactNode; wide?: boolean; hint?: string }
@@ -161,11 +162,14 @@ export function PageHead({ title, children, count }: { title: string; children?:
   )
 }
 
+// Record sheets open from the right. Only New Booking uses the left drawer.
+type Sheet = 'compact' | 'wide'
+
 export function Modal({
   title,
   close,
   children,
-  wide = false,
+  sheet,
   busy = false,
   dirty = false,
   uncertain = false,
@@ -173,50 +177,37 @@ export function Modal({
   title: string
   close: () => void
   children: ReactNode
-  wide?: boolean
+  sheet?: Sheet
   busy?: boolean
   dirty?: boolean
   uncertain?: boolean
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
   useDraftGuard(dirty, busy, uncertain)
   const [confirm, ask] = useState(false)
-  useLayoutEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
   function cancel() {
     if (busy) return
-    if (confirm) ask(false)
-    else if (dirty || uncertain) ask(true)
+    if (dirty || uncertain) ask(true)
     else close()
   }
   return (
-    <dialog
-      ref={ref}
-      className="desk-dialog"
-      onClose={keepOpen}
-      data-wide={wide}
-      aria-label={title}
-      onCancel={(e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        cancel()
-      }}
+    <Dialog
+      className={sheet ? 'desk-sheet desk-sheet-' + sheet : 'desk-dialog'}
+      side={sheet ? 'right' : undefined}
+      title={title}
+      close={cancel}
+      busy={busy}
     >
-      <header>
-        <h2>{title}</h2>
-        <button type="button" aria-label="Close" onClick={cancel} disabled={busy}>
-          ×
-        </button>
-      </header>
-      <div hidden={confirm}>{children}</div>
+      {children}
       {confirm && (
-        <section className="desk-body">
-          <h3>{uncertain ? 'Close without confirming the result?' : 'Discard unsaved changes?'}</h3>
+        <Dialog
+          className="desk-dialog"
+          title={uncertain ? 'Close without confirming the result?' : 'Discard unsaved changes?'}
+          close={() => ask(false)}
+        >
           {uncertain && (
-            <p>The server may have saved this request. Check the saved records before submitting it again.</p>
+            <div className="desk-body">
+              The server may have saved this request. Check the saved records before submitting it again.
+            </div>
           )}
           <div className="desk-actions">
             <button type="button" className="desk-button" onClick={() => ask(false)}>
@@ -226,11 +217,12 @@ export function Modal({
               {uncertain ? 'Close and check records' : 'Discard'}
             </button>
           </div>
-        </section>
+        </Dialog>
       )}
-    </dialog>
+    </Dialog>
   )
 }
+
 export function Editor({
   title,
   submit,
@@ -244,7 +236,8 @@ export function Editor({
   blocked,
   danger = false,
   dirty = false,
-  wide,
+  sheet,
+  review,
 }: {
   title: string
   submit: () => void
@@ -258,10 +251,11 @@ export function Editor({
   blocked?: string
   danger?: boolean
   dirty?: boolean
-  wide?: boolean
+  sheet?: Sheet
+  review?: () => void
 }) {
   return (
-    <Modal title={title} close={close} busy={task.busy} dirty={dirty} uncertain={task.uncertain} wide={wide}>
+    <Modal title={title} close={close} busy={task.busy} dirty={dirty} uncertain={task.uncertain} sheet={sheet}>
       <form
         className="desk-editor"
         autoComplete="off"
@@ -278,17 +272,11 @@ export function Editor({
         <fieldset className="desk-body" disabled={readOnly || !!blocked || task.locked}>
           {children}
         </fieldset>
-        <Problem task={task} />
+        <Problem task={task} review={review} />
         <footer className="desk-actions">
           {extra}
-          <button
-            type="button"
-            className="desk-button"
-            disabled={task.busy}
-            onClick={(e) =>
-              e.currentTarget.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
-            }
-          >
+          <button type="button" className="desk-button" disabled={task.busy} onClick={cancelDialog}>
+            {sheet && !task.uncertain && <span aria-hidden="true">⊘</span>}
             {task.uncertain ? 'Close anyway' : 'Cancel'}
           </button>
           <button
@@ -296,6 +284,7 @@ export function Editor({
             type="submit"
             disabled={disabled || !!blocked || task.locked}
           >
+            {sheet && !danger && !task.busy && <span aria-hidden="true">✔︎</span>}
             {task.busy ? 'Saving…' : action}
           </button>
         </footer>

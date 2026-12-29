@@ -1,11 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import {
-  keepOpen,
-  allowNavigation,
-  useDraftGuard,
-  interrupted,
-  clearInterrupted,
-} from '../../core/ui/guard.ts'
+import { useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from 'react'
+import { allowNavigation, useDraftGuard, interrupted, clearInterrupted } from '../../core/ui/guard.ts'
+import { Dialog } from '../../core/ui/Dialog.tsx'
 import { DeskContext, type Desk } from '../../core/ui/desk.tsx'
 import { pageFromHash, ridesPages, type Page } from '../../core/models/navigation.ts'
 import { serviceDefaults, type Operations } from '../../core/repositories/operations.ts'
@@ -39,51 +34,6 @@ type Props = {
   onExpired: () => void
 }
 type Success = { action: 'booked' | 'updated' | 'canceled'; ride: Revision }
-
-function Drawer({
-  panel,
-  onClose,
-  children,
-}: {
-  panel: Panel
-  onClose: () => void
-  children: React.ReactNode
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const backdrop = useRef(false)
-  const booking = panel.kind === 'booking'
-  useLayoutEffect(() => {
-    const element = dialog.current!
-    element.showModal()
-    return () => element.close()
-  }, [])
-
-  return (
-    <dialog
-      ref={dialog}
-      onClose={keepOpen}
-      className="ow-drawer"
-      data-side={booking ? 'left' : 'right'}
-      aria-label={booking ? 'New Booking' : 'Reservation'}
-      onCancel={(event) => {
-        if (event.target === event.currentTarget) {
-          event.preventDefault()
-          onClose()
-        }
-      }}
-      onPointerDown={(event) => {
-        backdrop.current = event.target === event.currentTarget
-      }}
-      onClick={(event) => {
-        if (!backdrop.current || event.target !== event.currentTarget) return
-        const { left, right } = event.currentTarget.getBoundingClientRect()
-        if (event.clientX < left || event.clientX >= right) onClose()
-      }}
-    >
-      {children}
-    </dialog>
-  )
-}
 
 export function Rides({
   repository,
@@ -404,7 +354,15 @@ export function Rides({
           />
         )}
         {panel && (
-          <Drawer key={panel.kind + sequence} panel={panel} onClose={close}>
+          <Dialog
+            key={panel.kind + sequence}
+            side={panel.kind === 'booking' ? 'left' : 'right'}
+            label={panel.kind === 'booking' ? 'New Booking' : 'Reservation'}
+            title={panel.kind === 'booking' ? 'New Booking' : 'Reservation ' + panel.id}
+            closeLabel={panel.kind === 'booking' ? 'Close new booking' : 'Close reservation'}
+            close={close}
+            busy={saving}
+          >
             {panel.kind === 'booking' ? (
               <Booking {...drawerProps} initial={panel.draft} />
             ) : (
@@ -416,7 +374,7 @@ export function Rides({
                 revision={revision}
               />
             )}
-          </Drawer>
+          </Dialog>
         )}
         {discard && (
           <Popup

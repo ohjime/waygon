@@ -1,6 +1,7 @@
 {
   "realm": "waygon",
   "displayName": "Waygon",
+  "loginTheme": "waygon",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { driverFlow } from './driver-flow.mjs'
+import { assertCentered, assertSheet, captureSheets, directoryFixtures, ledgerFixture, openDrawer } from './sheets.mjs'
 import { fakeMaps } from './maps.mjs'
 
 const stops = [
@@ -31,8 +32,27 @@ function sample(i) {
 // Preview never reads or writes local reservations. Only the browser receives
 // these synthetic responses. The disposable integration run uses real endpoints.
 export async function previewFixtures(context) {
-  const drivers = Array.from({ length: 11 }, (_, i) => ({ name: 'Driver D' + (i + 1), id: 'D' + (i + 1), online: i < 3 }))
+  const samples = [
+    [53.5446, -113.4905], [53.552, -113.509], [53.539, -113.511], [53.549, -113.478],
+  ]
+  const drivers = Array.from({ length: 11 }, (_, i) => {
+    const [latitude, longitude] = samples[i] ?? []
+    const position = samples[i] && { latitude, longitude, sampledAt: '2026-12-25T07:04:48Z' }
+    return {
+      name: 'Driver D' + (i + 1), id: 'D' + (i + 1), online: i < 3, busy: i === 2,
+      vehicle: 'Van ' + String(i + 1).padStart(2, '0'), presenceVersion: 1,
+      location: i < 3 ? position : undefined, lastLocation: i >= 3 ? position : undefined,
+    }
+  })
+  const directory = directoryFixtures(drivers)
   const members = [
+    { id: 'D12', role: 'driver', version: 1, pending: true, username: 'sample-D12',
+      profile: { name: 'Driver', lastName: 'D12', reference: 'D12', email: 'D12@example.test' } },
+    ...drivers.map(({ id }) => ({
+      id, role: 'driver', version: 1, username: 'sample-' + id,
+      profile: { name: 'Driver', lastName: id, reference: id, email: id + '@example.test' },
+    })),
+    { id: 'S1', role: 'admin', dispatchOnly: true, username: 'sample-s1', profile: { name: 'Dispatcher S1' } },
     { id: 'A1', role: 'admin', self: false, username: 'sample', profile: { name: 'Other Admin' } },
     { id: 'A2', role: 'admin', self: true, username: 'dispatch', profile: { name: 'Casey', lastName: 'Morgan' } },
   ]
@@ -65,10 +85,42 @@ export async function previewFixtures(context) {
     if(path==='/api/dispatch/activity')return route.fulfill({json:{unconfirmed:0,unassigned:0,incoming:0,needsReply:0,latestMessage:0,threads:[]}})
     if(path==='/api/dispatch/maps')return route.fulfill({json:{browserKey:''}})
     if(path==='/api/dispatch/members')return route.fulfill({json:{members}})
-    if(path==='/api/dispatch/settings')return route.fulfill({json:{version:1,company:'Waygon',permissions:{},alerts:{},billing:{}}})
-    if(path==='/api/dispatch/directory')return route.fulfill({json:{records:[]}})
+    if (path === '/api/dispatch/requests') return route.fulfill({ json: { requests: [] } })
+    if (path === '/api/dispatch/uploads') return route.fulfill({ json: {
+      batches: [{ at: '2026-12-23T18:05:00Z', author: 'Dispatcher', ids: records.slice(0, 4).map(r => r.id) }],
+    } })
+    if (path === '/api/dispatch/settings') {
+      const widget = { enabled: false, height: 600, width: 480, theme: 'default' }
+      return route.fulfill({ json: {
+        version: 1, company: 'Waygon', permissions: {}, alerts: {}, billing: {
+          invoiceDays: 30, cancellationFee: 0, cancellationMinutes: 0,
+          reviewMethods: [], subtotal: {}, surcharges: {}, tolls: {}, distanceKm: {}, commission: { enabled: false },
+        },
+        customerWidget: widget, conciergeWidget: widget,
+      } })
+    }
+    if (path === '/api/dispatch/directory') return route.fulfill({ json: { records: directory } })
+    if (path === '/api/dispatch/billing/processor') return route.fulfill({ json: { enabled: false } })
+    if (path === '/api/dispatch/connections') {
+      const off = { enabled: false, configured: false, credential: false, provider: 'Off' }
+      return route.fulfill({ json: {
+        payment: off, sms: off, email: off, push: off, maps: off,
+        livePayments: false, devices: 0, pending: 0, attention: 0,
+      } })
+    }
+    if (path === '/api/dispatch/billing/search') return route.fulfill({ json: ledgerFixture(req.postDataJSON()) })
     if(path==='/api/dispatch/pricing')return route.fulfill({json:{rules:[service,group,coupon,...zones]}})
-    if(path==='/api/dispatch/reports')return route.fulfill({json:{runs:[]}})
+    if (path.startsWith('/api/dispatch/reports')) {
+      const run = {
+        id: 'weekly-1', author: 'Dispatcher', at: '2026-12-23T18:05:00Z', kind: 'weekly',
+        from: '2026-12-07', to: '2026-12-20', zone: 'America/Edmonton',
+      }
+      if (path === '/api/dispatch/reports') return route.fulfill({ json: { runs: [run] } })
+      return route.fulfill({ json: { ...run, lines: ['2026-12-07', '2026-12-14'].map((label, i) => ({
+        label, rides: 10+i, completed: 9+i, canceled: 1, passengers: 13+i, billed: 21000+1500*i,
+        settled: 21000+1500*i, tax: 1000+70*i, disputed: 0, lost: 0, commission: 0, paidOut: 0,
+      })) } })
+    }
     if (path === '/api/dispatch/rides/search') {
       const { offset } = req.postDataJSON()
       return route.fulfill({ json: { drivers, unconfirmed: 0, fleetNow: '2026-12-25T01:05:00-06:00',
@@ -94,6 +146,14 @@ export async function captureRides(page, capture) {
   )
   assert.deepEqual(Object.keys(colors).sort(), [...previewStatuses].sort())
   assert.equal(new Set(Object.values(colors)).size, previewStatuses.length)
+  const nav = page.locator('.ow-sidebar')
+  await page.evaluate(() => document.fonts.ready)
+  assert.equal((await nav.boundingBox()).width, 200)
+  for (const selector of ['.ow-new', '.ow-group', '.ow-filter', '.ow-collapse']) {
+    assert.equal(await nav.locator(selector).first().evaluate(el => getComputedStyle(el).fontSize), '13px')
+  }
+  await page.setViewportSize({ width: 1280, height: 820 })
+  assert.ok(await page.locator('.ow-table-window').evaluate(el => el.scrollWidth <= el.clientWidth))
   await capture(page, 'dispatch', 1440, 960)
   await page.setViewportSize({ width: 574, height: 518 })
   await page.reload()
@@ -171,6 +231,10 @@ export async function captureRides(page, capture) {
   await first
   await page.getByText('Loading roads…').waitFor({state:'hidden'})
   await capture(page,'zones',832,760)
+  await button(page, 'Add Zone').click()
+  await button(page, 'Draw New Shape').waitFor()
+  await capture(page, 'zone-create', 832, 760)
+  await button(page, 'Back').click()
   await button(page,'Hide Central District on map').click()
   await button(page,'Show Central District on map').click()
   const next=roads()
@@ -194,9 +258,11 @@ export async function captureRides(page, capture) {
   await page.setViewportSize({width:1280,height:820})
   await go('pricing/serviceLevels/van')
   await page.getByRole('form',{name:'Service level settings'}).waitFor()
+  await capture(page,'service-wide',1920,968)
   await capture(page,'service-level',1280,820)
   await button(page,'Vehicles').last().click()
   await page.getByText('Vehicle Requirements',{exact:true}).waitFor()
+  await capture(page,'service-vehicles',1280,820)
   await capture(page,'service-vehicles-phone',390,844)
   await page.setViewportSize({width:1280,height:820})
   await go('pricing/rateGroups/regional/rates')
@@ -207,9 +273,16 @@ export async function captureRides(page, capture) {
   const activeMaps=page.locator('.price-rate-drawer .street-map[aria-busy="false"]')
   await activeMaps.nth(1).waitFor()
   assert.equal(await activeMaps.getByText(/Map unavailable|Street data unavailable/).count(),0)
+  await assertSheet(page.getByRole('dialog', { name: 'Edit Custom Rate' }))
   await capture(page,'rate-editor',1280,820)
+  await capture(page,'rate-editor-phone',390,844)
+  await assertSheet(page.getByRole('dialog', { name: 'Edit Custom Rate' }))
+  await page.setViewportSize({width:1280,height:820})
   await button(page,'Cancel').click()
   await go('pricing/coupons')
+  await button(page, 'New Coupon').click()
+  await page.getByLabel('Expiration Date').waitFor()
+  await capture(page, 'coupon-create', 1000, 820)
   await page.getByRole('button',{name:/WINTER/}).click()
   await page.getByLabel('Expiration Date').waitFor()
   await capture(page,'coupon',1000,820)
@@ -217,6 +290,54 @@ export async function captureRides(page, capture) {
   await button(page,'View Report History').waitFor()
   await capture(page,'reports',1180,815)
   await capture(page,'reports-phone',390,844)
+  await page.setViewportSize({width:1316,height:915})
+  await button(page, 'View Report History').click()
+  await page.getByLabel('Saved reports').getByRole('button', { name: /Weekly/ }).click()
+  await page.getByText('Completed / booked').waitFor()
+  await capture(page, 'report-details', 1316, 915)
+  await capture(page, 'report-details-phone', 390, 844)
+  await page.setViewportSize({width:1316,height:915})
+  await go('map')
+  await page.locator('.map-desk .street-map[aria-busy="false"]').waitFor()
+  assert.equal(await page.locator('[data-vehicle="available"]').count(), 2)
+  await capture(page, 'map', 1316, 915)
+  await capture(page, 'map-phone', 390, 844)
+  await page.setViewportSize({width:1316,height:915})
+  await go('rides/uploads')
+  await button(page, 'Import CSV').click()
+  const manifest = page.getByRole('dialog', { name: 'Upload Ride Manifest' })
+  await manifest.waitFor()
+  await assertCentered(manifest)
+  await capture(page, 'upload-create', 1316, 915)
+  await capture(page, 'upload-create-phone', 390, 844)
+  await assertCentered(manifest)
+  await manifest.getByLabel('Choose CSV file').setInputFiles({
+    name: 'wrong.csv', mimeType: 'text/csv', buffer: Buffer.from('wrong headings'),
+  })
+  await manifest.getByRole('alert').waitFor()
+  await button(manifest, 'Cancel').click()
+  await manifest.waitFor({ state: 'detached' })
+  await page.setViewportSize({width:1316,height:915})
+  await button(page, 'Choose CSV').click()
+  await manifest.waitFor()
+  assert.equal(await manifest.getByRole('alert').count(), 0)
+  await page.keyboard.press('Escape')
+  await manifest.waitFor({ state: 'detached' })
+  await button(page, 'Upload history').click()
+  await button(page, 'RES-OW1001').waitFor()
+  await capture(page, 'upload-details', 1316, 915)
+  await go('settings/billing/cards')
+  await page.getByText('Invoice terms').waitFor()
+  await capture(page, 'billing-settings', 1316, 915)
+  await capture(page, 'billing-settings-phone', 390, 844)
+  await page.setViewportSize({ width: 1316, height: 915 })
+  for (const section of ['company', 'permissions', 'notifications', 'integrations']) {
+    await go('settings/' + section)
+    await page.locator('#fleet-policy').waitFor()
+    if (section === 'integrations') await page.locator('.desk-connections').waitFor()
+    await capture(page, section, 1316, 915)
+  }
+  await captureSheets(page, capture)
 }
 
 export async function seedRides(context, base) {
@@ -298,7 +419,7 @@ export async function checkRides(context, base) {
   const page = await context.newPage()
   page.on('pageerror', e => { throw e })
   await page.setViewportSize({ width: 1316, height: 915 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto(base)
   const rows = table(page).locator('tbody tr')
   await rows.first().waitFor()
@@ -311,14 +432,14 @@ export async function checkRides(context, base) {
   const newBooking = button(page, 'New Booking')
   const booking = page.getByRole('dialog', { name: 'New Booking' })
   const requestPath = base + '/api/dispatch/rides'
-  await newBooking.click()
-  await booking.waitFor()
+  await openDrawer(newBooking, booking, 'left')
   assert.deepEqual(await booking.boundingBox(), { x: 0, y: 0, width: 855, height: 915 })
   assert.equal(await booking.getByText('Booking Agent').count(), 0)
   assert.equal((await booking.locator('footer').boundingBox()).height, 42)
   await page.keyboard.press('Escape')
-  await rows.nth(1).click()
   const details = dialog(page)
+  await openDrawer(rows.nth(1), details, 'right')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
   await details.getByLabel('Passenger Name').waitFor()
   assert.deepEqual(await details.boundingBox(), { x: 461, y: 0, width: 855, height: 915 })
   assert.equal(await details.getByLabel('Passenger Name').inputValue(), 'Passenger P2')

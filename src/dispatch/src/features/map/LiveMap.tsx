@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { match, when } from '../../core/models/display.ts'
+import { driverPin } from '../../core/models/map.ts'
 import type { Driver } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { EndShift } from '../../core/ui/EndShift.tsx'
@@ -25,26 +26,7 @@ export function LiveMap() {
   const drivers = visible
     .filter((d) => match(query, d.name, d.vehicle))
     .sort((a, b) => Number(b.online) - Number(a.online))
-  const pins = drivers.flatMap((d) => {
-    const point = d.location ?? d.lastLocation
-    if (!point) return []
-    return [
-      {
-        point,
-        key: d.id,
-        text: d.name
-          .split(' ')
-          .slice(0, 2)
-          .map((s) => s[0])
-          .join('')
-          .toUpperCase(),
-        title: [d.name, d.vehicle, !d.location && 'Last known · ' + when(point.sampledAt)]
-          .filter(Boolean)
-          .join(' · '),
-        color: !d.location ? '#68727c' : d.busy ? '#a0631f' : '#267747',
-      },
-    ]
-  })
+  const pins = drivers.flatMap((driver) => driverPin(driver) ?? [])
   const caption = frozen
     ? 'Position updates paused'
     : !pins.length
@@ -150,7 +132,8 @@ export function LiveMap() {
             )}
           </div>
           <p>
-            {pins.length} of {drivers.length} shown on map · Gray pins show the last shared position.
+            {pins.length} of {drivers.length} shown on map · Green cars are available, orange cars are busy
+            and gray cars show the last shared position.
           </p>
         </aside>
       </div>

@@ -17,7 +17,7 @@ cp "$root/bin/boundaries.mjs" "$work/bin/"
 cp -R lint.mjs package.json package-lock.json tsconfig.json vite.config.ts index.html src test "$work/src/dispatch"
 if [ "$1" = browser ]; then
   cp "$root/test/auth/browser.mjs" "$root/test/auth/platform.mjs" \
-    "$root/test/auth/recovery.mjs" "$root/test/auth/maps.mjs" \
+    "$root/test/auth/recovery.mjs" "$root/test/auth/maps.mjs" "$root/test/auth/sheets.mjs" \
     "$root/test/auth/mobile.mjs" "$root/test/auth/rides.mjs" \
     "$root/src/driver/dev/auth-bridge.cjs" "$work/src/dispatch/test/"
 fi

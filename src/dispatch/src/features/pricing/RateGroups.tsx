@@ -5,6 +5,7 @@ import { emptyRates } from '../../core/models/rates.ts'
 import { navigate } from '../../core/models/navigation.ts'
 import type { Rule } from '../../core/repositories/operations.ts'
 import { useDesk, useWrite, Problem } from '../../core/ui/desk.tsx'
+import { cancelDialog } from '../../core/ui/Dialog.tsx'
 import { Field, Input, Modal, Editor } from '../../core/ui/Forms.tsx'
 import { Table, download, type Column } from '../../core/ui/Table.tsx'
 import { RatesEditor, type Detail } from './RatesEditor.tsx'
@@ -160,7 +161,7 @@ function SingleRate({ group, close }: { group: Rule; close: () => void }) {
   const fields = { data, change: (patch: Partial<Detail>) => set((d) => ({ ...d, ...patch })) }
   return (
     <Editor
-      wide
+      sheet="wide"
       task={task}
       title="Edit Single Rate"
       close={close}
@@ -212,6 +213,7 @@ function EditRate({ group, index, close }: { group: Rule; index?: number; close:
   }
   return (
     <Modal
+      sheet="wide"
       title={index === undefined ? 'New Custom Rate' : 'Edit Custom Rate'}
       close={close}
       busy={task.busy}
@@ -230,33 +232,41 @@ function EditRate({ group, index, close }: { group: Rule; index?: number; close:
         ) : (
           <fieldset className="desk-body desk-stack" disabled={task.locked}>
             <h3>Zones</h3>
-            <ZoneSelect
-              label="Start Zone"
-              value={rate.pickupZone}
-              change={(pickupZone) => set((r) => ({ ...r, pickupZone }))}
-            />
-            <ZoneSelect
-              label="End Zone"
-              value={rate.destinationZone}
-              change={(destinationZone) => set((r) => ({ ...r, destinationZone }))}
-            />
+            <div className="price-rate-columns">
+              <ZoneSelect
+                label="Start Zone"
+                value={rate.pickupZone}
+                change={(pickupZone) => set((r) => ({ ...r, pickupZone }))}
+              />
+              <ZoneSelect
+                label="End Zone"
+                value={rate.destinationZone}
+                change={(destinationZone) => set((r) => ({ ...r, destinationZone }))}
+              />
+            </div>
             <small>Leave one zone empty for anywhere. Add a separate rate for the return direction.</small>
             {duplicate && <div role="alert">This direction already has a rate.</div>}
-            <h3>Details (One Way)</h3>
-            <Input
-              label="Rate Name"
-              placeholder={automatic}
-              value={rate.name}
-              set={(name) => set((r) => ({ ...r, name }))}
-              maxLength={120}
-            />
-            <RatesEditor
-              data={{ name: rate.name, rates: rate.rates }}
-              change={(p) => {
-                if (p.rates) set({ ...rate, rates: p.rates })
-              }}
-              single
-            />
+            <div className="price-rate-columns">
+              <div>
+                <h3>Details (One Way)</h3>
+                <Input
+                  label="Rate Name"
+                  placeholder={automatic}
+                  value={rate.name}
+                  set={(name) => set((r) => ({ ...r, name }))}
+                  maxLength={120}
+                />
+              </div>
+              <div>
+                <RatesEditor
+                  data={{ name: rate.name, rates: rate.rates }}
+                  change={(p) => {
+                    if (p.rates) set({ ...rate, rates: p.rates })
+                  }}
+                  single
+                />
+              </div>
+            </div>
           </fieldset>
         )}
         <Problem task={task} review={close} />
@@ -275,11 +285,7 @@ function EditRate({ group, index, close }: { group: Rule; index?: number; close:
             type="button"
             className="price-button orange"
             disabled={task.busy}
-            onClick={(e) =>
-              deleting && !task.uncertain
-                ? remove(false)
-                : e.currentTarget.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
-            }
+            onClick={deleting && !task.uncertain ? () => remove(false) : cancelDialog}
           >
             Cancel
           </button>

@@ -38,13 +38,16 @@ build waygon-postgis:16 "$(inputs docker/db)" docker/db
 build waygon-identity-db:local "$(inputs docker/db docker/keycloak/Dockerfile docker/keycloak/.dockerignore \
     docker/keycloak/bootstrap.sql)" --target provision docker/keycloak
 build waygon-keycloak:local "$(inputs docker/keycloak/Dockerfile docker/keycloak/.dockerignore \
-    docker/keycloak/waygon-realm.json)" docker/keycloak
+    docker/keycloak/waygon-realm.json docker/keycloak/theme)" docker/keycloak
 dc config --quiet
 dc run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile
+dc up -d --wait --wait-timeout 240 --no-build keycloak
 if [ ! -f env/.accounts-ready ]; then
-    dc up -d --wait --wait-timeout 240 --no-build keycloak
     python3 -B docker/keycloak/provision.py --directory "$HOME/.local/share/waygon/initial"
     touch env/.accounts-ready
+else
+    # Startup import skips existing realms. Do not provision users again on upgrades.
+    python3 -B docker/keycloak/provision.py --theme-only
 fi
 dc up -d --wait --wait-timeout 240 --no-build
 dc exec -T caddy caddy reload --config /etc/caddy/Caddyfile

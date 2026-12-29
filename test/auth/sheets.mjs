@@ -1,0 +1,360 @@
+import assert from 'node:assert/strict'
+
+const button = (root, name) => root.getByRole('button', { name, exact: true })
+const dialog = (page, name) => page.getByRole('dialog', { name, exact: true })
+
+const directories = [
+  ['customers', 'Customer', 'Passenger P1'],
+  ['corporate', 'Account', 'Northview Centre'],
+  ['vehicles', 'Vehicle', 'Van 01'],
+  ['drivers', 'Driver', 'Driver D1'],
+  ['settings/administrators', 'Administrator', 'Other Admin'],
+  ['settings/dispatchers', 'Dispatcher', 'Dispatcher S1'],
+]
+
+// These fixtures are only returned to the preview browser. No record is written.
+export function directoryFixtures(drivers) {
+  const common = { archived: false, version: 1, creator: 'Dispatcher', changedAt: '2026-12-21T18:00:00Z' }
+  const account = {
+    ...common, id: 'C1', kind: 'account',
+    data: {
+      name: 'Northview Centre', status: 'active', phone: '780-555-0150', email: 'office@example.test',
+      address: '12 Cedar Avenue', rateGroupId: 'regional', reference: 'NV-100', settlementMethods: ['Invoice'],
+      concierges: [{ name: 'Coordinator C1', phone: '780-555-0151', email: 'coordinator@example.test' }],
+    },
+  }
+  return [
+    account,
+    ...drivers.flatMap(({ id }, i) => [
+      {
+        ...common, id: 'P' + (i + 1), kind: 'customer',
+        data: {
+          name: 'Passenger', lastName: 'P' + (i + 1), status: 'active', accountId: i < 2 ? account.id : undefined,
+          phone: '780-555-' + (100 + i).toString().padStart(4, '0'), email: 'p' + (i + 1) + '@example.test',
+          address: 'Northview Centre, 12 Cedar Avenue', reference: 'NV-' + (201 + i),
+          notes: 'Confirm the pickup entrance when booking.',
+        },
+      },
+      {
+        ...common, id: 'V' + (i + 1), kind: 'vehicle',
+        data: {
+          name: 'Van ' + String(i + 1).padStart(2, '0'), status: 'active', make: 'Ford', model: 'Transit',
+          year: 2024, plate: 'TEST-' + (i + 1), color: 'White', capacity: 6, vehicleType: 'Van',
+          features: ['WAV'], driverId: id, reference: 'Unit ' + (101 + i),
+        },
+      },
+    ]),
+  ]
+}
+
+export function ledgerFixture({ section, invoiceId }) {
+  const issuedAt = '2026-12-21T18:00:00Z'
+  const invoice = {
+    id: 'INV-1001', company: 'Waygon', customer: 'Northview Centre', address: '12 Cedar Avenue',
+    issuedAt, dueOn: '2027-01-21', count: 1, total: 2100, version: 1,
+  }
+  const entry = {
+    id: invoiceId ? 'RES-OW1006' : 'RES-OW1014', version: 1, passenger: 'Passenger P1', driver: 'Driver D1',
+    method: 'Invoice', account: invoice.customer, accountId: 'C1', flags: [], recordedAt: issuedAt,
+    pickupAt: issuedAt, adjustments: {}, charges: { subtotal: 2000, tax: 100, total: invoice.total },
+  }
+  if (section === 'settled' || section === 'disputes') {
+    const disputed = section === 'disputes'
+    const id = disputed ? 'RES-OW1009' : 'RES-OW1008'
+    const dispute = { status: 'open', amount: 2100, openedAt: issuedAt, reason: 'Duplicate entry' }
+    return {
+      invoices: [], more: false,
+      entries: [{ ...entry, id, method: 'External', account: '', accountId: '', settledAt: issuedAt,
+        ...(disputed && { dispute }) }],
+      events: [{ rideId: id, action: 'Recorded settlement', at: issuedAt, author: 'Dispatcher' }],
+    }
+  }
+  return { invoices: [invoice], entries: section === 'invoices' ? [] : [entry], events: [], more: false }
+}
+
+// Pause the real CSS animation at frame zero so a fast machine can't miss it.
+// Check the entrance even when the final drawer covers the entire phone screen.
+export async function openDrawer(trigger, panel, side) {
+  const pause = await trigger.page().evaluateHandle(() => {
+    const style = new CSSStyleSheet()
+    style.replaceSync('.ow-drawer[open] { animation-play-state: paused !important }')
+    document.adoptedStyleSheets.push(style)
+    return style
+  })
+  try {
+    await trigger.click()
+    const from = await panel.evaluate((el) => {
+      const { left, right } = el.getBoundingClientRect()
+      return left === innerWidth ? 'right' : right === 0 ? 'left' : 'inside viewport'
+    })
+    assert.equal(from, side, await panel.getAttribute('aria-label') + ' opening edge')
+  } finally {
+    await pause.evaluate((style) => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== style)
+    })
+    await pause.dispose()
+  }
+  await panel.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((a) => a.finished))
+  })
+}
+
+export async function assertCentered(dialog) {
+  const layout = await dialog.evaluate((el) => {
+    const { left, top, right, bottom } = el.getBoundingClientRect()
+    return {
+      centered: Math.abs(left + right - innerWidth) < 1,
+      inset: left > 0 && top > 0 && bottom < innerHeight,
+      clipped: el.scrollWidth > el.clientWidth,
+    }
+  })
+  assert.deepEqual(layout, { centered: true, inset: true, clipped: false }, await dialog.getAttribute('aria-label'))
+}
+
+export async function assertSheet(sheet, width = 855) {
+  await sheet.waitFor()
+  const layout = await sheet.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map((animation) => animation.finished))
+    const box = el.getBoundingClientRect()
+    const head = el.querySelector(':scope > header').getBoundingClientRect()
+    const foot = el.querySelector('.desk-actions').getBoundingClientRect()
+    const body = el.querySelector('.desk-scroll, .desk-body')
+    return {
+      side: el.dataset.side, right: box.right, top: box.top, width: box.width, height: box.height,
+      viewport: [innerWidth, innerHeight], header: head.top, footer: foot.bottom,
+      clipped: el.scrollWidth > el.clientWidth || body.scrollWidth > body.clientWidth,
+    }
+  })
+  const [vw, vh] = layout.viewport
+  assert.deepEqual(layout, {
+    side: 'right', right: vw, top: 0,
+    width: width === 855 ? Math.min(vw, 1248, Math.max(width, Math.round(vw * 0.65))) : Math.min(width, vw),
+    height: vh,
+    viewport: [vw, vh], header: 0, footer: vh, clipped: false,
+  }, await sheet.getAttribute('aria-label'))
+}
+
+export async function checkDirectorySheets(page, goto, api) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  for (const [route, label] of directories) {
+    await goto(route)
+    const add = button(page, '+ Add ' + label)
+    const sheet = dialog(page, 'Add ' + label)
+    await openDrawer(add, sheet, 'right')
+    await assertSheet(sheet)
+    await page.mouse.click(30, 140)
+    await sheet.waitFor({ state: 'detached' })
+    assert.ok(await add.evaluate((el) => document.activeElement === el), label + ' focus restored')
+  }
+
+  await goto('corporate')
+  await page.setViewportSize({ width: 390, height: 520 })
+  const sheet = dialog(page, 'Add Account')
+  await openDrawer(button(page, '+ Add Account'), sheet, 'right')
+  await assertSheet(sheet)
+  const notes = sheet.getByLabel('Internal notes')
+  await notes.fill('Unsaved account note')
+  await button(sheet, '+ Add concierge').click()
+  const email = sheet.getByLabel('Work email')
+  await email.fill('concierge@example.test')
+  await email.scrollIntoViewIfNeeded()
+  const field = await email.boundingBox()
+  const header = await sheet.locator('header').boundingBox()
+  const footer = await sheet.locator('.desk-actions').boundingBox()
+  assert.ok(field.y >= header.y + header.height + 3, 'focus outline clears the header')
+  assert.ok(field.y + field.height + 3 <= footer.y, 'focus outline clears the footer')
+  await assertSheet(sheet)
+  await button(sheet, 'Cancel').click()
+  const prompt = dialog(page, 'Discard unsaved changes?')
+  await button(prompt, 'Keep editing').click()
+  assert.equal(await notes.inputValue(), 'Unsaved account note')
+  assert.equal(await email.inputValue(), 'concierge@example.test')
+  await page.setViewportSize({ width: 1280, height: 820 })
+  await page.mouse.click(30, 140)
+  await button(prompt, 'Discard').click()
+  await sheet.waitFor({ state: 'detached' })
+  await checkSheetSave(page, api)
+  console.log('Chrome verified six right drawer entrances, backdrop, focus, mobile scrolling and save recovery.')
+}
+
+// Hold a save in the disposable fleet, then simulate a lost response.
+async function checkSheetSave(page, api) {
+  const path = api + 'directory'
+  const release = Promise.withResolvers()
+  const hold = async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback()
+    await release.promise
+    return route.fulfill({ status: 503, json: {} })
+  }
+  await page.route(path, hold)
+  const sheet = dialog(page, 'Add Account')
+  try {
+    await button(page, '+ Add Account').click()
+    await sheet.getByLabel('Name', { exact: true }).fill('Pending account')
+    const pending = page.waitForRequest((r) => r.url() === path && r.method() === 'PUT')
+    await button(sheet, 'Save').click()
+    await pending
+    await button(sheet, 'Saving…').waitFor()
+    await page.keyboard.press('Escape')
+    await page.mouse.click(30, 140)
+    assert.ok(await button(sheet, 'Close').isDisabled())
+    await assertSheet(sheet)
+  } finally {
+    release.resolve()
+  }
+  await button(sheet, 'Retry same request').waitFor()
+  await page.unroute(path, hold)
+  await page.setViewportSize({ width: 320, height: 480 })
+  await assertSheet(sheet)
+  await page.keyboard.press('Escape')
+  const prompt = dialog(page, 'Close without confirming the result?')
+  await button(prompt, 'Return to request').click()
+  assert.equal(await sheet.getByLabel('Name', { exact: true }).inputValue(), 'Pending account')
+  await button(sheet, 'Close anyway').click()
+  await button(prompt, 'Close and check records').click()
+  await sheet.waitFor({ state: 'detached' })
+  await page.setViewportSize({ width: 1280, height: 820 })
+}
+
+async function checkAccountTabs(page, capture) {
+  const account = dialog(page, 'Edit Account')
+  await button(page, 'Northview Centre').click()
+  await button(account, 'Members').click()
+  await capture(page, 'account-members', 1316, 915)
+  await button(account, 'Pricing & Billing').click()
+  await capture(page, 'account-billing', 1316, 915)
+  await button(account, 'Members').click()
+  await button(account, 'Remove').first().click()
+  const confirm = dialog(page, 'Remove member?')
+  await assertCentered(confirm)
+  await page.keyboard.press('Escape')
+  await confirm.waitFor({ state: 'detached' })
+  const email = account.getByLabel('Work email')
+  await email.fill('incomplete')
+  await button(account, 'Pricing & Billing').click()
+  assert.equal(await account.getByLabel('Rate Group').inputValue(), 'regional')
+  assert.ok(await account.getByRole('checkbox', { name: 'Invoice' }).isChecked())
+  await button(account, 'Save').click()
+  await account.locator('input:invalid:focus').waitFor()
+  assert.equal(await email.inputValue(), 'incomplete')
+  await email.fill('updated@example.test')
+  await button(account, 'Company').click()
+  await account.getByRole('textbox', { name: 'Name', exact: true }).fill('')
+  await button(account, 'Members').click()
+  assert.equal(await email.inputValue(), 'updated@example.test')
+  await button(account, 'Save').click()
+  await account.locator('input:invalid:focus').waitFor()
+  await account.getByText('Company Details').waitFor()
+  await button(account, 'Cancel').click()
+  await button(dialog(page, 'Discard unsaved changes?'), 'Discard').click()
+  await account.waitFor({ state: 'detached' })
+}
+
+export async function captureSheets(page, capture) {
+  const go = (route) => page.goto(new URL('/#/' + route, page.url()).href)
+  const compact = (sheet) => assertSheet(sheet, 540)
+  async function show(name, file, check = assertSheet) {
+    const sheet = dialog(page, name)
+    await check(sheet)
+    await capture(page, file, 1316, 915)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await check(sheet)
+    await capture(page, file + '-phone', 390, 844)
+    await page.setViewportSize({ width: 320, height: 480 })
+    await check(sheet)
+    await page.keyboard.press('Escape')
+    await sheet.waitFor({ state: 'detached' })
+    await page.setViewportSize({ width: 1316, height: 915 })
+  }
+
+  await page.setViewportSize({ width: 1316, height: 915 })
+  for (const [route, label, example] of directories) {
+    await go(route)
+    const stem = label.toLowerCase()
+    await button(page, example).waitFor()
+    await button(page, '+ Add ' + label).click()
+    await show('Add ' + label, stem + '-create')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await openDrawer(button(page, example), dialog(page, 'Edit ' + label), 'right')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    const sheet = dialog(page, 'Edit ' + label)
+    if (label === 'Customer') {
+      await button(sheet, 'Billing').click()
+      await sheet.getByText(/Stripe is off/).waitFor()
+      await capture(page, 'customer-billing', 1316, 915)
+      await button(sheet, 'Accounts').click()
+      await capture(page, 'customer-accounts', 1316, 915)
+      await button(sheet, 'Details').click()
+    }
+    if (label === 'Driver') {
+      await button(sheet, 'Details').click()
+      assert.ok(await sheet.getByLabel('Keycloak username').evaluate(el => el.readOnly))
+      await capture(page, 'driver-access', 1316, 915)
+      await button(sheet, 'Public Profile').click()
+      await sheet.locator('.street-map[aria-busy="false"] [data-vehicle="available"]').waitFor()
+      await sheet.getByText('TEST-1', { exact: true }).waitFor()
+      await page.setViewportSize({ width: 1920, height: 968 })
+      await assertSheet(sheet)
+      await capture(page, 'driver-wide', 1920, 968)
+      await page.setViewportSize({ width: 1316, height: 915 })
+    }
+    await show('Edit ' + label, stem + '-details')
+    if (label === 'Account') await checkAccountTabs(page, capture)
+    if (label === 'Driver' || label === 'Customer') {
+      await button(page, example).click()
+      const email = sheet.getByLabel('Email', { exact: true })
+      await email.fill('incomplete')
+      await button(sheet, label === 'Driver' ? 'Details' : 'Accounts').click()
+      await email.waitFor({ state: 'hidden' })
+      await button(sheet, 'Save').click()
+      await sheet.locator('input:invalid:focus').waitFor()
+      assert.equal(await email.inputValue(), 'incomplete')
+      await button(sheet, 'Cancel').click()
+      await button(dialog(page, 'Discard unsaved changes?'), 'Discard').click()
+      await sheet.waitFor({ state: 'detached' })
+    }
+  }
+  await go('pricing/serviceLevels')
+  await button(page, 'New').click()
+  await show('New Service Level', 'service-create', assertCentered)
+  await go('pricing/serviceLevels/van')
+  await button(page, 'Edit').click()
+  await show('Edit Service Level', 'service-details', assertCentered)
+  await go('pricing/rateGroups/regional/rates')
+  await button(page, 'Upload CSV').click()
+  await show('Upload CSV', 'rate-upload', assertCentered)
+  await button(page, '+ New Rate').click()
+  await page.locator('.price-rate-drawer .street-map[aria-busy="false"]').nth(1).waitFor()
+  await show('New Custom Rate', 'rate-editor-create')
+  await button(page, 'Edit').click()
+  await show('Edit Rate Group', 'rate-group-details', assertCentered)
+  await button(page, 'New').click()
+  await show('New Rate Group', 'rate-group-create', assertCentered)
+  await go('settings/banking')
+  await button(page, 'Edit banking details').click()
+  await show('Edit banking details', 'banking-details', compact)
+  await go('billing/unsettled')
+  await button(page, 'RES-OW1014').click()
+  await show('Billing · RES-OW1014', 'charge-details')
+  await page.getByLabel('Invoice RES-OW1014').check()
+  await button(page, 'Create invoice (1)').click()
+  await show('Create corporate invoice', 'invoice-create', compact)
+  await go('billing/invoices')
+  await button(page, 'INV-1001').click()
+  await page.getByText('Line items').waitFor()
+  await show('INV-1001', 'invoice-details')
+  await button(page, 'INV-1001').click()
+  await button(dialog(page, 'INV-1001'), 'Record payment').click()
+  await show('Settle INV-1001', 'invoice-settle', compact)
+  await button(dialog(page, 'INV-1001').locator('.desk-actions'), 'Close').click()
+  await go('billing/settled')
+  await button(page, 'RES-OW1008').click()
+  await show('Billing · RES-OW1008', 'settled-details')
+  await button(page, 'RES-OW1008').click()
+  await button(page, 'Open dispute').click()
+  await show('Open dispute · RES-OW1008', 'dispute-create', compact)
+  await button(dialog(page, 'Billing · RES-OW1008').locator('.desk-actions'), 'Close').click()
+  await go('billing/disputes')
+  await button(page, 'RES-OW1009').click()
+  await show('Billing · RES-OW1009', 'dispute-details')
+}

@@ -41,25 +41,6 @@ function SessionGate({
   const signingOut = useRef(false)
 
   useEffect(() => {
-    if (session !== 'signedIn') return
-    let current = true
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && !signingOut.current && !shift.snapshot().active && !shift.snapshot().busy) {
-        void auth.session().then((next) => {
-          if (current && !signingOut.current && next === 'signedOut') {
-            shift.reset()
-            setSession('signedOut')
-          }
-        })
-      }
-    })
-    return () => {
-      current = false
-      listener.remove()
-    }
-  }, [session, shift, auth])
-
-  useEffect(() => {
     if (session !== 'checking') return
     let active = true
     auth.session().then((next) => {
@@ -81,8 +62,43 @@ function SessionGate({
 
   const expire = useCallback(() => {
     shift.reset()
-    setSession('signedOut')
+    setSession('expired')
   }, [shift])
+
+  // An online shift already revalidates its session with every refresh. When
+  // off shift, recheck on use so an active driver isn't counted as idle. No
+  // timer keeps an unattended phone signed in.
+  const interaction = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    if (session !== 'signedIn') return
+    let active = true
+    let foreground = AppState.currentState !== 'background' && AppState.currentState !== 'inactive'
+    let checking = false
+    const interval = 5 * 60_000
+    let next = Date.now() + interval
+    async function verify() {
+      const state = shift.snapshot()
+      if (!foreground || signingOut.current || state.active || state.busy || checking) return
+      checking = true
+      const result = await auth.session()
+      checking = false
+      if (!active || signingOut.current) return
+      if (result === 'signedOut') expire()
+      next = Date.now() + (result === 'unavailable' ? 30_000 : interval)
+    }
+    interaction.current = () => {
+      if (Date.now() >= next) void verify()
+    }
+    const listener = AppState.addEventListener('change', (state) => {
+      foreground = state === 'active'
+      if (foreground) void verify()
+    })
+    return () => {
+      active = false
+      interaction.current = null
+      listener.remove()
+    }
+  }, [session, shift, auth, expire])
 
   async function signOut() {
     signingOut.current = true
@@ -101,7 +117,7 @@ function SessionGate({
     return (
       <>
         <StatusBar style="dark" />
-        <Home mode={mode} onSignOut={signOut}>
+        <Home mode={mode} onSignOut={signOut} onInteraction={() => interaction.current?.()}>
           <Account
             repository={driver}
             expectedId={work.driverId}

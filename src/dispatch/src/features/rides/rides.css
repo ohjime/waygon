@@ -1,6 +1,10 @@
+@import '@fontsource/roboto/latin-400.css';
+@import '@fontsource/roboto/latin-500.css';
+
 /* The same compact board, fields and table tones carry into both drawers. */
 .ow-rides {
-  --rail: 159px;
+  --sidebar-width: 200px;
+  --rail: var(--sidebar-width);
   --bar: 40px;
   --ink: #28333d;
   --quiet: #52616f;
@@ -31,9 +35,6 @@
 }
 .ow-rides :where(button, input, select, textarea) {
   border-radius: 1px;
-}
-.ow-drawer :is(input, select, button) {
-  font-variant-numeric: tabular-nums;
 }
 .ow-rides :disabled {
   cursor: default;
@@ -98,15 +99,16 @@
   background: #fff4db;
 }
 .ow-sidebar {
-  --blue: #0173af;
-  --deep: #006399;
-  --active: #005282;
+  --blue: #0069b1;
+  --deep: #004d83;
+  --active: #00355b;
   grid-row: 1 / -1;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--blue);
   color: #fff;
+  font-family: Roboto, Arial, sans-serif;
   box-shadow: 1px 0 5px #0002;
   z-index: 1;
 }
@@ -131,23 +133,21 @@
 .ow-sidebar button {
   text-transform: uppercase;
   justify-content: flex-start;
-  font-size: 11px;
-  padding: 0 8px 0 14px;
+  font: 500 13px/1.4 Roboto, Arial, sans-serif;
+  padding: 0 8px 0 15px;
   width: 100%;
-  height: 31px;
-  gap: 9px;
+  height: 30.2px;
+  gap: 16px;
   background: transparent;
 }
 .ow-sidebar .ow-new {
-  width: calc(100% - 17px);
-  height: 34px;
-  margin: 19px auto 23px;
-  background: #39813b;
-  border-radius: 2px;
+  width: calc(100% - 20px);
+  height: 38px;
+  margin: 26px auto 29px;
+  background: #54a855;
+  border-radius: 0;
   box-shadow: 0 1px 1px #0002;
   flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 600;
 }
 .ow-sidebar .ow-new:hover {
   background: #2e7232;
@@ -161,18 +161,18 @@
   background: var(--deep);
 }
 .ow-sidebar .ow-filter {
-  padding-left: 26px;
+  padding-left: 30px;
   text-transform: none;
-  height: 26.7px;
+  font-weight: 400;
 }
 .ow-sidebar .ow-filter[aria-current] {
   background: var(--active);
 }
 .ow-sidebar .ow-collapse {
   justify-content: flex-end;
-  background: #1483bd;
-  font-size: 10px;
-  gap: 9px;
+  background: #1b8ed6;
+  height: 28px;
+  gap: 6px;
   flex: none;
 }
 .ow-bar {
@@ -405,50 +405,13 @@
   border-radius: 50%;
   box-shadow: 0 2px 7px #0004;
 }
-.ow-drawer {
-  --slide-from: -100%;
-  inset: 0 auto 0 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  width: min(855px, 100vw);
-  height: 100dvh;
-  max-width: none;
-  max-height: none;
-  color: var(--ink);
-  background: var(--paper);
-  box-shadow: 4px 0 15px #0004;
-}
-.ow-drawer[data-side='right'] {
-  --slide-from: 100%;
-  inset: 0 0 0 auto;
-  box-shadow: -4px 0 15px #0004;
-}
-.ow-drawer[open] {
-  display: flex;
-  flex-direction: column;
-  animation: ow-slide-in 240ms ease-out;
-}
-.ow-drawer::backdrop {
-  background: rgb(0 0 0 / 50%);
-}
-@keyframes ow-slide-in {
-  from {
-    transform: translateX(var(--slide-from));
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ow-drawer[open] {
-    animation: none;
-  }
-}
 @media (max-width: 720px), (pointer: coarse) and (max-width: 1024px) {
   .ow-rides {
     --rail: 50px;
     grid-template-rows: var(--bar) auto minmax(0, 1fr);
   }
   .ow-rides[data-collapsed='false'] .ow-sidebar {
-    width: 159px;
+    width: var(--sidebar-width);
     z-index: 3;
     box-shadow: 3px 0 12px #172d4233;
   }

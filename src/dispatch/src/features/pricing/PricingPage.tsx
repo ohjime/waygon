@@ -25,7 +25,7 @@ function Catalog({ service }: { service: boolean }) {
   const [deleted, archive] = useState(false)
   const [creating, create] = useState(false)
   const [createdId, openCreated] = useState('')
-  // Navigate only once the successful modal and its busy guard have unmounted.
+  // Navigate only once the creation dialog and its busy guard have unmounted.
   useEffect(() => {
     if (!createdId) return
     navigate(page, createdId)

@@ -1,6 +1,7 @@
 .expo/
 ios/
-android/
+/android/
+modules/*/android/build/
 *.tsbuildinfo
 expo-env.d.ts
 google-services*.json

@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { accountMenu, checkRides, previewFixtures, captureRides, seedRides, mobileRides } from './rides.mjs'
 import {checkPlatform} from './platform.mjs'
-import { checkDriver } from './mobile.mjs'
+import { checkDriver, previewDriverLogin } from './mobile.mjs'
 
 const port = Number(process.env.PORT)
 const base = 'http://127.0.0.1:' + port
@@ -20,9 +20,25 @@ async function logout(page) {
   await page.getByRole('button', { name: 'Log out', exact: true }).click()
 }
 
-async function signIn(page, account) {
+async function signIn(page, account, client = 'Dispatch') {
   await page.locator('#username').waitFor()
   assert.equal(new URL(page.url()).origin, issuer)
+  await page.locator('.waygon-login').waitFor()
+  assert.equal(await page.locator('#kc-header-wrapper').innerText(), 'Waygon')
+  assert.equal(await page.locator('.waygon-main footer').innerText(),
+    'Waygon ' + client)
+  // Catch missing stylesheets and broken image paths before entering credentials.
+  await page.evaluate(async () => {
+    for (const [selector, part] of [['#kc-header-wrapper', '::before'], ['.waygon-login', '::after']]) {
+      const url = getComputedStyle(document.querySelector(selector), part).backgroundImage
+      if (url === 'none') throw new Error('Missing sign-in artwork')
+      const image = new Image()
+      image.src = url.slice(5, -2)
+      await image.decode()
+    }
+  })
+  assert.equal(await page.locator('#kc-login').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(8, 108, 89)')
+  assert.ok((await page.locator('#password').boundingBox()).height >= 48)
   await page.locator('#username').fill(account)
   const path = join(process.env.WAYGON_CREDENTIAL_DIR, account + '.txt')
   await page.locator('#password').fill(readFileSync(path, 'utf8').trim())
@@ -34,6 +50,12 @@ async function capture(page, name, width, height) {
   mkdirSync(preview, { recursive: true })
   await page.setViewportSize({ width, height })
   await page.evaluate(() => document.fonts.ready)
+  if (new URL(page.url()).origin === issuer) {
+    // Identity previews only show untouched fields or a non-sensitive status page.
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('input')]
+      .every(el => el.type === 'hidden' || el.type === 'submit' || !el.value)))
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  }
   await page.screenshot({ path: join(preview, 'waygon-' + name + '.png'), animations: 'disabled' })
 }
 
@@ -60,15 +82,22 @@ try {
   }
   await capture(page, 'login', 1316, 915)
   await login(page).click()
+  if (preview) {
+    await page.locator('#username').waitFor()
+    await capture(page, 'sign-in', 1316, 915)
+    await capture(page, 'sign-in-phone', 390, 844)
+    await page.setViewportSize({width: 1316, height: 915})
+  }
   await signIn(page, 'dispatch')
   await home(page)
   await page.reload()
   await home(page)
   if (preview) {
+    await previewDriverLogin(browser, base, issuer, signIn, capture)
     await captureRides(page, capture)
     await logout(page)
     await login(page).waitFor()
-    console.log('Saved Waygon login, desktop, booking, reservation, typeahead and mobile account screenshots in ' + preview)
+    console.log('Saved desktop and narrow Waygon previews, including ride drawers and record sheets, in ' + preview)
   } else {
     await seedRides(context, base)
     // Keep the SSO provider cookie. Re-enter Dispatch without typing a second password.

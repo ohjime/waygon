@@ -40,6 +40,8 @@ export function fleetMap(
     update(pin: MapPin, active: boolean) {
       this.location = new core.LatLng(pin.point.latitude, pin.point.longitude)
       this.button.textContent = pin.text
+      if (pin.vehicle) this.button.dataset.vehicle = pin.vehicle
+      else delete this.button.dataset.vehicle
       this.button.title = pin.title
       this.button.setAttribute('aria-label', pin.title)
       this.button.setAttribute('aria-pressed', String(active))

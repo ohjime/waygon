@@ -6,5 +6,5 @@ export const labels = {
   production: 'Production',
 } as const
 
-export type Session = 'checking' | 'signedOut' | 'signedIn' | 'unavailable' | 'localLogout'
+export type Session = 'checking' | 'signedOut' | 'signedIn' | 'unavailable' | 'localLogout' | 'expired'
 export type Device = { code: string; verificationURL: string; interval: number; expiresIn: number }

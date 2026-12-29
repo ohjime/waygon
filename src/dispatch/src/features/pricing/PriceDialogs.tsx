@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { emptyRates } from '../../core/models/rates.ts'
 import type { Rule } from '../../core/repositories/operations.ts'
 import { Problem, useDesk, useWrite } from '../../core/ui/desk.tsx'
+import { cancelDialog } from '../../core/ui/Dialog.tsx'
 import { Field, Input, Modal } from '../../core/ui/Forms.tsx'
 import { Confirm } from '../../core/ui/Status.tsx'
 
@@ -102,7 +103,7 @@ export function NameDialog({ service, rule, close, done, local }: NameProps) {
               placeholder={
                 service ? 'e.g. Up to 4 passengers and 2 pieces of luggage' : 'Visible only to admins'
               }
-              rows={3}
+              rows={service ? 1 : 2}
               value={description}
               onChange={(e) => describe(e.target.value)}
               maxLength={500}
@@ -111,14 +112,7 @@ export function NameDialog({ service, rule, close, done, local }: NameProps) {
         </fieldset>
         <Problem task={task} review={close} />
         <footer className="desk-actions">
-          <button
-            type="button"
-            className="price-button orange"
-            disabled={task.busy}
-            onClick={(e) =>
-              e.currentTarget.closest('dialog')?.dispatchEvent(new Event('cancel', { cancelable: true }))
-            }
-          >
+          <button type="button" className="price-button orange" disabled={task.busy} onClick={cancelDialog}>
             Cancel
           </button>
           <button className="price-button green" disabled={task.locked || !name.trim() || !dirty}>

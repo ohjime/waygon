@@ -26,12 +26,6 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
 
   return (
     <>
-      <header className="ow-book-head">
-        <h2>New Booking</h2>
-        <button type="button" aria-label="Close new booking" disabled={saving} onClick={close}>
-          ×
-        </button>
-      </header>
       <form
         ref={form}
         key={formKey}

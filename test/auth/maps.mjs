@@ -153,7 +153,7 @@ export function fakeMaps() {
       return { overlayMouseTarget: this.map.parent, overlayLayer: this.map.parent }
     }
     getProjection() {
-      return { fromLatLngToDivPixel: (p) => ({ x: p?.lat===53.55?160:100, y: 100 }) }
+      return { fromLatLngToDivPixel: (p) => ({ x: p?.lat === 53.55 ? 160 : p?.lat === 53.56 ? 220 : 100, y: 100 }) }
     }
   }
   window.google = {
@@ -398,22 +398,47 @@ export async function checkMaps(context, base) {
         location: { latitude: 53.54, longitude: -113.49, sampledAt: '2026-12-27T03:00:00Z' },
       },
       {id:'D2',name:'Driver D2',vehicle:'Van',online:false,lastLocation:{latitude:53.55,longitude:-113.48,sampledAt:'2026-12-27T02:00:00Z'}},
+      {
+        id: 'D3', name: 'Driver D3', vehicle: 'Bus', online: true, busy: true,
+        location: { latitude: 53.56, longitude: -113.5, sampledAt: '2026-12-27T03:00:00Z' },
+      },
+      { id: 'D4', name: 'Driver D4', online: true },
     ]
     await r.fulfill({ json: board })
   })
   await fleet.goto(base + '/#/map')
   const target = fleet.getByRole('region', { name: 'Driver locations' })
   const marker = target.getByRole('button', { name: 'Driver D1 · Car' })
-  const gray=target.getByRole('button',{name:/Driver D2 · Van · Last known/})
-  assert.equal(await gray.evaluate(el=>el.style.backgroundColor),'rgb(104, 114, 124)')
+  const gray = target.getByRole('button', { name: /Driver D2 · Van · Last known/ })
+  const busy = target.getByRole('button', { name: /Driver D3 · Bus · Busy/ })
+  async function checkCars() {
+    assert.equal(await marker.getAttribute('data-vehicle'), 'available')
+    assert.equal(await gray.getAttribute('data-vehicle'), 'last')
+    assert.equal(await busy.getAttribute('data-vehicle'), 'busy')
+    assert.equal(await target.locator('[data-vehicle]').count(), 3, 'No marker without GPS')
+    const size = await marker.evaluate(async el => {
+      const car = getComputedStyle(el, '::before')
+      const sprite = new Image()
+      sprite.src = car.backgroundImage.slice(5, -2)
+      await sprite.decode()
+      return [el.offsetWidth, el.offsetHeight, car.width, car.height, sprite.naturalWidth, sprite.naturalHeight]
+    })
+    assert.deepEqual(size, [44, 44, '20px', '39px', 60, 39])
+  }
+  await checkCars()
   await marker.click()
   await fleet.getByRole('button', { name: 'View rides' }).waitFor()
+  assert.equal(await marker.getAttribute('aria-pressed'), 'true')
   await fleet.getByRole('checkbox', { name: /Auto-refresh/ }).uncheck()
   assert.equal(await fleet.evaluate(() => window.calls.pans), 1)
   await fleet.getByRole('button', { name: 'Zoom to Fit' }).click()
   assert.equal(await fleet.evaluate(() => window.calls.maps), 1)
   await fleet.getByRole('button', { name: 'Use local map' }).click()
   await fleet.getByRole('button', { name: 'Reset map view' }).waitFor()
+  await checkCars()
+  await busy.press('Enter')
+  await fleet.getByRole('button', { name: 'View rides' }).waitFor()
+  assert.equal(await busy.getAttribute('aria-pressed'), 'true')
   await fleet.goto(base+'/#/pricing/zones')
   await fleet.getByRole('button',{name:'Add Zone',exact:true}).click()
   await fleet.locator('.zone-google[data-rendered="true"]').waitFor()

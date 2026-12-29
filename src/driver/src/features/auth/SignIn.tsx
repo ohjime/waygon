@@ -106,7 +106,8 @@ export function SignIn({ mode, onMode, auth, status, onSuccess, onRetry }: Props
                 )}
 
                 {status === 'localLogout' && <Text accessibilityRole="alert" style={styles.alert}>Driver signed out. Your browser session may still be active.</Text>}
-                {(status === 'signedOut' || status === 'localLogout') && <DeviceLogin auth={auth} mode={mode} onSuccess={onSuccess} />}
+                {status === 'expired' && <Text accessibilityRole="alert" style={styles.alert}>Your session ended. Sign in again to continue.</Text>}
+                {(status === 'signedOut' || status === 'localLogout' || status === 'expired') && <DeviceLogin auth={auth} mode={mode} onSuccess={onSuccess} />}
 
                 {status === 'unavailable' && (
                   <View>

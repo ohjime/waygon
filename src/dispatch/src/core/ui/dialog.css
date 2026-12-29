@@ -1,0 +1,81 @@
+.ow-drawer :is(input, select, button) {
+  font-variant-numeric: tabular-nums;
+}
+.ow-drawer {
+  --slide-from: -100%;
+  inset: 0 auto 0 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: min(var(--drawer-width, 855px), 100vw);
+  --drawer-width: clamp(855px, round(65vw, 1px), 1248px);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 4px 0 15px #0004;
+}
+.ow-drawer[data-side='right'] {
+  --slide-from: 100%;
+  inset: 0 0 0 auto;
+  box-shadow: -4px 0 15px #0004;
+}
+.ow-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  animation: ow-slide-in 240ms ease-out;
+}
+.ow-drawer::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+@keyframes ow-slide-in {
+  from {
+    transform: translateX(var(--slide-from));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ow-drawer[open] {
+    animation: none;
+  }
+}
+.ow-dialog-head {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  min-height: 45px;
+  padding: 0 23px 0 22px;
+  background: var(--panel);
+  color: var(--ink);
+  border-bottom: 1px solid var(--edge);
+  justify-content: space-between;
+}
+dialog > .ow-dialog-head h2 {
+  color: inherit;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font:
+    400 15px/1.2 Arial,
+    sans-serif;
+}
+.ow-dialog-head button {
+  flex: none;
+  width: 40px;
+  min-height: 40px;
+  margin-inline-end: -10px;
+  padding: 0;
+  font:
+    bold 23px/1 Arial,
+    sans-serif;
+  color: var(--link);
+  background: transparent;
+}
+.ow-dialog-head button:hover {
+  color: var(--active);
+}
+@media (max-width: 680px) {
+  .ow-dialog-head {
+    padding-inline: 12px;
+  }
+}

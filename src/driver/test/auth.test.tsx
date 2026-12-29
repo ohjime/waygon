@@ -1,11 +1,15 @@
-import { render, fireEvent, screen } from '@testing-library/react-native'
-import { Linking } from 'react-native'
+import { act, render, fireEvent, screen } from '@testing-library/react-native'
+import { Linking, Platform } from 'react-native'
+import { requireOptionalNativeModule } from 'expo'
+import * as browser from 'expo-web-browser'
 import { App } from '../src/app/App'
 import { createRepositories, initialMode } from '../src/app/bootstrap'
 import { createNativeClient } from '../src/core/clients/http'
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default)
 jest.mock('expo-constants', () => ({ expoConfig: { hostUri: '192.0.2.10:8081' } }))
+jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }))
+jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(), dismissAuthSession: jest.fn() }))
 
 const identity = { user: { username: 'driver', role: 'Driver' } }
 const device = {
@@ -13,7 +17,11 @@ const device = {
   verificationURL: 'https://auth.waygon.dev/realms/waygon/device',
 }
 
-afterEach(() => { jest.restoreAllMocks() })
+afterEach(() => {
+  jest.useRealTimers()
+  jest.clearAllMocks()
+  jest.restoreAllMocks()
+})
 
 async function show(...responses: (number | object)[]) {
   const client = jest.fn(async (_path: string, _options: RequestInit) => {
@@ -63,15 +71,20 @@ test('production uses the HTTPS API directly and never sends Metro headers', asy
   }
 })
 
-test('approval opens only the Waygon browser, checks the API session and allows logout retry', async () => {
-  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+test('private iOS approval opens once, dismisses on API confirmation and allows logout retry', async () => {
+  const external = jest.spyOn(Linking, 'openURL')
+  jest.mocked(browser.openAuthSessionAsync).mockReturnValueOnce(new Promise(() => {}))
   const client = await show(401, 401, device, 200, 200, 503, 204)
   await fireEvent.press(await screen.findByText('Production'))
   await fireEvent.press(await screen.findByText('Sign in'))
-  expect(await screen.findByText(device.code)).toBeTruthy()
-  await fireEvent.press(screen.getByText('Open browser'))
-  expect(open).toHaveBeenCalledWith(device.verificationURL + '?user_code=ABCD-1234')
+  expect(await screen.findByText(/Waiting for approval/)).toBeTruthy()
+  expect(screen.queryByText(device.code)).toBeNull()
+  expect(browser.openAuthSessionAsync).toHaveBeenCalledWith(
+    device.verificationURL + '?user_code=' + device.code, null, { preferEphemeralSession: true },
+  )
+  expect(external).not.toHaveBeenCalled()
   expect(await screen.findByText('Home', {}, { timeout: 3000 })).toBeTruthy()
+  expect(browser.dismissAuthSession).toHaveBeenCalledTimes(1)
   expect(screen.getByText('Signed in to api.waygon.dev')).toBeTruthy()
   expect(screen.queryByText('Examples')).toBeNull()
   await fireEvent.press(screen.getByText('Sign out'))
@@ -83,6 +96,77 @@ test('approval opens only the Waygon browser, checks the API session and allows 
     '/api/auth/session', '/api/auth/logout', '/api/auth/logout',
   ])
   expect(client.mock.calls[2][1].body).toEqual('{}')
+})
+
+test('Android private tab can finish while the activity timer is paused, without duplicate polls', async () => {
+  jest.useFakeTimers()
+  jest.replaceProperty(Platform, 'OS', 'android')
+  const wake: (() => void)[] = []
+  const native = {
+    open: jest.fn(() => new Promise<boolean>(() => {})),
+    dismiss: jest.fn(async () => {}),
+    wakeAfter: jest.fn(() => new Promise<void>(resolve => { wake.push(resolve) })),
+  }
+  jest.mocked(requireOptionalNativeModule).mockReturnValue(native)
+  const client = await show(401, 401, device, 429, 200, 200)
+  await fireEvent.press(await screen.findByText('Production'))
+  await fireEvent.press(await screen.findByText('Sign in'))
+  expect(native.open).toHaveBeenCalledWith(device.code)
+  expect(native.wakeAfter).toHaveBeenCalledWith(1000)
+  expect(browser.openAuthSessionAsync).not.toHaveBeenCalled()
+  const polls = () => client.mock.calls.filter(([path]) => path.endsWith('/poll')).length
+  jest.setSystemTime(Date.now() + 1000)
+  await act(async () => { wake[0]() })
+  expect(polls()).toBe(1)
+  expect(native.wakeAfter).toHaveBeenLastCalledWith(6000)
+  await act(async () => { await jest.advanceTimersByTimeAsync(5999) })
+  expect(polls()).toBe(1)
+  await act(async () => {
+    await jest.advanceTimersByTimeAsync(1)
+    wake[1]()
+  })
+  expect(polls()).toBe(2)
+  expect(native.dismiss).toHaveBeenCalledTimes(1)
+  expect(await screen.findByText('Home')).toBeTruthy()
+})
+
+test.each([
+  null,
+  { open: (): never => { throw new Error('Missing bridge') } },
+  { open: async (): Promise<boolean> => false, wakeAfter: () => new Promise<void>(() => {}) },
+])(
+  'a phone without ephemeral support leaves a manual option and never launches a shared browser',
+  async native => {
+    jest.replaceProperty(Platform, 'OS', 'android')
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native)
+    const external = jest.spyOn(Linking, 'openURL')
+    await show(401, 401, device)
+    await fireEvent.press(await screen.findByText('Production'))
+    await fireEvent.press(await screen.findByText('Sign in'))
+    expect(await screen.findByText(/Private sign-in is unavailable/)).toBeTruthy()
+    expect(screen.getByText(device.code)).toBeTruthy()
+    expect(external).not.toHaveBeenCalled()
+    expect(browser.openAuthSessionAsync).not.toHaveBeenCalled()
+    await fireEvent.press(screen.getByText('Cancel'))
+    expect(screen.queryByText(device.code)).toBeNull()
+  },
+)
+
+test('closing the sheet does not authenticate, and retry and cancellation reuse one challenge', async () => {
+  jest.useFakeTimers()
+  jest.mocked(browser.openAuthSessionAsync)
+    .mockResolvedValueOnce({ type: 'cancel' } as Awaited<ReturnType<typeof browser.openAuthSessionAsync>>)
+    .mockReturnValueOnce(new Promise(() => {}))
+  const client = await show(401, 401, device)
+  await fireEvent.press(await screen.findByText('Production'))
+  await fireEvent.press(await screen.findByText('Sign in'))
+  await fireEvent.press(await screen.findByText('Continue sign-in'))
+  expect(browser.openAuthSessionAsync).toHaveBeenCalledTimes(2)
+  await fireEvent.press(screen.getByText('Cancel'))
+  await act(async () => { await jest.advanceTimersByTimeAsync(60_000) })
+  expect(client).toHaveBeenCalledTimes(3)
+  expect(browser.dismissAuthSession).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('Home')).toBeNull()
 })
 
 test('local uses a Mac verification address and cancels polling when switching environments', async () => {
@@ -153,4 +237,57 @@ test('device approval without a usable session never opens Home', async () => {
   await fireEvent.press(await screen.findByText('Sign in'))
   expect(await screen.findByText('Retry', {}, { timeout: 3000 })).toBeTruthy()
   expect(screen.queryByText('Home')).toBeNull()
+})
+
+test.each([
+  [403, /Use a Driver account/],
+  [401, /expired or was declined/],
+] as const)('a rejected approval (%s) dismisses the browser and never opens Home', async (status, message) => {
+  jest.useFakeTimers()
+  jest.mocked(browser.openAuthSessionAsync).mockReturnValueOnce(new Promise(() => {}))
+  const client = await show(401, 401, device, status)
+  await fireEvent.press(await screen.findByText('Production'))
+  await fireEvent.press(await screen.findByText('Sign in'))
+  await act(async () => { await jest.advanceTimersByTimeAsync(1000) })
+  expect(screen.getByText(message)).toBeTruthy()
+  expect(browser.dismissAuthSession).toHaveBeenCalledTimes(1)
+  expect(screen.queryByText('Home')).toBeNull()
+  await act(async () => { await jest.advanceTimersByTimeAsync(5000) })
+  expect(client).toHaveBeenCalledTimes(4)
+})
+
+test('challenge deadline closes the sheet without polling an expired request', async () => {
+  jest.useFakeTimers()
+  jest.mocked(browser.openAuthSessionAsync).mockReturnValueOnce(new Promise(() => {}))
+  const client = await show(401, 401, { ...device, interval: 15, expiresIn: 10 })
+  await fireEvent.press(await screen.findByText('Production'))
+  await fireEvent.press(await screen.findByText('Sign in'))
+  await act(async () => { await jest.advanceTimersByTimeAsync(10_000) })
+  expect(screen.getByText(/expired or was declined/)).toBeTruthy()
+  expect(browser.dismissAuthSession).toHaveBeenCalledTimes(1)
+  expect(client).toHaveBeenCalledTimes(3)
+})
+
+test('off-shift use periodically validates the session, without any idle polling or logout on an outage', async () => {
+  jest.useFakeTimers()
+  const client = await show(200, 200, 503, 403)
+  const useHome = () => fireEvent(screen.getByText('Home'), 'touchStart')
+  await screen.findByText('Home')
+  await useHome()
+  expect(client).toHaveBeenCalledTimes(1)
+  await act(async () => { await jest.advanceTimersByTimeAsync(6 * 60_000) })
+  expect(client).toHaveBeenCalledTimes(1)
+  await useHome()
+  await useHome()
+  expect(client).toHaveBeenCalledTimes(2)
+  await act(async () => { await jest.advanceTimersByTimeAsync(5 * 60_000) })
+  await useHome()
+  expect(client).toHaveBeenCalledTimes(3)
+  expect(screen.getByText('Home')).toBeTruthy()
+  await act(async () => { await jest.advanceTimersByTimeAsync(30_000) })
+  await useHome()
+  expect(client).toHaveBeenCalledTimes(4)
+  expect(screen.queryByText('Home')).toBeNull()
+  expect(screen.getByText(/Your session ended/)).toBeTruthy()
+  expect(screen.getByText('Sign in')).toBeTruthy()
 })

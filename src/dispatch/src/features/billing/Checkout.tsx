@@ -16,7 +16,7 @@ export function Checkout({ entry, config, cancel, done, blocked }: Props) {
   const title = config.payment.provider + ' · ' + (live ? 'Live payments' : 'Sandbox')
   if (link)
     return (
-      <Modal title={title} close={done}>
+      <Modal sheet="compact" title={title} close={done}>
         <section className="desk-body">
           <p>
             {entry.id} · {amount} CAD · Expires {when(link.expires)}
@@ -54,6 +54,7 @@ export function Checkout({ entry, config, cancel, done, blocked }: Props) {
     )
   return (
     <Editor
+      sheet="compact"
       title={title}
       blocked={blocked}
       action={entry.checkoutOpen ? 'Retrieve link' : 'Create private link'}

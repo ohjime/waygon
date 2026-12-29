@@ -10,6 +10,7 @@
     "test": "npm run lint && tsc --noEmit && node --test test/*.test.ts test/*.test.mjs"
   },
   "dependencies": {
+    "@fontsource/roboto": "6.0.1",
     "@googlemaps/js-api-loader": "2.1.3",
     "openapi-fetch": "0.17.0",
     "react": "19.3.1",

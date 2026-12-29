@@ -61,6 +61,26 @@ SELECT has_database_privilege('wagon', current_database(), 'CONNECT')
    AND has_database_privilege('wagon_identity', 'open_wagon_identity', 'CONNECT')
    AND EXISTS (SELECT FROM pg_extension WHERE extname = 'postgis');
 SQL
+# Simulate upgrading a realm that predates the theme. Only touch this disposable
+# identity project. The production upgrade path must leave provisioning alone.
+python3 -B - <<'PYTEST'
+from pathlib import Path
+import os
+from docker.keycloak.provision import administrator, read_env
+
+if not os.environ["DEMO_NAME"].startswith("waygon-identity-test-"):
+    raise SystemExit("Expected a disposable identity project.")
+admin = administrator(read_env(Path("env/.env.keycloak")))
+admin("", {"loginTheme": "keycloak.v2"}, method="PUT")
+assert admin("")["loginTheme"] == "keycloak.v2"
+PYTEST
+python3 -B docker/keycloak/provision.py --directory "$scratch/unused" --theme-only
+python3 -B docker/keycloak/provision.py --directory "$scratch/unused" --theme-only
+test ! -e "$scratch/unused"
+probe
+member driver
+cmp "$scratch/members/first" "$scratch/members/"*.txt
+echo 'Existing realm upgraded to the Waygon login theme without provisioning accounts.'
 # Recreate the identity containers only. The original database must survive.
 dc stop keycloak
 dc rm -f keycloak keycloak-db

@@ -27,7 +27,7 @@
   text-align: right;
 }
 .invoice-paper h2,
-.desk-dialog .invoice-paper h2 {
+.desk-sheet .invoice-paper h2 {
   color: #153448;
   font-weight: 700;
   font-size: 17px;
@@ -65,7 +65,7 @@
     padding: 15px;
     font-size: 11px;
   }
-  .desk-dialog .invoice-paper h2 {
+  .desk-sheet .invoice-paper h2 {
     font-size: 13px;
   }
 }
@@ -79,5 +79,16 @@
   .invoice-paper {
     padding: 0;
     overflow: visible;
+  }
+}
+
+.desk-sheet .charge-summary {
+  align-items: start;
+  gap: 28px;
+}
+@media (max-width: 680px) {
+  .desk-sheet .charge-summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
   }
 }

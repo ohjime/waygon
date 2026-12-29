@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { assertCentered, assertSheet, checkDirectorySheets, openDrawer } from './sheets.mjs'
 import { checkMaps } from './maps.mjs'
 import {
   checkBill,
@@ -50,8 +51,19 @@ async function checkProcessor(p, api, goto) {
   const cards = api + 'billing/cards'
   await button(p, /Sample P3/).click()
   const customer = dialog(p, 'Edit Customer')
+  await assertSheet(customer)
+  await button(customer, 'Billing').click()
   await customer.getByText(/Stripe is off/).waitFor()
   assert.equal(await button(customer, 'Add card').count(), 0)
+  const archive = button(customer, 'Archive')
+  await archive.click()
+  const prompt = dialog(p, 'Archive Customer?')
+  await prompt.waitFor()
+  await assertCentered(prompt)
+  await p.keyboard.press('Escape')
+  await prompt.waitFor({ state: 'detached' })
+  assert.ok(await archive.evaluate((el) => document.activeElement === el))
+  await assertSheet(customer)
   await button(customer, 'Close').click()
   const fake = (route) => {
     const q = new URL(route.request().url()).searchParams
@@ -93,6 +105,7 @@ async function checkProcessor(p, api, goto) {
   }
   await p.route(cards, setup)
   await button(p, /Sample P3/).click()
+  await button(customer, 'Billing').click()
   await customer.getByText(/Sample card •••• 1234/).waitFor()
   assert.equal(await button(customer, 'Add card').isDisabled(), true)
   await customer.getByLabel(/The customer authorizes/).check()
@@ -107,6 +120,7 @@ async function checkProcessor(p, api, goto) {
   await bank.getByText('sample', { exact: true }).waitFor()
   await button(bank, 'Edit banking details').click()
   const modal = dialog(p, 'Edit banking details')
+  await assertSheet(modal, 540)
   await modal.getByLabel('Bank name').fill('Fictional Bank')
   await modal.getByLabel('Last four digits').fill('1278')
   await act(p, api + 'settings', 'PUT', () => button(modal, 'Save').click())
@@ -167,10 +181,12 @@ async function checkPricing(p, api, goto) {
   await goto('pricing/rateGroups')
   await button(p, 'New').click()
   const group = dialog(p, 'New Rate Group')
+  await assertCentered(group)
   await group.getByLabel('Name *', { exact: true }).fill('Test tariff')
   await act(p, path, 'PUT', () => button(group, 'Create').click())
-  await button(p, '+ New Rate').click()
   const rate = dialog(p, 'New Custom Rate')
+  await openDrawer(button(p, '+ New Rate'), rate, 'right')
+  await assertSheet(rate)
   await rate.getByRole('combobox', { name: 'Start Zone', exact: true }).selectOption(zone.id)
   await rate.getByLabel('Rate Name').fill('One way')
   await rate.getByLabel('Flat fare', { exact: true }).fill('12.34')
@@ -181,6 +197,7 @@ async function checkPricing(p, api, goto) {
   assert.equal((await download).suggestedFilename(), 'rate-group.csv')
   await button(p, 'Upload CSV').click()
   const upload = dialog(p, 'Upload CSV')
+  await assertCentered(upload)
   await upload
     .getByLabel('Choose rates CSV')
     .setInputFiles({
@@ -260,6 +277,7 @@ export async function checkPlatform(context, base) {
   )
 
   await checkMaps(context, base)
+  await checkDirectorySheets(p, goto, api)
   await goto('customers')
   await button(p, '+ Add Customer').click()
   const editor = dialog(p, 'Add Customer')
@@ -281,6 +299,7 @@ export async function checkPlatform(context, base) {
   await goto('pricing/serviceLevels')
   await button(p, 'New').click()
   const service = dialog(p, 'New Service Level')
+  await assertCentered(service)
   await service.getByLabel('Name *', { exact: true }).fill('Standard shuttle')
   const level = await act(p, api + 'pricing', 'PUT', () => button(service, 'Create').click())
   const pricing = p.getByRole('form', { name: 'Service level settings' })
@@ -412,8 +431,10 @@ export async function checkPlatform(context, base) {
   })
   await goto('billing/unsettled')
   await button(p.locator('.desk-page'), id).click()
+  await assertSheet(dialog(p, 'Billing · ' + id))
   await button(p, /Sandbox payment link/).click()
   const pay = dialog(p, /Mock checkout/)
+  await assertSheet(pay, 540)
   await pay.getByRole('checkbox').check()
   await button(pay, 'Create private link').click()
   assert.equal(await pay.getByLabel('Private checkout link').inputValue(), fake)
@@ -422,6 +443,7 @@ export async function checkPlatform(context, base) {
   await button(p.locator('.desk-page'), id).click()
   await button(p, 'Record settlement').click()
   const settle = dialog(p, /Record settlement/)
+  await assertSheet(settle, 540)
   await settle.getByLabel(/Payment reference/).fill('synthetic-001')
   await act(p, api + 'billing', 'POST', () => button(settle, 'Record settlement').click())
   await goto('billing/settled')

@@ -6,6 +6,52 @@ import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { authBridge } from './auth-bridge.cjs'
 
+// A separate, synthetic local device approval. Screenshots are taken before typing
+// and only where the browser does not display the temporary approval code.
+export async function previewDriverLogin(browser, origin, issuer, signIn, capture) {
+  const system = await browser.newContext({ viewport: { width: 390, height: 660 } })
+  const native = await browser.newContext()
+  const post = path => native.request.post(origin + '/api/auth/' + path, { data: {} })
+  try {
+    const page = await system.newPage()
+    page.setDefaultTimeout(10000)
+    await page.goto(issuer + '/realms/waygon/device')
+    await page.locator('#device_user_code').waitFor()
+    await capture(page, 'device-manual', 390, 660)
+    const start = await post('device')
+    assert.equal(start.status(), 200)
+    const { code, verificationURL, interval } = await start.json()
+    assert.equal(verificationURL, issuer + '/realms/waygon/device')
+    await page.goto(verificationURL + '?user_code=' + encodeURIComponent(code))
+    async function preview(name) {
+      await page.locator('.waygon-main').waitFor()
+      assert.ok(!(await page.locator('body').innerText()).includes(code))
+      await capture(page, name, 390, 660)
+    }
+    await page.locator('#username').waitFor()
+    await preview('driver-sign-in')
+    await page.locator('#password').focus()
+    await capture(page, 'driver-sign-in-compact', 320, 480)
+    await page.locator('#kc-login').click()
+    await page.locator('#username[aria-invalid=true]').waitFor()
+    await preview('driver-sign-in-error')
+    await signIn(page, 'driver', 'Driver')
+    await page.locator('#kc-oauth').waitFor()
+    await page.getByRole('button', {name: 'Approve'}).waitFor()
+    await page.getByRole('button', {name: 'Decline'}).waitFor()
+    await preview('driver-approve')
+    await page.locator('#kc-login').click()
+    await page.waitForURL(issuer + '/realms/waygon/device/status*')
+    await preview('driver-approved')
+    await delay(interval * 1000)
+    assert.equal((await post('device/poll')).status(), 200)
+    assert.equal((await post('logout')).status(), 204)
+  } finally {
+    await system.close()
+    await native.close()
+  }
+}
+
 export async function checkDriver(browser, port, issuer, signIn, checkRides) {
   const proxy = createServer(authBridge((req, res) => res.writeHead(404).end(), port))
   proxy.listen(0, '127.0.0.1')
@@ -26,9 +72,11 @@ export async function checkDriver(browser, port, issuer, signIn, checkRides) {
     assert.ok(Number.isInteger(interval) && interval >= 5 && interval <= 60)
     assert.equal((await native.cookies(origin + '/status')).length, 0)
     await page.goto(verificationURL + '?user_code=' + encodeURIComponent(code))
-    await signIn(page, 'driver')
+    await signIn(page, 'driver', 'Driver')
+    await page.locator('.waygon-main #kc-oauth').waitFor()
     await page.locator('#kc-login').click()
     await page.waitForURL(issuer + '/realms/waygon/device/status*')
+    await page.locator('.waygon-main').waitFor()
     await delay(interval * 1000)
     assert.equal((await post('/api/auth/device/poll')).status(), 200)
     const session = await get('/api/auth/session')

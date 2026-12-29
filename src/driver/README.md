@@ -2,7 +2,7 @@
 
 ## Install on Android
 
-Download [waygon-driver.apk](https://github.com/ohjime/waygon/releases/latest/download/waygon-driver.apk) from [GitHub Releases](https://github.com/ohjime/waygon/releases). The ARM64 release contacts the production API directly and works away from the development computer. It uses a real Waygon Driver account. Open the APK on the phone, install it, tap **Sign in**, and select **Open browser**. Check the code in the browser, approve it and return to Waygon Driver. Sign out when changing drivers. Install a newer release over the existing application to keep any unsent steps.
+Download [waygon-driver.apk](https://github.com/ohjime/waygon/releases/latest/download/waygon-driver.apk) from [GitHub Releases](https://github.com/ohjime/waygon/releases). The ARM64 release contacts the production API directly and works away from the development computer. It uses a real Waygon Driver account. Open the APK on the phone, install it, tap **Sign in** and approve the request in the Waygon sign-in window. Sign out when changing drivers. Install a newer release over the existing application to keep any unsent steps.
 
 ## Expo Go development
 
@@ -12,15 +12,21 @@ Run from the repository root. On the Mac and iPhone, use the same Expo account a
 | --- | --- | --- |
 | **Mock** | `make driver` | Open mock driver. Uses in-memory trips and performs no API requests |
 | **Local** | `make driver MODE=local` | Starts the Mac API and sends requests through Metro. Approve on the Mac |
-| **Production** | `make driver MODE=production` | Calls [api.waygon.dev](https://api.waygon.dev/) directly. Approve in the phone browser |
+| **Production** | `make driver MODE=production` | Calls [api.waygon.dev](https://api.waygon.dev/) directly. Use private sign-in or manual approval |
 
 Change the selection on the sign-in screen. Sign out to switch from Home. When switching from Mock to Local, run `make server` in another terminal if necessary and tap **Retry**. Each switch creates a new set of repositories and discards the previous view. A session belongs to its original server. A release build starts in Production and hides the selector. The QR code still needs a connection to Metro when using Expo Go, even if the API is remote.
 
 ## Sign in
 
-Local and Production display a short code. Only approve codes you initiated. In Local, open the indicated loopback address **on the Mac**, enter the code, sign in as `driver` using `~/.local/share/waygon/local/driver.txt` and grant access. In Production, tap **Open browser**, use the production Driver account, check the code and approve. Return to the app. The app confirms the Driver session before showing Home.
+**Production** opens the Waygon sign-in page over Driver. Sign in with your Driver account and choose **Approve**. Only approve a request you started. Driver checks the result with Go, dismisses the window and confirms your session before opening Home. If you dismiss it early, **Continue sign-in** reopens the same request. **Cancel** stops checking it.
 
-[DeviceLogin](src/features/auth/DeviceLogin.tsx) polls at the interval from Go, backs off when requested and stops on cancellation, expiry or a mode change. Only Keycloak receives the password. The production client accepts the verification page on `auth.waygon.dev`. [The local bridge](dev/auth-bridge.cjs) forwards a short list of API routes to loopback and restricts the cookies to `/api`. Avoid public Wi-Fi or public tunnels for Local.
+The [Android module](modules/waygon-sign-in/) requests an [ephemeral Custom Tab](https://developer.chrome.com/docs/android/custom-tabs/guide-ephemeral-tab) at 82% of the app window height. The browser controls the [sheet size](https://developer.chrome.com/docs/android/custom-tabs/guide-partial-custom-tabs) and may use the full screen. Android Expo Go and browsers without ephemeral support show manual approval instructions. Use a private tab or another device in that case. On iOS, [Expo WebBrowser](https://docs.expo.dev/versions/latest/sdk/webbrowser/) requests an ephemeral system authentication session.
+
+**Local** displays a short code. Open the indicated loopback address on the Mac, enter the code, sign in with the local Driver account and grant access. [The local bridge](dev/auth-bridge.cjs) forwards a short list of API routes to loopback and restricts cookies to `/api`. Use trusted Wi-Fi.
+
+[DeviceApproval](src/features/auth/DeviceApproval.tsx) polls at the interval from Go, backs off on network failures and slow-down responses, and stops on cancellation, expiry or a mode change. Only Keycloak receives the password. The production app accepts the verification page at `auth.waygon.dev`. The app stores its own HTTP-only Waygon session cookie separately from the approval window.
+
+A shift refresh validates your session. Off shift, returning to the foreground also checks it. Activity on Home can trigger another check after five minutes. A temporary network failure leaves an open session in place, with a retry on later use. Keycloak's idle timeout is 30 minutes and Waygon requires a fresh sign-in after eight hours. The app sends no background keep-alives to bypass those limits.
 
 ## Work a shift
 
@@ -44,14 +50,14 @@ During a signal loss, only already loaded trips can progress. Wait for the saved
 
 ## Verify
 
-Run `make test-driver`, `make bundle-driver` and `make check`. The last check uses the real local Keycloak device flow through the Metro adapter, with separate browser and API cookie jars. A physical device check additionally requires opening Expo Go on the phone and confirming the return from the system browser. See [the mobile handoff](../../docs/plan/gemini/03-expo-agent-brief.md).
+Run `make test-driver`, `make bundle-driver` and `make check`. The last check uses the real local Keycloak device flow through the Metro adapter, with separate browser and API cookie jars. For the private Android sheet, test the installed signed build on an authorized phone. Verify cancellation, completion, app restart and separation from any existing browser sign-in. On iOS, check the system session in Expo Go. See [the mobile handoff](../../docs/plan/gemini/03-expo-agent-brief.md).
 
 ## Publish a Driver update
 
 Use the authorized build machine. [The release tool](../../bin/android.py) expects Node 24+, Java 17, the Android SDK with platform 37, build tools 37.0.0, NDK 27.1.12297006, CMake 3.22.1 and GitHub CLI. On Linux it can use `~/development/jdk17` and `~/development/android-sdk`. The public repository contains no signing keys.
 
 1. Keep the existing PKCS12 file `~/.local/share/waygon/android/driver.p12`, alias `waygon-driver`, password file `driver.pass` beside it, and Android client configuration `~/.local/share/waygon/firebase/google-services.json` private, with mode 0600. Preserve the signing identity for updates. The server sender credential must stay out of the APK.
-2. For each new mobile release, increase **both** `expo.version` and `expo.android.versionCode` in [app.json](app.json). Run `make driver-apk` from the repository root. It checks generated files, tests Driver, builds the Android production bundle in a disposable directory, signs it and checks the certificate and contents. Recheck with `make driver-verify`.
+2. For each new mobile release, increase **both** `expo.version` and `expo.android.versionCode` in [app.json](app.json). Run `make driver-apk` from the repository root. It checks generated files, tests Driver and the Android sign-in module, builds the Android production bundle in a disposable directory, signs it and checks the certificate and contents. Recheck with `make driver-verify`.
 3. Review and commit the changes, push main and deploy the matching server before announcing the mobile release. From a clean checkout run `make driver-publish` to publish the APK and SHA-256 file for that commit. This creates a GitHub release tagged `driver-v<version>`. It refuses reused versions and changed inputs. Link the release and state whether a phone update is needed. A web-only change does not require a new APK.
 
 For local native configuration, `WAYGON_FIREBASE_ANDROID` and `WAYGON_FIREBASE_IOS` point to platform-specific Firebase client files. The Android release tool supplies its own path. Expo Go never loads native Firebase. Apple push requires a signing team and separate APNs setup. See [the Firebase client](src/core/clients/notifications.ts) and [app configuration](app.config.js).

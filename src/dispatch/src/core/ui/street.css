@@ -48,7 +48,7 @@
 .street-pin:not(button) {
   pointer-events: none;
 }
-.street-pin:after {
+.street-pin:not([data-vehicle]):after {
   content: '';
   position: absolute;
   top: 100%;
@@ -57,6 +57,37 @@
   border-top: 5px solid #fff;
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
+}
+/* The GPS point is the centre of the vehicle. Keep the touch target larger than the artwork. */
+.street-map .street-pin[data-vehicle] {
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.street-map .street-pin[data-vehicle]::before {
+  content: '';
+  width: 20px;
+  height: 39px;
+  background: url('./fleet-cars.svg') no-repeat left center / 60px 39px;
+  filter: drop-shadow(0 1px 1px #0004);
+}
+.street-map .street-pin[data-vehicle='busy']::before {
+  background-position: center;
+}
+.street-map .street-pin[data-vehicle='last']::before {
+  background-position: right center;
+}
+.street-map button[data-vehicle]:is(:hover, :focus-visible, [aria-pressed='true']) {
+  background: #fff9;
+  box-shadow: 0 0 0 2px #fff;
+  outline: 2px solid #0069b1;
+  outline-offset: 2px;
+  z-index: 1;
 }
 .street-zoom {
   position: absolute;

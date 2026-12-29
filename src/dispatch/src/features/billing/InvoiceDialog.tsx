@@ -23,6 +23,7 @@ export function Issue({
   const cmd = useWrite()
   return (
     <Editor
+      sheet="compact"
       title="Create corporate invoice"
       blocked={blocked}
       close={close}
@@ -37,7 +38,7 @@ export function Issue({
       }
     >
       <h3>
-        {entries[0].account} · {entries.length} rides
+        {entries[0].account} · {entries.length} {entries.length === 1 ? 'ride' : 'rides'}
       </h3>
       <dl className="desk-pairs">
         {entries.map((e) => (
@@ -46,10 +47,14 @@ export function Issue({
             <dd>{money(e.charges.total)}</dd>
           </div>
         ))}
-        <dt>Total CAD</dt>
-        <dd>{money(entries.reduce((sum, r) => sum + r.charges.total, 0))}</dd>
+        <dt>
+          <strong>Total CAD</strong>
+        </dt>
+        <dd>
+          <strong>{money(entries.reduce((sum, r) => sum + r.charges.total, 0))}</strong>
+        </dd>
       </dl>
-      <p>The selected rides will be grouped on one invoice. Download or print it to share separately.</p>
+      <p>After issuing the invoice, print or download a copy to share with the account.</p>
     </Editor>
   )
 }
@@ -114,6 +119,7 @@ export function InvoiceDialog({ id, close }: { id: string; close: () => void }) 
   if (settling)
     return (
       <Editor
+        sheet="compact"
         title={'Settle ' + id}
         blocked={
           error || !i || i.version !== settling.version
@@ -137,53 +143,56 @@ export function InvoiceDialog({ id, close }: { id: string; close: () => void }) 
         }
       >
         <p>
-          Confirm full payment of {money(settling.total)} from {settling.customer}. All {settling.count} rides
-          will be marked settled. This does not transfer funds.
+          Confirm full payment of {money(settling.total)} from {settling.customer}.{' '}
+          {settling.count === 1 ? 'This ride' : 'All ' + settling.count + ' rides'} will be marked settled.
+          This does not transfer funds.
         </p>
         <Input label="Payment reference" value={reference} required maxLength={250} set={type} />
       </Editor>
     )
   const ready = !!value && !!i && i.count === value.entries.length && !value.more && !error
   return (
-    <Modal title={id} close={close} wide>
-      <LoadError error={error} />
-      {ready ? (
-        <>
-          <Document entries={value.entries} invoice={i} />
-          <div className="desk-body">
-            <h3>Line items</h3>
-            {value.entries.map((r) => (
-              <details key={r.id} className="invoice-line">
-                <summary>
-                  {r.id} · {when(r.pickupAt)} · {money(r.charges.total)}
-                </summary>
-                <Amounts value={r.charges} />
-              </details>
-            ))}
-            <h3>Payments</h3>
-            {i.paidAt ? (
-              <p>
-                {when(i.paidAt)} · {money(i.total)} · {i.reference}
-              </p>
-            ) : (
-              <p>No payment recorded.</p>
+    <Modal title={id} close={close} sheet="wide">
+      <div className="desk-scroll">
+        <LoadError error={error} />
+        {ready ? (
+          <>
+            <Document entries={value.entries} invoice={i} />
+            <div className="desk-body">
+              <h3>Line items</h3>
+              {value.entries.map((r) => (
+                <details key={r.id} className="invoice-line">
+                  <summary>
+                    {r.id} · {when(r.pickupAt)} · {money(r.charges.total)}
+                  </summary>
+                  <Amounts value={r.charges} />
+                </details>
+              ))}
+              <h3>Payments</h3>
+              {i.paidAt ? (
+                <p>
+                  {when(i.paidAt)} · {money(i.total)} · {i.reference}
+                </p>
+              ) : (
+                <p>No payment recorded.</p>
+              )}
+              <strong>Balance due · {money(i.paidAt ? 0 : i.total)}</strong>
+            </div>
+            {createPortal(
+              <div className="invoice-print" aria-hidden="true">
+                <Document entries={value.entries} invoice={i} />
+              </div>,
+              document.body,
             )}
-            <strong>Balance due · {money(i.paidAt ? 0 : i.total)}</strong>
-          </div>
-          {createPortal(
-            <div className="invoice-print" aria-hidden="true">
-              <Document entries={value.entries} invoice={i} />
-            </div>,
-            document.body,
-          )}
-        </>
-      ) : (
-        !error && (
-          <p className="desk-empty">
-            {value ? 'Invoice details are incomplete. Reopen the invoice.' : 'Loading invoice…'}
-          </p>
-        )
-      )}
+          </>
+        ) : (
+          !error && (
+            <p className="desk-empty">
+              {value ? 'Invoice details are incomplete. Reopen the invoice.' : 'Loading invoice…'}
+            </p>
+          )
+        )}
+      </div>
       <footer className="desk-actions">
         <button className="desk-button desk-left" onClick={close}>
           Close

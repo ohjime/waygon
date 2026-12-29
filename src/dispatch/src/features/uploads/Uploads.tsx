@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { dayAfter, today, when } from '../../core/models/display.ts'
 import type { Booking } from '../../core/models/rides.ts'
 import { useData, useDesk, useWrite } from '../../core/ui/desk.tsx'
-import { Editor, PageHead, Tabs } from '../../core/ui/Forms.tsx'
+import { Editor, Modal, PageHead, Tabs } from '../../core/ui/Forms.tsx'
 import { Table, download, type Column } from '../../core/ui/Table.tsx'
 import { LoadError } from '../../core/ui/Status.tsx'
 import { headings, readBookings } from './parse.ts'
@@ -87,6 +87,7 @@ function Import({ onDone }: { onDone: () => void }) {
   const { references } = useDesk()
   const [bookings, review] = useState<Booking[]>([])
   const [problem, fail] = useState('')
+  const [choosing, choose] = useState(true)
   const [confirm, ask] = useState(false)
   const [loading, busy] = useState(false)
   const input = useRef<HTMLInputElement>(null)
@@ -111,10 +112,10 @@ function Import({ onDone }: { onDone: () => void }) {
   async function select(file: File) {
     busy(true)
     fail('')
-    review([])
     try {
       if (file.size > 1024 * 1024) throw Error('Choose a file smaller than 1 MB.')
       review(readBookings(await file.text(), services))
+      choose(false)
     } catch (e) {
       fail(e instanceof Error ? e.message : 'Unable to read the file.')
     } finally {
@@ -131,24 +132,15 @@ function Import({ onDone }: { onDone: () => void }) {
         >
           Download template
         </button>
-        <input
-          ref={input}
-          type="file"
-          hidden
-          aria-label="Choose CSV file"
-          accept=".csv,text/csv"
-          onChange={(e) => {
-            const f = e.target.files?.[0]
-            e.target.value = ''
-            if (f) void select(f)
-          }}
-        />
         <button
           className="desk-button"
-          disabled={!services.length || loading}
-          onClick={() => input.current?.click()}
+          disabled={!services.length}
+          onClick={() => {
+            fail('')
+            choose(true)
+          }}
         >
-          {loading ? 'Reading…' : 'Choose CSV'}
+          Choose CSV
         </button>
         <span className="desk-spacer" />
         {!!bookings.length && (
@@ -160,7 +152,40 @@ function Import({ onDone }: { onDone: () => void }) {
           Import {bookings.length || ''} {bookings.length === 1 ? 'ride' : 'rides'}
         </button>
       </div>
-      {problem && <div role="alert">{problem}</div>}
+      {choosing && services.length > 0 && (
+        <Modal title="Upload Ride Manifest" close={() => choose(false)} busy={loading}>
+          <div className="desk-body">
+            <p>
+              Choose a CSV file to preview the rides before importing them.{' '}
+              <button className="desk-link" onClick={() => download('waygon-import-template', [headings, sample])}>
+                Download template
+              </button>
+            </p>
+            <input
+              ref={input}
+              type="file"
+              hidden
+              aria-label="Choose CSV file"
+              accept=".csv,text/csv"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void select(f)
+              }}
+            />
+            <p>CSV only · Up to 1 MB and 50 rides. Use Edmonton time.</p>
+            {problem && <div role="alert">{problem}</div>}
+          </div>
+          <div className="desk-actions">
+            <button className="desk-button" disabled={loading} onClick={() => choose(false)}>
+              Cancel
+            </button>
+            <button className="desk-primary" disabled={loading} onClick={() => input.current?.click()}>
+              {loading ? 'Reading…' : 'Choose file'}
+            </button>
+          </div>
+        </Modal>
+      )}
       <Table
         label="Bookings to import"
         rows={bookings.map((b, i) => ({ ...b, id: String(i + 2) }))}

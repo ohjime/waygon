@@ -1,4 +1,4 @@
-import { keepOpen } from '../../core/ui/guard.ts'
+import { Dialog } from '../../core/ui/Dialog.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Driver, Filter, Search } from '../../core/models/rides.ts'
 import { allRides, filters, logTime } from './format.ts'
@@ -157,32 +157,10 @@ export function Sidebar({
 }
 
 export function Popup({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  useLayoutEffect(() => {
-    const dialog = ref.current!
-    dialog.showModal()
-    return () => dialog.close()
-  }, [])
   return (
-    <dialog
-      onClose={keepOpen}
-      className="ow-popup"
-      aria-label={title}
-      ref={ref}
-      onCancel={(event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        close()
-      }}
-    >
-      <header className="ow-book-head">
-        <h2>{title}</h2>
-        <button aria-label="Close" type="button" onClick={close}>
-          ×
-        </button>
-      </header>
+    <Dialog className="ow-popup" title={title} close={close}>
       <div className="ow-popup-content">{children}</div>
-    </dialog>
+    </Dialog>
   )
 }
 

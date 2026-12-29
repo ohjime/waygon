@@ -7,7 +7,7 @@ export function createAuthProvider(send: Send, mode: Mode) {
   return {
     async identity() {
       const response = await send('/api/auth/session', { method: 'GET' })
-      if (response.status === 401) return null
+      if (response.status === 401 || response.status === 403) return null
       if (!response.ok) throw new Error('Session unavailable')
       const { user } = await response.json()
       if (!user?.username || typeof user.username !== 'string' || typeof user.role !== 'string') {

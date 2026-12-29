@@ -382,7 +382,7 @@ export function Reservation({
   revision,
   ...props
 }: DrawerProps & { id: string; revision: number; initialMessages?: boolean }) {
-  const { repository, handleError, close, saving } = props
+  const { repository, handleError } = props
   const [retry, setRetry] = useState(0)
   const refresh = () => setRetry((n) => n + 1)
   const read = useCallback(() => repository.reservation(id), [repository, id])
@@ -390,12 +390,6 @@ export function Reservation({
 
   return (
     <>
-      <header className="ow-book-head">
-        <h2>Reservation {id}</h2>
-        <button type="button" aria-label="Close reservation" disabled={saving} onClick={close}>
-          ×
-        </button>
-      </header>
       {error && (
         <div className="ow-drawer-message" role="alert">
           {error}

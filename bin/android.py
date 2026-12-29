@@ -27,7 +27,7 @@ VERSION = CONFIG["version"]
 CODE = CONFIG["android"]["versionCode"]
 TAG = "driver-v" + VERSION
 INPUTS = ("package.json", "package-lock.json", "app.json", "app.config.js", "metro.config.js",
-          "firebase.json", "assets", "dev", "src")
+          "firebase.json", "assets", "dev", "modules", "src")
 
 
 def require(ok, message):
@@ -44,7 +44,7 @@ def source():
     for name in INPUTS:
         entry = APP / name
         for path in sorted(entry.rglob("*")) if entry.is_dir() else [entry]:
-            if path.name == ".DS_Store":
+            if path.name == ".DS_Store" or (name == "modules" and "build" in path.relative_to(entry).parts):
                 continue
             require(not path.is_symlink(), "Symlinks are not allowed in the APK inputs.")
             if path.is_file():
@@ -106,6 +106,10 @@ def verify(apk, sdk):
         bundle = file.read("assets/index.android.bundle")
         require(all(s in bundle for s in (b"https://api.waygon.dev", b"https://auth.waygon.dev", b"/api/driver/work")),
                 "The release must use the production sign-in and driver API.")
+        require(b"WaygonSignIn" in bundle, "Missing private sign-in in the Driver bundle.")
+        require(any(b"Lcom/openwagon/signin/WaygonSignInModule;" in file.read(path)
+                    for path in file.namelist() if re.fullmatch(r"classes[0-9]*\.dex", path)),
+                "Missing Android private sign-in module.")
         require(not any(s in bundle for s in (b"Open mock driver", b"Northview Centre", b"RES-OW1001",
                         b"Explore sample trips", b"/api/examples/", b"X-Waygon", b"Local \xc2\xb7 Mac server")),
                 "Found a development client in the release.")
@@ -126,7 +130,8 @@ def build(sdk):
         project = Path(tmp)
         for name in INPUTS:
             if (APP / name).is_dir():
-                shutil.copytree(APP / name, project / name, ignore=shutil.ignore_patterns(".DS_Store"))
+                omit = [".DS_Store", "build"] if name == "modules" else [".DS_Store"]
+                shutil.copytree(APP / name, project / name, ignore=shutil.ignore_patterns(*omit))
             else:
                 shutil.copyfile(APP / name, project / name)
         environment = {k: v for k, v in os.environ.items()
@@ -149,7 +154,8 @@ def build(sdk):
         gradle.write_text(text[:release] + text[release:].replace(line, "signingConfig null"))
         subprocess.run(["./gradlew", "--no-daemon", "--max-workers=5", "--console=plain",
                         "-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1408m -Dfile.encoding=UTF-8",
-                        "-PreactNativeArchitectures=arm64-v8a", ":app:assembleRelease"],
+                        "-PreactNativeArchitectures=arm64-v8a", ":waygon-sign-in:testDebugUnitTest",
+                        ":app:assembleRelease"],
                        cwd=android, env=environment, check=True)
         unsigned = android / "app/build/outputs/apk/release/app-release-unsigned.apk"
         require(unsigned.is_file(), "Missing unsigned Android release.")
@@ -192,9 +198,13 @@ def publish(sdk):
                 "Increase both the app version and the Android versionCode for updates.")
         break
     notes = (f"Waygon Driver {VERSION} for ARM64 Android, build {CODE}.\n\n"
-             "Download **waygon-driver.apk** on your phone. Open the app, tap **Sign in**, "
-             "then **Open browser**. Approve the code with a Waygon Driver account and return to the app. "
-             "This build connects directly to production over HTTPS. It requires no Mac or Expo Go.\n\n"
+             "Download **waygon-driver.apk** on your phone and install it over the existing app. "
+             "Keep the existing app installed to preserve any unsent trip updates.\n\n"
+             "Tap **Sign in** and use your Waygon Driver account in the private sign-in window. "
+             "Choose **Approve** to return to Driver. If your browser lacks private sign-in support, "
+             "follow the on-screen instructions in a private tab or on another device. "
+             "Only approve a sign-in you started.\n\n"
+             "This build connects directly to production over HTTPS and rechecks your session during active use.\n\n"
              f"APK SHA-256\n\n`{digest}`\n")
     subprocess.run(["gh", "release", "create", TAG, "--repo", REPO, "--target", head,
                     "--title", "Waygon Driver " + VERSION, "--notes", notes, "--latest",

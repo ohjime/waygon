@@ -1,8 +1,30 @@
-import type { Point, Stop } from './rides.ts'
+import { when } from './display.ts'
+import type { Driver, Point, Stop } from './rides.ts'
 
 export type Size = { width: number; height: number }
 export type View = { center: Point; scale: number }
-export type MapPin = { point: Point; key: string; text: string; title: string; color?: string }
+export type MapPin = {
+  point: Point
+  key: string
+  text: string
+  title: string
+  color?: string
+  vehicle?: 'available' | 'busy' | 'last'
+}
+
+export function driverPin(driver: Driver): MapPin | undefined {
+  const point = driver.location ?? driver.lastLocation
+  if (!point) return
+  const vehicle = !driver.location || !driver.online ? 'last' : driver.busy ? 'busy' : 'available'
+  const status = vehicle === 'last' ? 'Last known · ' + when(point.sampledAt) : driver.busy ? 'Busy' : 'Available'
+  return {
+    point,
+    key: driver.id,
+    text: '',
+    title: [driver.name, driver.vehicle, status].filter(Boolean).join(' · '),
+    vehicle,
+  }
+}
 export type Ring = { center: Point; meters: number }
 export type Area = { paths: Point[][]; tint: string }
 export type Drawing = {

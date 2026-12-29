@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="60" height="39" viewBox="0 0 60 39">
+  <defs>
+    <g id="car" stroke-linejoin="round">
+      <path fill="#393e40" d="M1.8 6h16.4v5H1.8zM1.8 27h16.4v6H1.8z"/>
+      <path stroke="#353832" stroke-width=".64"
+        d="M2 7.3Q2 .6 10 .6t8 6.7V14l1.7 1v1.6l-1.7-.5V33q0 5.2-6 5.2H8q-6 0-6-5.2V16.1l-1.7.5V15L2 14Z"/>
+      <path fill="#fff" d="M4.2 10.2q5.8-1.6 11.6 0L14.7 17H5.3ZM4.8 33q5.2 1.8 10.4 0l.4 2.6q-5.6 1.3-11.2 0Z"/>
+      <path fill="#fff" d="M2.8 15.4l1.2 1.8v4.6H2.8ZM2.8 23.4H4v5.2l-1.2 1ZM17.2 15.4L16 17.2v4.6h1.2ZM17.2 23.4H16v5.2l1.2 1Z"/>
+      <path fill="none" stroke="#0005" stroke-width=".55" d="M4.8 17v12M15.2 17v12M2.8 22.5H4m12 0h1.2"/>
+      <path fill="white" d="M2.5 6Q3 3.2 5.5 2l-2 4ZM17.5 6Q17 3.2 14.5 2l2 4Z"/>
+      <path fill="#202727" d="M2.6 34h1.2l.6 2.3q-1.7-.4-1.8-2.3M17.4 34h-1.2l-.6 2.3q1.7-.4 1.8-2.3"/>
+    </g>
+  </defs>
+  <use href="#car" fill="#6bb301"/>
+  <use href="#car" x="20" fill="#ed831f"/>
+  <use href="#car" x="40" fill="#68727c"/>
+</svg>

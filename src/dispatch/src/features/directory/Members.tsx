@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { DriverProfile } from './DriverProfile.tsx'
 import { match, nameOf } from '../../core/models/display.ts'
 import type { Driver } from '../../core/models/rides.ts'
 import type { Member } from '../../core/repositories/operations.ts'
@@ -151,6 +152,7 @@ export function Members() {
       {member && manage && (
         <Profile
           original={member}
+          pending={value?.filter((m) => m.role === 'driver' && status(m) === 'pending') ?? []}
           blocked={
             member.id && (error || value?.find((m) => m.id === member.id)?.version !== member.version)
               ? 'This profile changed or is unavailable. Close it and reopen the latest version.'
@@ -164,7 +166,8 @@ export function Members() {
   )
 }
 
-function Profile({ original, close, blocked }: { original: Member; close: () => void; blocked?: string }) {
+type ProfileProps = { original: Member; close: () => void; blocked?: string; pending: Member[] }
+function Profile({ original, close, blocked, pending }: ProfileProps) {
   const { operations } = useDesk()
   const [m, update] = useState(original)
   const cmd = useWrite()
@@ -173,29 +176,89 @@ function Profile({ original, close, blocked }: { original: Member; close: () => 
   const action = m.disabled ? 'Reactivate' : 'Suspend'
   const set = (k: keyof Member['profile']) => (s: string) =>
     update((prev) => ({ ...prev, profile: { ...prev.profile, [k]: s } }))
-  if (confirm)
-    return (
-      <Confirm
-        blocked={blocked}
-        title={action + ' ' + role + '?'}
-        action={action}
-        danger={!m.disabled}
-        close={() => ask(false)}
-        done={close}
-        notice={m.disabled ? 'Access restored.' : 'Application access suspended.'}
-        save={(id) => operations.saveMember(id, { ...m, disabled: !m.disabled })}
-      >
-        <p>
-          {nameOf(m.profile)}{' '}
-          {m.disabled
-            ? 'can use Waygon with the correct Keycloak role again.'
-            : 'will lose Waygon access on the next server request.'}{' '}
-          The sign-in identity and ride history are preserved.
+  const confirmation = confirm && (
+    <Confirm
+      blocked={blocked}
+      title={action + ' ' + role + '?'}
+      action={action}
+      danger={!m.disabled}
+      close={() => ask(false)}
+      done={close}
+      notice={m.disabled ? 'Access restored.' : 'Application access suspended.'}
+      save={(id) => operations.saveMember(id, { ...m, disabled: !m.disabled })}
+    >
+      <p>
+        {nameOf(m.profile)}{' '}
+        {m.disabled
+          ? 'can use Waygon with the correct Keycloak role again.'
+          : 'will lose Waygon access on the next server request.'}{' '}
+        The sign-in identity and ride history are preserved.
+      </p>
+    </Confirm>
+  )
+  const driverDetails = m.role === 'driver' && !!m.id
+  const contact = (
+    <>
+      <h3>{m.role === 'driver' ? 'Basic Information' : 'Contact Details'}</h3>
+      <Input label="First name" required value={m.profile.name} maxLength={120} set={set('name')} />
+      <Input label="Last name" value={m.profile.lastName} maxLength={80} set={set('lastName')} />
+      <Input
+        wide={driverDetails}
+        label="Email"
+        type="email"
+        required={!m.id}
+        value={m.profile.email}
+        maxLength={254}
+        set={set('email')}
+      />
+      <Input wide={driverDetails} label="Phone" type="tel" value={m.profile.phone} maxLength={32} set={set('phone')} />
+      <Input label="Reference" wide value={m.profile.reference} maxLength={100} set={set('reference')} />
+    </>
+  )
+  const access = (
+    <>
+      <h3>Sign-in and Access</h3>
+      {m.role === 'admin' && (
+        <Field
+          wide
+          label="Waygon access"
+          hint={
+            m.self
+              ? 'Another administrator must change your access.'
+              : 'Only administrators can manage users, banking and fleet settings.'
+          }
+        >
+          <select
+            value={m.dispatchOnly ? 'dispatch' : 'admin'}
+            disabled={m.self}
+            onChange={(e) => update({ ...m, dispatchOnly: e.target.value === 'dispatch' })}
+          >
+            <option value="dispatch">Dispatcher</option>
+            <option value="admin">Administrator</option>
+          </select>
+        </Field>
+      )}
+      <Input
+        label="Keycloak username"
+        required
+        wide
+        maxLength={254}
+        readOnly={!!m.id}
+        value={m.username}
+        set={(username) => update((prev) => ({ ...prev, username }))}
+      />
+      {m.pending && (
+        <p className="desk-hint wide">
+          A pending profile is linked on first sign-in. Run <code>make provision-member</code> on the server
+          with this username and the <b>{m.role === 'driver' ? 'driver' : 'dispatch-admin'}</b> role. Share
+          the temporary password privately.
         </p>
-      </Confirm>
-    )
-  return (
+      )}
+    </>
+  )
+  const editor = (
     <Editor
+      sheet="wide"
       blocked={blocked}
       title={(m.id ? 'Edit ' : 'Add ') + role}
       close={close}
@@ -224,56 +287,20 @@ function Profile({ original, close, blocked }: { original: Member; close: () => 
         )
       }
     >
-      {m.pending && (
-        <p>
-          A pending profile is linked on first sign-in. Run <code>make provision-member</code> on the server
-          with this username and the <b>{m.role === 'driver' ? 'driver' : 'dispatch-admin'}</b> role. Share
-          the temporary password privately.
-        </p>
+      {m.role === 'driver' ? (
+        <DriverProfile member={m} pending={pending} contact={contact} access={access} />
+      ) : (
+        <div className="desk-grid">
+          {contact}
+          {access}
+        </div>
       )}
-      <div className="desk-grid">
-        {m.role === 'admin' && (
-          <Field
-            wide
-            label="Waygon access"
-            hint={
-              m.self
-                ? 'Another administrator must change your access.'
-                : 'Only administrators can manage users, banking and fleet settings.'
-            }
-          >
-            <select
-              value={m.dispatchOnly ? 'dispatch' : 'admin'}
-              disabled={m.self}
-              onChange={(e) => update({ ...m, dispatchOnly: e.target.value === 'dispatch' })}
-            >
-              <option value="dispatch">Dispatcher</option>
-              <option value="admin">Administrator</option>
-            </select>
-          </Field>
-        )}
-        <Input
-          label="Keycloak username"
-          required
-          wide
-          maxLength={254}
-          readOnly={!!m.id}
-          value={m.username}
-          set={(username) => update((prev) => ({ ...prev, username }))}
-        />
-        <Input label="First name" required value={m.profile.name} maxLength={120} set={set('name')} />
-        <Input label="Last name" value={m.profile.lastName} maxLength={80} set={set('lastName')} />
-        <Input
-          label="Email"
-          type="email"
-          required={!m.id}
-          value={m.profile.email}
-          maxLength={254}
-          set={set('email')}
-        />
-        <Input label="Phone" type="tel" value={m.profile.phone} maxLength={32} set={set('phone')} />
-        <Input label="Reference" wide value={m.profile.reference} maxLength={100} set={set('reference')} />
-      </div>
     </Editor>
+  )
+  return (
+    <>
+      {editor}
+      {confirmation}
+    </>
   )
 }

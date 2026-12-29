@@ -56,6 +56,8 @@ challenge = secrets.token_urlsafe(32)
 body, _ = get(auth + "&code_challenge_method=S256&code_challenge=" + challenge)
 if b'id="kc-form-login"' not in body:
     sys.exit("Dispatch login form missing")
+if b'waygon-login' not in body or b'/css/waygon.css' not in body or b'/img/waygon.svg' not in body:
+    sys.exit("Waygon login theme missing")
 
 for query in ("", "&code_challenge_method=plain&code_challenge=" + challenge):
     _, location = get(auth + query, expected=302)

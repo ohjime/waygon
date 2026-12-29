@@ -22,8 +22,12 @@ For local administration start `make keycloak` and open [the local console](http
 3. The command prints the path of a private temporary password file under the operator's Waygon directory. Share the temporary password privately with the intended person. Keycloak requires a change at first login. The matching profile then links to the authenticated subject. Remove the operator's temporary file after handoff.
 4. Running the command again verifies an existing enabled account. It never grants a second role, changes an existing password or emails a password. If the role conflicts or provisioning is interrupted, inspect the private console before proceeding.
 
-## Updating an existing realm
+## Waygon sign-in and existing realms
 
-Startup import leaves an existing realm unchanged. Review a separate, targeted admin change for existing installations. Verify the affected client, callback, roles and login flow afterward. Preserve existing users and keys. Do not import a live export or delete the realm to apply a template edit.
+The [login theme](theme/login/) inherits Keycloak's version 2 forms, validation and password handling. Its local stylesheet, artwork and copy match the Dispatch sign-in page. The footer identifies Dispatch or Driver. Rebuild the Keycloak image and restart it to pick up changes to theme files.
+
+New realms select the theme on import. For an existing volume, local provisioning and the release script check the current realm and set only `loginTheme` to `waygon` if needed. An initialized production deployment uses `provision.py --theme-only`, which returns before account setup. The release image cache includes all theme files. The individual member command skips this step. This change preserves accounts, passwords, roles and client configuration. Other realm template changes still need separate review. Never replace an existing realm by importing a live export.
+
+Run `make preview` to review blank desktop and phone forms, mobile validation, consent and completion using the local synthetic flow. Keep credentials and approval codes out of screenshots.
 
 Run `make test-keycloak` for discovery, S256, database isolation and restart checks. Run `make check` for the complete Dispatch and Driver flows. See [Keycloak OIDC endpoints](https://www.keycloak.org/securing-apps/oidc-layers) and [reverse proxy configuration](https://www.keycloak.org/server/reverseproxy).

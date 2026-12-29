@@ -1,5 +1,6 @@
-import { CustomerCards } from './CustomerCards.tsx'
-import { useRowKeys } from '../../core/ui/useRowKeys.ts'
+import './directory.css'
+import { CustomerFields } from './CustomerFields.tsx'
+import { AccountFields } from './AccountFields.tsx'
 import { equipment, vehicleTypes } from '../../core/models/vehicle.ts'
 import { useState } from 'react'
 import { withAccount, withCustomer } from '../../core/models/customer.ts'
@@ -188,21 +189,14 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
       : undefined
   const update = (patch: Partial<typeof d>) => set((previous) => ({ ...previous, ...patch }))
   const text = (k: keyof typeof d) => (s: string) => update({ [k]: s })
-  const methods = d.settlementMethods ?? []
   const title = singular[kind]
-  const customer = kind === 'customer'
-  const registered = customer && !!original.data.registered
-  const concierges = d.concierges ?? []
-  const keys = useRowKeys(concierges)
-  const members =
-    references?.records.filter((c) => c.kind === 'customer' && !c.archived && c.data.accountId === id) ?? []
   const [person, choose] = useState<Entry>()
-  const groups = references?.rules.filter((r) => r.kind === 'group' && !r.archived && !r.data.serviceId) ?? []
   const toggle = archived ? 'Restore' : 'Archive'
+  let confirmation
   if (person) {
     const adding = !person.data.accountId
     const action = adding ? 'Add member' : 'Remove member'
-    return (
+    confirmation = (
       <Confirm
         title={action + '?'}
         close={() => choose(undefined)}
@@ -223,9 +217,8 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
         </p>
       </Confirm>
     )
-  }
-  if (confirm)
-    return (
+  } else if (confirm) {
+    confirmation = (
       <Confirm
         blocked={blocked}
         close={() => ask(false)}
@@ -243,10 +236,11 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
         </p>
       </Confirm>
     )
-  return (
+  }
+  const editor = (
     <Editor
       blocked={blocked}
-      wide={kind === 'account'}
+      sheet="wide"
       title={(id ? 'Edit ' : 'Add ') + title}
       close={close}
       task={task}
@@ -275,299 +269,94 @@ function EntryEditor({ original, close }: { original: Entry; close: () => void }
       }
     >
       {archived && <p>Review the details before restoring this {kind}.</p>}
-      <div className="desk-grid">
-        <Input
-          label={customer ? 'First name' : kind === 'vehicle' ? 'Fleet name or unit' : 'Name'}
-          required
-          readOnly={registered}
-          value={d.name}
-          set={text('name')}
-          maxLength={customer ? 80 : 120}
-        />
-        {customer && (
-          <Input
-            label="Last name"
-            required
-            readOnly={registered}
-            value={d.lastName}
-            set={text('lastName')}
-            maxLength={80}
-          />
-        )}
-        {kind === 'vehicle' ? (
-          <>
-            <Input label="Plate" required maxLength={24} value={d.plate} set={text('plate')} />
-            <Input label="Make" required maxLength={64} value={d.make} set={text('make')} />
-            <Input label="Model" required maxLength={64} value={d.model} set={text('model')} />
-            <Numeric label="Year" min={1900} max={2100} value={d.year} set={(year) => update({ year })} />
-            <Input label="Colour" maxLength={32} value={d.color} set={text('color')} />
-            <Numeric
-              label="Seat capacity"
-              min={1}
-              max={50}
-              value={d.capacity}
-              set={(capacity) => update({ capacity })}
-            />
-            <Field label="Vehicle type">
-              <select
-                value={d.vehicleType ?? ''}
-                onChange={(e) => update({ vehicleType: e.target.value || undefined })}
-              >
-                <option value="">Unspecified</option>
-                {vehicleTypes.map((type) => (
-                  <option key={type}>{type}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Assigned driver">
-              <select
-                value={d.driverId ?? ''}
-                onChange={(e) => update({ driverId: e.target.value || undefined })}
-              >
-                <option value="">Unassigned</option>
-                {d.driverId && !board?.drivers.some((v) => v.id === d.driverId) && (
-                  <option value={d.driverId}>Unavailable driver</option>
-                )}
-                {board?.drivers.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="desk-choices wide">
-              Equipment
-              {equipment.map((feature) => (
-                <Toggle
-                  key={feature}
-                  label={feature}
-                  value={!!d.features?.includes(feature)}
-                  change={(yes) =>
-                    update({
-                      features: yes
-                        ? [...(d.features ?? []), feature]
-                        : d.features?.filter((f) => f !== feature),
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </>
-        ) : (
-          <>
-            <Input
-              label="Phone"
-              type="tel"
-              required={customer && !references?.settings.phoneOptional}
-              readOnly={registered}
-              maxLength={32}
-              value={d.phone}
-              set={text('phone')}
-            />
-            <Input
-              label="Email"
-              type="email"
-              readOnly={registered}
-              required={customer && !!d.registered}
-              maxLength={254}
-              value={d.email}
-              set={text('email')}
-            />
-            <Input
-              wide
-              label={customer ? 'Default pickup' : 'Address'}
-              maxLength={300}
-              readOnly={registered}
-              value={d.address}
-              set={text('address')}
-            />
-          </>
-        )}
-        <Input
-          label="External reference"
-          readOnly={registered}
-          required={customer && !!d.registered}
-          maxLength={100}
-          value={d.reference}
-          set={text('reference')}
-        />
-        <Field label={kind === 'vehicle' ? 'Vehicle status' : 'Status'}>
-          <select value={d.status} onChange={(e) => text('status')(e.target.value)}>
-            <option value="active">Active</option>
-            <option value="pending">Pending</option>
-            <option value="suspended">Suspended</option>
-          </select>
-        </Field>
-        {customer && (
-          <div className="wide">
-            {registered ? (
-              <p>Registered customer · Identity and contact details are managed by the customer.</p>
-            ) : (
-              !references?.settings.dispatchOnly && (
-                <Toggle
-                  label="Mark existing registration"
-                  value={!!d.registered}
-                  change={(registered) => update({ registered })}
-                  hint="Requires a verified email and registration reference. Saving locks identity and contact fields. This does not create a login."
-                />
-              )
-            )}
-            <Field label="Corporate account" wide>
-              <select
-                value={d.accountId ?? ''}
-                onChange={(e) => update({ accountId: e.target.value || undefined })}
-              >
-                <option value="">Individual</option>
-                {d.accountId && !references?.accounts.some((a) => a.id === d.accountId) && (
-                  <option value={d.accountId}>Unavailable account</option>
-                )}
-                {references?.accounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.data.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            {id &&
-              references &&
-              !references.settings.dispatchOnly &&
-              !original.archived &&
-              original.data.status === 'active' && (
-                <CustomerCards entry={original} dirty={!!blocked || d !== original.data} />
-              )}
-          </div>
-        )}
-        {kind === 'account' && (
-          <div className="wide">
-            <Field label="Rate Group">
-              <select
-                value={d.rateGroupId ?? ''}
-                onChange={(e) => update({ rateGroupId: e.target.value || undefined })}
-              >
-                <option value="">Use the service's rates</option>
-                {d.rateGroupId && !groups.some((g) => g.id === d.rateGroupId) && (
-                  <option disabled value={d.rateGroupId}>
-                    Unavailable
-                  </option>
-                )}
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.data.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <h3>Accepted settlement methods</h3>
-            <div className="desk-choices">
-              {['Invoice', 'Cash', 'External'].map((method) => (
-                <Toggle
-                  key={method}
-                  label={method}
-                  value={methods.includes(method)}
-                  change={(v) =>
-                    update({
-                      settlementMethods: v ? [...methods, method] : methods.filter((m) => m !== method),
-                    })
-                  }
-                />
-              ))}
-            </div>
-          </div>
-        )}
-        {kind === 'account' && (
-          <div className="wide">
-            <h3>Members ({members.length})</h3>
-            <p>
-              Members are customers associated with this account. Dispatch reviews which rides to bill to the
-              company.
-            </p>
-            {members.map((m) => (
-              <div className="desk-choices" key={m.id}>
-                {nameOf(m.data)} · {m.data.status}
-                <button
-                  type="button"
-                  className="desk-link"
-                  disabled={d !== original.data || archived}
-                  onClick={() => choose(m)}
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-            {id && !archived && d.status === 'active' && d === original.data ? (
-              <Field label="Add a member">
+      {kind === 'account' ? (
+        <AccountFields original={original} data={d} update={update} choose={choose} />
+      ) : kind === 'customer' ? (
+        <CustomerFields original={original} data={d} dirty={!!blocked || d !== original.data} update={update} />
+      ) : (
+        <div className="desk-grid directory-fields">
+          <div className="wide directory-columns">
+            <div className="desk-stack">
+              <h3>Basic Information</h3>
+              <Input label="Fleet name or unit" required value={d.name} set={text('name')} maxLength={120} />
+              <Input label="Make" required maxLength={64} value={d.make} set={text('make')} />
+              <Input label="Model" required maxLength={64} value={d.model} set={text('model')} />
+              <Numeric label="Year" min={1900} max={2100} value={d.year} set={(year) => update({ year })} />
+              <Input label="Plate" required maxLength={24} value={d.plate} set={text('plate')} />
+              <Field label="Assigned driver" wide>
                 <select
-                  value=""
-                  onChange={(e) => choose(references?.customers.find((c) => c.id === e.target.value))}
+                  value={d.driverId ?? ''}
+                  onChange={(e) => update({ driverId: e.target.value || undefined })}
                 >
-                  <option value="">Choose an individual customer</option>
-                  {references?.customers
-                    .filter((c) => !c.data.accountId)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {nameOf(c.data)} · {c.data.reference || c.data.phone}
-                      </option>
-                    ))}
+                  <option value="">Unassigned</option>
+                  {d.driverId && !board?.drivers.some((v) => v.id === d.driverId) && (
+                    <option value={d.driverId}>Unavailable driver</option>
+                  )}
+                  {board?.drivers.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
                 </select>
               </Field>
-            ) : (
-              <small>Save the active account before changing memberships.</small>
-            )}
-            <h3>Concierges ({concierges.length})</h3>
-            <p>
-              These contacts arrange trips for other passengers. Verify each incoming request before approving
-              account billing.
-            </p>
-            {concierges.map((c, i) => {
-              const change = (patch: Partial<typeof c>) =>
-                update({ concierges: concierges.map((other, j) => (i === j ? { ...c, ...patch } : other)) })
-              return (
-                <fieldset key={keys[i]} className="desk-grid">
-                  <legend>Booking contact {i + 1}</legend>
-                  <Input
-                    label="Name"
-                    required
-                    value={c.name}
-                    set={(name) => change({ name })}
-                    maxLength={120}
+            </div>
+            <div className="desk-stack">
+              <h3>Vehicle Attributes</h3>
+              <Input label="Colour" maxLength={32} value={d.color} set={text('color')} />
+              <Numeric
+                label="Seat capacity"
+                min={1}
+                max={50}
+                value={d.capacity}
+                set={(capacity) => update({ capacity })}
+              />
+              <Field label="Vehicle type">
+                <select
+                  value={d.vehicleType ?? ''}
+                  onChange={(e) => update({ vehicleType: e.target.value || undefined })}
+                >
+                  <option value="">Unspecified</option>
+                  {vehicleTypes.map((type) => (
+                    <option key={type}>{type}</option>
+                  ))}
+                </select>
+              </Field>
+              <div className="desk-choices wide" role="group" aria-label="Equipment">
+                {equipment.map((feature) => (
+                  <Toggle
+                    key={feature}
+                    label={feature}
+                    value={!!d.features?.includes(feature)}
+                    change={(yes) =>
+                      update({
+                        features: yes
+                          ? [...(d.features ?? []), feature]
+                          : d.features?.filter((f) => f !== feature),
+                      })
+                    }
                   />
-                  <Input
-                    label="Work email"
-                    type="email"
-                    required
-                    value={c.email}
-                    set={(email) => change({ email })}
-                    maxLength={254}
-                  />
-                  <Input
-                    label="Phone"
-                    type="tel"
-                    value={c.phone}
-                    set={(phone) => change({ phone })}
-                    maxLength={32}
-                  />
-                  <button
-                    type="button"
-                    className="desk-link"
-                    onClick={() => update({ concierges: concierges.filter((_, j) => j !== i) })}
-                  >
-                    Remove concierge
-                  </button>
-                </fieldset>
-              )
-            })}
-            <button
-              type="button"
-              className="desk-button"
-              disabled={concierges.length >= 50}
-              onClick={() => update({ concierges: [...concierges, { name: '' }] })}
-            >
-              + Add concierge
-            </button>
+                ))}
+              </div>
+            </div>
           </div>
-        )}
-        <Note label="Internal notes" value={d.notes} set={text('notes')} />
-      </div>
+          <h3>Internal Notes</h3>
+          <Input label="External reference" maxLength={100} value={d.reference} set={text('reference')} />
+          <Field label="Vehicle status">
+            <select value={d.status} onChange={(e) => text('status')(e.target.value)}>
+              <option value="active">Active</option>
+              <option value="pending">Pending</option>
+              <option value="suspended">Suspended</option>
+            </select>
+          </Field>
+          <Note label="Internal notes" value={d.notes} set={text('notes')} />
+        </div>
+      )}
     </Editor>
+  )
+  return (
+    <>
+      {editor}
+      {confirmation}
+    </>
   )
 }

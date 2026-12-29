@@ -30,10 +30,10 @@ The [operations pages](../../../README.md#operations) cover the directory, drive
 
 ## Reference and checks
 
-**Observed (C)** · The approved 1316 × 915 reference showed the table, left navigation, search bar, floating message button and blank booking form. The earlier read-only notes supplied the reservation field inventory.
+**Observed (C)** · The approved 1316 × 915 reference showed the table, left navigation, search bar, floating message button and blank booking form. The earlier read-only notes supplied the reservation field inventory. An older [reservation screenshot](https://help.evertransit.com/en/articles/1071564-how-can-i-see-who-made-changes-to-a-ride-check-details-of-a-job) shows details on the right. A [training frame](https://www.youtube.com/watch?v=DC6MAIu5zmY&t=115s) shows a 200 px rail on a 1,920 px desktop.
 
-**Inferred (I)** · Exact typography and the original arrangement of the reservation fields were reconstructed from the reference.
+**Inferred (I)** · The rail uses 13 px Roboto. Its row positions and letter heights match the first three menu items in the training frame. The original font declaration is unverified.
 
 **Unknown (U)** · The vendor's paging strategy and internal storage remain unverified.
 
-**Waygon implementation** · [App](../../app/App.tsx) supplies the repository and sign-out callbacks. Shared view controls stay in this feature. [Chrome checks](../../../../../test/auth/rides.mjs) verify 25 px rows, 855 px desktop drawers, a 42 px booking footer, narrow layouts, real submissions and error handling. Use `make preview` to capture only synthetic data. See [the end-to-end workflow](../../../../../docs/plan/gemini/05-ride-workflow.md).
+**Waygon implementation** · [App](../../app/App.tsx) supplies the repository and sign-out callbacks. Shared view controls stay in this feature. [Chrome checks](../../../../../test/auth/rides.mjs) verify 25 px rows, 855 px drawers at 1316 px, a 42 px booking footer, narrow layouts, real submissions and error handling. Use `make preview` to capture only synthetic data. See [the end-to-end workflow](../../../../../docs/plan/gemini/05-ride-workflow.md).

@@ -17,7 +17,7 @@ def read_env(path):
                 if "=" in row and not row.lstrip().startswith("#"))
 
 
-def provision(env, directory, member=None):
+def administrator(env):
     port = int(os.getenv("KEYCLOAK_PORT", env["KEYCLOAK_PORT"]))
     origin = f"http://127.0.0.1:{port}"
     form = urlencode(dict(client_id="admin-cli", grant_type="password",
@@ -27,13 +27,27 @@ def provision(env, directory, member=None):
     with urlopen(origin + "/realms/master/protocol/openid-connect/token", form.encode(), timeout=10) as res:
         access = json.load(res)["access_token"]
 
-    def admin(path, body=None):
-        request = Request(origin + "/admin/realms/waygon/" + path,
+    def admin(path, body=None, method=None):
+        request = Request(origin + "/admin/realms/waygon" + ("/" + path if path else ""),
+                          method=method,
                           data=json.dumps(body).encode() if body is not None else None,
                           headers={"Authorization": "Bearer " + access, "Content-Type": "application/json"})
         with urlopen(request, timeout=10) as response:
             if response.status == 200:
                 return json.load(response)
+
+    return admin
+
+
+def provision(env, directory, member=None, *, theme_only=False):
+    admin = administrator(env)
+    # Import is skipped on an existing database. Update only the Waygon login theme.
+    if member is None and admin("").get("loginTheme") != "waygon":
+        admin("", {"loginTheme": "waygon"}, method="PUT")
+        if admin("").get("loginTheme") != "waygon":
+            sys.exit("Waygon login theme was not applied.")
+    if theme_only:
+        return
 
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     accounts = [member] if member else [("dispatch", "dispatch-admin"), ("driver", "driver")]
@@ -78,7 +92,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     location = "initial" if Path("env/.env.production").exists() else "local"
     parser.add_argument("--directory", type=Path, default=Path.home() / ".local/share/waygon" / location)
-    parser.add_argument("--member", action="store_true", help="Provision one named member with a temporary password")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--theme-only", action="store_true", help="Apply the login theme without provisioning any users")
+    mode.add_argument("--member", action="store_true", help="Provision one named member with a temporary password")
     args = parser.parse_args()
     account = None
     if args.member:
@@ -91,6 +107,6 @@ if __name__ == "__main__":
         account = (username, role)
         args.directory = args.directory / "members"
     try:
-        provision(read_env(Path("env/.env.keycloak")), args.directory, account)
+        provision(read_env(Path("env/.env.keycloak")), args.directory, account, theme_only=args.theme_only)
     except HTTPError as err:
         sys.exit(f"Keycloak setup failed with HTTP {err.code}. Check the private admin configuration.")

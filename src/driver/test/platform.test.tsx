@@ -21,6 +21,7 @@ jest.mock(
   'react-native-safe-area-context',
   () => jest.requireActual('react-native-safe-area-context/jest/mock').default,
 )
+jest.mock('../src/core/clients/approval', () => ({ openApprovalSheet: () => null }))
 jest.mock('expo-constants', () => ({
   executionEnvironment: 'storeClient',
   expoConfig: { extra: { waygonPush: { ios: true, android: true } } },

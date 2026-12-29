@@ -2,3 +2,5 @@
 !Dockerfile
 !bootstrap.sql
 !waygon-realm.json
+!theme/
+!theme/**

@@ -226,6 +226,7 @@ export function StreetMap({
         if (x < 0 || y < 0 || x > size.width || y > size.height) return null
         const props = {
           className: 'street-pin',
+          'data-vehicle': pin.vehicle,
           title: pin.title,
           'aria-label': pin.title,
           style: { left: x, top: y, background: pin.color },
@@ -241,7 +242,7 @@ export function StreetMap({
             {pin.text}
           </button>
         ) : (
-          <span key={pin.key} {...props}>
+          <span key={pin.key} role={pin.vehicle ? 'img' : undefined} {...props}>
             {pin.text}
           </span>
         )
