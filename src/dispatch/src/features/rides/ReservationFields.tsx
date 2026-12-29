@@ -8,6 +8,7 @@ import type { BookingPatch } from './format.ts'
 import { Contact, Field, Payment } from './Fields.tsx'
 import { Pricing, RateType, Surcharges } from './Pricing.tsx'
 import { Icon } from './Icons.tsx'
+import type { TripRouteData } from './useTripRoute.ts'
 import { MapPreview, TripMetrics } from './RouteMap.tsx'
 
 type Fields = { booking: Booking; change: (patch: BookingPatch) => void }
@@ -20,6 +21,7 @@ export function ReservationContact({ booking, change, locked }: Fields & { locke
     <>
       <details
         className="ow-customer"
+        data-booking-only
         onInvalidCapture={(e) => {
           e.currentTarget.open = true
         }}
@@ -63,7 +65,14 @@ export function ReservationPricing({
   locked,
   reset,
   addStop,
-}: Fields & { ride: Reservation; locked: boolean; reset: () => void; addStop: () => void }) {
+  route,
+}: Fields & {
+  route: TripRouteData
+  ride: Reservation
+  locked: boolean
+  reset: () => void
+  addStop: () => void
+}) {
   const { references } = useDesk()
   const service = serviceFor(booking, references?.services)
   const [pins, showPins] = useState(false)
@@ -91,7 +100,9 @@ export function ReservationPricing({
           <Payment booking={booking} change={change} />
         </Pricing>
         <Surcharges booking={booking} change={change} />
-        {ride.fare && <p className="ow-quote-total">Booked estimate · {money(ride.fare.charges.total)}</p>}
+        {ride.fare && !ride.fare.pendingEstimate && (
+          <p className="ow-quote-total">Booked estimate · {money(ride.fare.charges.total)}</p>
+        )}
         {booking.rates && (
           <button
             className="desk-link"
@@ -132,7 +143,7 @@ export function ReservationPricing({
           <MapPreview
             booking={booking}
             detail
-            metrics
+            trip={route}
             change={(patch) =>
               change(
                 Object.keys(patch).some((k) => k.endsWith('Point') || k === 'stops')
@@ -141,9 +152,8 @@ export function ReservationPricing({
               )
             }
           />
-        ) : (
-          <TripMetrics booking={booking} change={change} />
-        )}
+        ) : null}
+        <TripMetrics booking={booking} change={change} />
       </fieldset>
     </div>
   )

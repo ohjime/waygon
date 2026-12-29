@@ -25,7 +25,7 @@ func checkCoupon(ctx context.Context, tx *sql.Tx, id string, d Rule, q core.Fare
 	if len(phone) == 11 && phone[0] == '1' {
 		phone = phone[1:]
 	}
-	if d.MaxPerUser > 0 && q.CustomerID == "" && phone == "" {
+	if !q.QuoteOnly && d.MaxPerUser > 0 && q.CustomerID == "" && phone == "" {
 		return core.Invalid("Select a customer or enter a phone number to apply this coupon.")
 	}
 	var total, individual int

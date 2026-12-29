@@ -94,6 +94,14 @@ test('a return draft reverses locations and drops external IDs, assignment, fare
   assert.equal(back.booking.destination, 'A')
   assert.equal(back.booking.stops?.[0].address, 'via 2')
   assert.equal(back.booking.pickupLocal, '2027-01-01T01:35')
+  const estimated = repeatBooking({
+    ...draft,
+    booking: { ...draft.booking, durationMinutes: undefined },
+    routeEstimate: { source: 'google', durationMinutes: 12, distanceMeters: 8250 },
+  }, true)
+  assert.equal(estimated.booking.pickupLocal, '2027-01-01T01:17')
+  assert.equal(estimated.booking.durationMinutes, undefined)
+  assert.equal('routeEstimate' in estimated, false)
   assert.equal(back.booking.coupon, undefined)
   assert.equal(back.driverId, '')
   assert.equal(draft.booking.stops[0].address, 'via 1')

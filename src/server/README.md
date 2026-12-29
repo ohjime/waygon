@@ -30,6 +30,14 @@ A new Driver account has an empty roster ID and presence version zero until it f
 
 [Command handling](src/features/rides/commands.go) records a reservation version and an event together. Keep the original request ID and body after a timeout. A repeated accepted command returns the original revision. An altered payload under the same key, a stale decision or an invalid transition conflicts. Consult the [workflow](../../docs/plan/gemini/05-ride-workflow.md) for ordering and recovery.
 
+## Estimates and bookings
+
+`POST /api/dispatch/quote` reads a draft without requiring a passenger or creating a reservation. Use the trip, service and applicable payment terms. Optional customer ID or guest phone can check a per-passenger coupon limit. The booking transaction enforces passenger details, service questions and redemption limits.
+
+Dispatch can send `routeEstimate` beside `booking` when creating or updating a ride. The pricing engine uses it only for missing measurements. Local and manually entered measurements persist in the booking. For Google, the fare JSON stores Waygon’s monetary subtotal, applied rates and charges. The raw Google route, distance and duration stay out of storage. On reopening a ride, the map gets fresh directions. Repeated quotes reuse that open route. Review the [Google Routes policies](https://developers.google.com/maps/documentation/routes/policies) and [service terms, section 20](https://cloud.google.com/maps-platform/terms/maps-service-terms).
+
+`allowPendingFare` lets Dispatch save a metered trip when directions fail. If `pendingEstimate` is true, there is no agreed total. The driver cannot close it. Dispatch can reprice the ride with a route or provide a reviewed subtotal and reason at closure. Flat fares and metered trips with complete measurements keep their normal billing flow. Older clients and bulk imports still require complete metered inputs.
+
 ## Reservation locations and permissions
 
 `POST /api/dispatch/rides` and `GET` / `PUT /api/dispatch/rides/{id}` support optional `placePoints` alongside `booking`. Pickup, stop and destination place IDs remain in the booking. Its optional `landmarkIds` identifies which of those IDs need a fresh name and address in Dispatch. For landmarks, only the dispatcher's own label persists. [Google's Places rules](https://developers.google.com/maps/documentation/places/web-service/policies) describe the trip-specific street address exception.

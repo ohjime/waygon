@@ -63,7 +63,11 @@ func flags(r core.BillingRules, in core.ChargeRecord) []string {
 	check("Subtotal", r.Subtotal, c.Subtotal, 1)
 	check("Tolls", r.Tolls, c.Tolls, 1)
 	check("Surcharges", r.Surcharges, c.Surcharges, 1)
-	check("Distance", r.DistanceKm, in.Fare.DistanceMeters, 1000)
+	if (in.Fare.RoutePriced || in.Fare.PendingEstimate) && in.Fare.DistanceMeters == 0 && (r.DistanceKm.Low != nil || r.DistanceKm.High != nil) {
+		labels = append(labels, "Distance unavailable for limit check")
+	} else {
+		check("Distance", r.DistanceKm, in.Fare.DistanceMeters, 1000)
+	}
 	return labels
 }
 

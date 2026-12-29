@@ -69,7 +69,8 @@ type TripOptions struct {
 	Surcharges         []Surcharge `json:"surcharges,omitempty" nullable:"false" maxItems:"12"`
 }
 type FareRequest struct {
-	RideID, GuestPhone string
+	RideID, GuestPhone          string
+	QuoteOnly, AllowPendingFare bool
 	TripOptions
 	At                       time.Time
 	Passengers               int
@@ -81,6 +82,10 @@ type FareRequest struct {
 // Fare keeps the applied terms so a new rate never silently reprices a
 // completed ride. All amounts use CAD cents, fractions use basis points.
 type Fare struct {
+	// A metered reservation can await directions, or keep a booked price
+	// when the route provider does not permit retaining its measurements.
+	PendingEstimate   bool        `json:"pendingEstimate,omitempty"`
+	RoutePriced       bool        `json:"routePriced,omitempty"`
 	VehicleTypes      []string    `json:"vehicleTypes,omitempty" nullable:"false"`
 	Requirements      []string    `json:"requirements,omitempty" nullable:"false"`
 	DriverMeter       bool        `json:"driverMeter,omitempty"`

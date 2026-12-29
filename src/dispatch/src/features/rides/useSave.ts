@@ -1,7 +1,15 @@
 import { placeIds } from '../../core/models/places.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { unconfirmed, RideError, type Draft, type Driver, type Revision } from '../../core/models/rides.ts'
+import {
+  unconfirmed,
+  RideError,
+  type Draft,
+  type Driver,
+  type Revision,
+  type RideWrite,
+} from '../../core/models/rides.ts'
+import type { TripRouteData } from './useTripRoute.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 
 export type NextStep = 'copy' | 'return' | 'edit'
@@ -19,10 +27,16 @@ export type DrawerProps = {
 }
 
 type Operation =
-  | { kind: 'save'; id: string; draft: Draft; current?: Revision; next?: NextStep }
+  | { kind: 'save'; id: string; draft: RideWrite; current?: Revision; next?: NextStep }
   | { kind: 'cancel'; id: string; current: Revision; archive: boolean }
 
-export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void, stale = false) {
+export function useSave(
+  props: DrawerProps,
+  dirty: boolean,
+  route: TripRouteData,
+  refresh?: () => void,
+  stale = false,
+) {
   const { repository, saved, setSaving, handleError, setGuard } = props
   const { routing } = useDesk()
   const busy = useRef(false)
@@ -49,8 +63,14 @@ export function useSave(props: DrawerProps, dirty: boolean, refresh?: () => void
           const points = new Map(
             operation.draft.placePoints?.filter((p) => ids.includes(p.placeId)).map((p) => [p.placeId, p]),
           )
-          for (const point of (await routing?.points(ids)) ?? []) points.set(point.placeId, point)
-          operation.draft = { ...operation.draft, placePoints: Array.from(points.values()) }
+          const [estimate, linked] = await Promise.all([route.forSave(), routing?.points(ids)])
+          for (const point of linked ?? []) points.set(point.placeId, point)
+          operation.draft = {
+            ...operation.draft,
+            placePoints: Array.from(points.values()),
+            routeEstimate: estimate,
+            allowPendingFare: !estimate,
+          }
         }
         const response = await repository.save(operation.id, operation.draft, operation.current)
         saved(response, operation.current ? 'updated' : 'booked', operation.next, operation.draft)

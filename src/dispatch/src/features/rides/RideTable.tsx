@@ -18,7 +18,14 @@ export const columns = [
   [
     'Payment',
     71,
-    (r: RideRow) => (r.billing === 'open' ? r.payment : r.billing === 'closed' ? 'Closed' : 'Void'),
+    (r: RideRow) =>
+      r.billing === 'open'
+        ? r.pendingEstimate
+          ? 'Fare pending'
+          : r.payment
+        : r.billing === 'closed'
+          ? 'Closed'
+          : 'Void',
   ],
   ['Status', 88, rowStatus],
 ] as const

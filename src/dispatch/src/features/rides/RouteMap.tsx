@@ -1,8 +1,9 @@
 import { serviceFor } from '../../core/models/customer.ts'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
-import { useEffect, useState, type ReactNode } from 'react'
-import type { Booking, Point, Stop } from '../../core/models/rides.ts'
-import type { Directions } from '../../core/repositories/operations.ts'
+import { useState, type ReactNode } from 'react'
+import type { Booking, Point } from '../../core/models/rides.ts'
+import type { TripRouteData } from './useTripRoute.ts'
+import { DrivingSummary } from './DrivingSummary.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { PlaceInput } from '../../core/ui/PlaceInput.tsx'
@@ -13,38 +14,6 @@ import { GooglePins, GoogleRoute } from './GoogleRoute.tsx'
 import './trip.css'
 
 type Props = { booking: Booking; change: (patch: Partial<Booking>) => void }
-export function waypoints(b: Booking): Stop[] {
-  return [
-    { address: b.pickup, point: b.pickupPoint, placeId: b.pickupPlaceId },
-    ...(b.stops ?? []),
-    { address: b.destination ?? '', point: b.destinationPoint, placeId: b.destinationPlaceId },
-  ]
-}
-export function useEstimate(stops: Stop[], enabled = true) {
-  const { operations, describe } = useDesk()
-  const key = JSON.stringify(stops.map((s) => s.point))
-  const [estimate, got] = useState<{ route?: Directions; error?: string; key: string }>()
-  const ready = enabled && stops.every((s) => s.point)
-  useEffect(() => {
-    if (!ready) return
-    let active = true
-    const timer = setTimeout(() => {
-      operations
-        .route(JSON.parse(key) as Point[])
-        .then((route) => {
-          if (active) got({ route, key })
-        })
-        .catch((e) => {
-          if (active) got({ error: describe(e), key })
-        })
-    }, 200)
-    return () => {
-      clearTimeout(timer)
-      active = false
-    }
-  }, [ready, key, operations, describe])
-  return { key, ready, ...(ready && estimate?.key === key ? estimate : {}) }
-}
 
 export function TripMetrics({ booking, change }: Props) {
   return (
@@ -74,16 +43,16 @@ export function MapPreview({
   booking,
   change,
   detail,
-  metrics,
+  trip,
 }: {
   detail: boolean
-  metrics: boolean
+  trip: TripRouteData
   booking: Booking
   change?: Props['change']
 }) {
-  const stops = waypoints(booking)
+  const { stops, local } = trip
   const { routing, localMaps } = useDesk()
-  const { key, ready, route, error } = useEstimate(stops, localMaps)
+  const { key, ready, route, error } = local
   const [choose, select] = useState(-1)
   const pins = stops.flatMap((stop, i) =>
     !stop.point
@@ -109,7 +78,6 @@ export function MapPreview({
       })
     select(-1)
   }
-  const same = route && route.meters === booking.distanceMeters && route.minutes === booking.durationMinutes
   const [expanded, expand] = useState(false)
   const shown = expanded || detail || !!pins.length || pin >= 0
   return (
@@ -165,28 +133,7 @@ export function MapPreview({
               <MapStatus label="Trip pins" />
             )}
           </div>
-          {error && <p className="ow-assignment-status">{error}</p>}
-          {route && (
-            <div className="ow-route-actions">
-              <small>
-                {(route.meters / 1000).toFixed(2)} km · ~{route.minutes} min · No traffic
-              </small>
-              {change && (
-                <button
-                  type="button"
-                  className="desk-link"
-                  disabled={same}
-                  onClick={() => change({ distanceMeters: route.meters, durationMinutes: route.minutes })}
-                >
-                  {same ? 'Applied' : 'Use estimate'}
-                </button>
-              )}
-            </div>
-          )}
         </>
-      )}
-      {change && (metrics || shown || booking.distanceMeters != null || booking.durationMinutes != null) && (
-        <TripMetrics booking={booking} change={change} />
       )}
     </>
   )
@@ -196,8 +143,9 @@ export function TripRoute({
   booking,
   change,
   saved,
+  route,
   children,
-}: { saved?: Booking; children: ReactNode } & Props) {
+}: { route: TripRouteData; saved?: Booking; children: ReactNode } & Props) {
   const { references, routing, localMaps, retryMaps } = useDesk()
   const [editPins, showPins] = useState(false)
   const stops = booking.stops ?? []
@@ -402,11 +350,12 @@ export function TripRoute({
           {zonePins && (!booking.pickupPoint || (booking.destination && !booking.destinationPoint)) && (
             <p className="ow-assignment-status">Place a pin at each address to check zone pricing.</p>
           )}
+          <DrivingSummary booking={booking} route={route} metered={metered} />
           {localMaps || (routing && zonePins && editPins) ? (
             <MapPreview
               booking={booking}
               detail={!!routing}
-              metrics={metered}
+              trip={route}
               change={(patch) =>
                 Object.keys(patch).some((k) => k.endsWith('Point') || k === 'stops')
                   ? update(patch)
@@ -415,16 +364,26 @@ export function TripRoute({
             />
           ) : (
             <>
-              {routing && <GoogleRoute maps={routing} stops={waypoints(booking)} />}
+              {routing && route.linked && <GoogleRoute maps={routing} route={route} />}
               {retryMaps && (
                 <button type="button" className="desk-link" onClick={retryMaps}>
                   Map unavailable · Retry
                 </button>
               )}
-              {(metered || booking.distanceMeters != null || booking.durationMinutes != null) && (
-                <TripMetrics booking={booking} change={change} />
-              )}
             </>
+          )}
+          {(metered || localMaps || booking.distanceMeters != null || booking.durationMinutes != null) && (
+            <details
+              className="ow-manual-route"
+              onInvalidCapture={(e) => {
+                e.currentTarget.open = true
+              }}
+            >
+              <summary>
+                {booking.distanceMeters || booking.durationMinutes ? 'Edit measurements' : 'Manual estimate'}
+              </summary>
+              <TripMetrics booking={booking} change={change} />
+            </details>
           )}
         </>
       )}

@@ -1,5 +1,11 @@
 # Royal Wagon dispatch guide
 
+## Quote a trip before booking
+
+Open **New Booking**, select the pickup and destination from the suggestions, and choose a service. Add any stops in travel order. Distance and driving time appear automatically. **Preview driving route** opens the map. **Get Quote** shows the estimated fare and trip time before you enter a name, phone number or driver. Adjust the service, passenger count or rates and quote again. A quote never books a trip or uses a coupon.
+
+**Book Ride** checks the passenger details and any required service questions. If directions are unavailable you can still book. A rate that needs the missing measurements shows **Fare pending**. Open the ride, retry directions and choose **Review estimate → Save fare to trip**. After changing the stops, choose **Update** to use the new estimate. If directions remain unavailable, Dispatch must provide a reviewed subtotal and a reason before closing the fare.
+
 ## Assign a trip
 
 Use the green plus, select the passenger or enter a guest, and choose a service. Confirm the pickup time in Edmonton, pickup, stops, destination and fare. Select a driver to assign the ride as it is booked. A pending clock means that Dispatch is waiting for the Driver app to acknowledge the change. An offline driver can still have assigned rides.
@@ -22,7 +28,7 @@ To see the map without opening a reservation, use **Settings → Integrations �
 
 | Actions | What happens |
 | --- | --- |
-| **Get Quote** | Check the current price for the draft and compare it with the booked estimate. Saved distance and time take priority. Missing measurements can use the route estimate for this quote only. The preview leaves the reservation, coupon usage and billing unchanged. |
+| **Get Quote** | Check the current price for the draft and compare it with the booked estimate. Saved distance and time take priority. The quote and any subsequent update use the same driving estimate until you change the route. The preview leaves the reservation, coupon usage and billing unchanged. |
 | **Notifications** | Save or discard edits first. Preview a confirmation for a scheduled trip or a receipt after settlement. Check the recipient, channel, consent and any prior attempt before queueing. Disabled channels cannot send. Expand **Status history** in the notification log to see each attempt. |
 | **View Audit Log** | See who changed each version, what fields changed and when. Check driver app receipts separately from provider statuses. |
 | **Book a Copy** or **Book Return Trip** | Review a new draft before booking. The return option requires a destination and a service that allows returns. |

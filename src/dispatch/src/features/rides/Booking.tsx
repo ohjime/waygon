@@ -5,7 +5,8 @@ import type { Draft } from '../../core/models/rides.ts'
 import { Assignment, Contact, Payment, Pickup, ServiceFields } from './Fields.tsx'
 import { Popup } from './Controls.tsx'
 import { useDesk } from '../../core/ui/desk.tsx'
-import { Override, Quote, Surcharges } from './Pricing.tsx'
+import { useTripRoute } from './useTripRoute.ts'
+import { Override, Quote, Surcharges, validForQuote } from './Pricing.tsx'
 import { useSave, type DrawerProps } from './useSave.ts'
 
 export function Booking(props: DrawerProps & { initial: Draft }) {
@@ -16,8 +17,9 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
   const [showQuote, setShowQuote] = useState(false)
   const [options, setOptions] = useState(false)
   const [reset, setReset] = useState(false)
-  const { save, uncertain, error, clearError } = useSave(props, draft !== initial)
   const { booking, driverId } = draft
+  const route = useTripRoute(booking, draft.placePoints)
+  const { save, uncertain, error, clearError } = useSave(props, draft !== initial, route)
   const change = (patch: BookingPatch) =>
     setDraft((current) => ({ ...current, booking: patchBooking(current.booking, patch) }))
   const { references } = useDesk()
@@ -44,12 +46,12 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
         }}
       >
         <fieldset disabled={saving || !!uncertain} className="ow-book-grid">
-          <div>
+          <div data-booking-only>
             <h3 className="ow-passenger">Passenger</h3>
             <Contact {...fields} repository={repository} handleError={handleError} />
           </div>
           <div className="ow-book-pickup">
-            <Pickup {...fields} />
+            <Pickup {...fields} route={route} />
           </div>
           <div className="ow-book-service">
             <div className="ow-book-modes">
@@ -128,7 +130,7 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
           type="button"
           disabled={saving || !!uncertain}
           onClick={() => {
-            if (form.current?.reportValidity()) {
+            if (validForQuote(form.current)) {
               setOptions(false)
               setShowQuote(true)
             }
@@ -145,7 +147,7 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
             <ellipse cx="6" cy="3" rx="5" ry="2" />
             <path d="M1 3v8c0 3 10 3 10 0V3M1 6c0 3 10 3 10 0M1 8c0 3 9 3 10 0M11 7q8 4 0 5M15 10v2" />
           </svg>
-          Quote
+          Get Quote
         </button>
         <button
           type="button"
@@ -187,7 +189,7 @@ export function Booking(props: DrawerProps & { initial: Draft }) {
           </div>
         </Popup>
       )}
-      {showQuote && <Quote booking={booking} close={() => setShowQuote(false)} />}
+      {showQuote && <Quote booking={booking} route={route} close={() => setShowQuote(false)} />}
     </>
   )
 }

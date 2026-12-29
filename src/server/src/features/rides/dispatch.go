@@ -33,7 +33,7 @@ const pending = `SELECT n.ride_id,n.created_at FROM ride_notices n JOIN rides cu
  AND t.ride_id=n.ride_id AND t.version>n.version)`
 
 const boardSQL = `WITH pending AS (` + pending + `)
- SELECT r.id,r.version,r.pickup_at,r.progress,r.billing,coalesce(r.fare->>'account',''),coalesce((r.fare#>>'{charges,total}')::int,0),r.source,
+ SELECT r.id,r.version,r.pickup_at,r.progress,r.billing,coalesce(r.fare->>'account',''),coalesce((r.fare#>>'{charges,total}')::int,0),coalesce(r.fare ? 'pendingEstimate',false),r.source,
  concat_ws(' ',r.booking#>>'{guest,firstName}',r.booking#>>'{guest,lastName}'),
  r.booking->>'passengers',r.booking->>'pickup',COALESCE(r.booking->>'destination',''),
  r.booking->>'service',r.booking->>'payment',COALESCE(d.id::text,''),COALESCE(d.name,''),
@@ -89,7 +89,7 @@ func (s *service) search(ctx context.Context, in *searchInput) (*response[Board]
 			break
 		}
 		var r RideRow
-		if err := rows.Scan(&r.ID, &r.Version, &r.PickupAt, &r.Progress, &r.Billing, &r.Account, &r.Total, &r.Source, &r.Passenger,
+		if err := rows.Scan(&r.ID, &r.Version, &r.PickupAt, &r.Progress, &r.Billing, &r.Account, &r.Total, &r.PendingEstimate, &r.Source, &r.Passenger,
 			&r.Passengers, &r.Pickup, &r.Destination, &r.Service, &r.Payment, &r.DriverID, &r.DriverName, &r.Pending); err != nil {
 			return nil, unavailable()
 		}
@@ -191,7 +191,7 @@ func (s *service) reservation(ctx context.Context, in *ridePath) (*response[Rese
 	out := Reservation{Events: []RideEvent{}, Deliveries: []Delivery{}}
 	var booking, quote []byte
 	err = tx.QueryRowContext(ctx, `SELECT id,version,pickup_at,progress,billing,booking,booked_by,
- COALESCE(driver_id::text,''),fare,archived,source,stops_done,(review_fare OR fare IS NULL) FROM rides WHERE id=$1`, in.ID).Scan(
+ COALESCE(driver_id::text,''),fare,archived,source,stops_done,(review_fare OR fare IS NULL OR fare ? 'pendingEstimate') FROM rides WHERE id=$1`, in.ID).Scan(
 		&out.ID, &out.Version, &out.PickupAt, &out.Progress, &out.Billing, &booking, &out.BookedBy, &out.DriverID, &quote, &out.Archived, &out.Source, &out.StopsDone, &out.ReviewFare)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound()

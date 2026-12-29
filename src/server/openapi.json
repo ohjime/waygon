@@ -1337,6 +1337,10 @@
       "CreateRide": {
         "additionalProperties": false,
         "properties": {
+          "allowPendingFare": {
+            "description": "If a required route estimate is missing, reserve the trip for Dispatch fare review.",
+            "type": "boolean"
+          },
           "booking": {
             "$ref": "#/components/schemas/Booking"
           },
@@ -1358,6 +1362,10 @@
           "requestId": {
             "pattern": "^[A-Za-z0-9_-]{16,80}$",
             "type": "string"
+          },
+          "routeEstimate": {
+            "$ref": "#/components/schemas/DrivingEstimate",
+            "description": "Automatic driving estimate. Explicit trip measurements take priority."
           }
         },
         "required": [
@@ -1771,6 +1779,36 @@
         ],
         "type": "object"
       },
+      "DrivingEstimate": {
+        "additionalProperties": false,
+        "properties": {
+          "distanceMeters": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "durationMinutes": {
+            "format": "int64",
+            "maximum": 10080,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "google",
+              "local"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "distanceMeters",
+          "durationMinutes"
+        ],
+        "type": "object"
+      },
       "EditableFee": {
         "additionalProperties": false,
         "properties": {
@@ -2026,6 +2064,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "pendingEstimate": {
+            "type": "boolean"
+          },
           "rates": {
             "$ref": "#/components/schemas/Rates"
           },
@@ -2034,6 +2075,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "routePriced": {
+            "type": "boolean"
           },
           "service": {
             "type": "string"
@@ -3909,6 +3953,170 @@
         ],
         "type": "object"
       },
+      "QuoteContact": {
+        "additionalProperties": true,
+        "properties": {
+          "phone": {
+            "maxLength": 32,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "QuoteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "accountId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Answer"
+            },
+            "maxItems": 15,
+            "type": "array"
+          },
+          "bookingAgent": {
+            "description": "Optional booking contact for Dispatch. Does not change the original bookedBy audit entry.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "coupon": {
+            "maxLength": 60,
+            "type": "string"
+          },
+          "customerId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "customerNotes": {
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "destination": {
+            "maxLength": 300,
+            "type": "string"
+          },
+          "destinationPlaceId": {
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "destinationPoint": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "distanceMeters": {
+            "format": "int64",
+            "maximum": 9999999,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "driverNotes": {
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "durationMinutes": {
+            "format": "int64",
+            "maximum": 10080,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "emailConsent": {
+            "description": "Passenger authorized email notices for this booking.",
+            "type": "boolean"
+          },
+          "externalTripId": {
+            "maxLength": 100,
+            "type": "string"
+          },
+          "guest": {
+            "$ref": "#/components/schemas/QuoteContact"
+          },
+          "hourly": {
+            "type": "boolean"
+          },
+          "internalNotes": {
+            "maxLength": 1500,
+            "type": "string"
+          },
+          "landmarkIds": {
+            "description": "Linked Google place IDs whose current business name and address are resolved when the trip opens.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 14,
+            "type": "array"
+          },
+          "passengers": {
+            "format": "int64",
+            "maximum": 50,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "payment": {
+            "enum": [
+              "External",
+              "Cash",
+              "Invoice"
+            ],
+            "type": "string"
+          },
+          "pickup": {
+            "maxLength": 300,
+            "minLength": 1,
+            "type": "string"
+          },
+          "pickupLocal": {
+            "description": "Edmonton local date and time, YYYY-MM-DDTHH:mm.",
+            "maxLength": 16,
+            "minLength": 16,
+            "type": "string"
+          },
+          "pickupPlaceId": {
+            "maxLength": 255,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "type": "string"
+          },
+          "pickupPoint": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "rates": {
+            "$ref": "#/components/schemas/Rates"
+          },
+          "service": {
+            "maxLength": 120,
+            "minLength": 1,
+            "type": "string"
+          },
+          "serviceId": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/Stop"
+            },
+            "maxItems": 12,
+            "type": "array"
+          },
+          "surcharges": {
+            "items": {
+              "$ref": "#/components/schemas/Surcharge"
+            },
+            "maxItems": 12,
+            "type": "array"
+          }
+        },
+        "required": [
+          "pickupLocal",
+          "pickup",
+          "passengers",
+          "service",
+          "payment"
+        ],
+        "type": "object"
+      },
       "Rates": {
         "additionalProperties": false,
         "properties": {
@@ -4563,6 +4771,10 @@
           },
           "pending": {
             "description": "The driver app has not yet acknowledged this change.",
+            "type": "boolean"
+          },
+          "pendingEstimate": {
+            "description": "No booked total is available. Dispatch must review this fare.",
             "type": "boolean"
           },
           "pickup": {
@@ -5274,6 +5486,10 @@
       "UpdateRide": {
         "additionalProperties": false,
         "properties": {
+          "allowPendingFare": {
+            "description": "If a required route estimate is missing, reserve the trip for Dispatch fare review.",
+            "type": "boolean"
+          },
           "booking": {
             "$ref": "#/components/schemas/Booking"
           },
@@ -5291,6 +5507,10 @@
           "requestId": {
             "pattern": "^[A-Za-z0-9_-]{16,80}$",
             "type": "string"
+          },
+          "routeEstimate": {
+            "$ref": "#/components/schemas/DrivingEstimate",
+            "description": "Automatic driving estimate. Explicit trip measurements take priority."
           },
           "version": {
             "format": "int64",
@@ -6447,7 +6667,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Booking"
+                "$ref": "#/components/schemas/QuoteRequest"
               }
             }
           },

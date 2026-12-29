@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Draft, Reservation as Record } from '../../core/models/rides.ts'
 import { serviceFor } from '../../core/models/customer.ts'
-import { ReservationMap, useReservationRoute } from './ReservationMap.tsx'
+import { ReservationMap } from './ReservationMap.tsx'
+import { useTripRoute } from './useTripRoute.ts'
 import { ReservationContact, ReservationPricing } from './ReservationFields.tsx'
 import { AuditLog } from './AuditLog.tsx'
 import { Icon } from './Icons.tsx'
@@ -11,7 +12,7 @@ import { useDesk } from '../../core/ui/desk.tsx'
 import { money } from '../../core/models/display.ts'
 import { TripActions, nextStage, type Action } from './TripActions.tsx'
 import { progressLabel, repeatBooking, reservationChange, sameDraft, type BookingPatch } from './format.ts'
-import { Quote } from './Pricing.tsx'
+import { Quote, validForQuote } from './Pricing.tsx'
 import { useLiveRead } from '../../core/ui/useLiveRead.ts'
 import { type DrawerProps, useSave } from './useSave.ts'
 
@@ -50,15 +51,16 @@ function Editor({
       setEdit(null)
     }
   }, [edit, ride, form])
+  const { booking, driverId, version } = edit ?? ride
+  const { references, book } = useDesk()
+  const route = useTripRoute(booking, ride.placePoints, true)
   const { save, cancel, uncertain, error, clearError } = useSave(
     props,
     !!edit,
+    route,
     refresh,
     !!edit && edit.version !== ride.version,
   )
-  const { booking, driverId, version } = edit ?? ride
-  const { references, book } = useDesk()
-  const route = useReservationRoute(booking, ride.placePoints)
   const history = useNotificationHistory(ride.id)
   useEffect(() => {
     if (!actions) return
@@ -167,9 +169,9 @@ function Editor({
         <div className="ow-book-grid ow-res-grid">
           <fieldset key={'trip-' + version + '-' + formKey} className="ow-res-trip" disabled={locked}>
             <ReservationContact {...fields} locked={locked} />
-            <Pickup {...fields} saved={ride.booking} />
+            <Pickup {...fields} saved={ride.booking} route={route} />
           </fieldset>
-          <ReservationMap route={route} />
+          <ReservationMap route={route} booking={booking} />
           <fieldset key={'service-' + version + '-' + formKey} className="ow-res-service" disabled={locked}>
             <h3>
               <Icon name="gear" size={15} />
@@ -195,8 +197,34 @@ function Editor({
               </h3>
               <NotificationLog history={history} />
             </section>
-            {ride.reviewFare && (
-              <p className="ow-assignment-status">Review the fare before closing this ride.</p>
+            {ride.billing === 'open' && ride.fare?.pendingEstimate ? (
+              <p className="ow-assignment-status">
+                Fare pending.{' '}
+                {route.estimate ? (
+                  edit ? (
+                    'Update this trip to use the driving estimate.'
+                  ) : (
+                    <button
+                      type="button"
+                      className="desk-link"
+                      disabled={locked}
+                      onClick={() => {
+                        setActions(false)
+                        setQuoteVersion(version)
+                      }}
+                    >
+                      Review estimate
+                    </button>
+                  )
+                ) : (
+                  'Check the locations or review the fare before billing.'
+                )}
+              </p>
+            ) : (
+              ride.billing === 'open' &&
+              ride.reviewFare && (
+                <p className="ow-assignment-status">Review the fare before closing this ride.</p>
+              )
             )}
           </div>
           <details
@@ -213,6 +241,7 @@ function Editor({
               {...fields}
               locked={locked}
               reset={() => clearForm((n) => n + 1)}
+              route={route}
               addStop={addStop}
             />
           </details>
@@ -245,7 +274,7 @@ function Editor({
             type="button"
             onClick={() => {
               setActions(false)
-              if (form.current?.reportValidity()) setQuoteVersion(version)
+              if (validForQuote(form.current)) setQuoteVersion(version)
             }}
           >
             Get Quote
@@ -266,7 +295,10 @@ function Editor({
             </button>
           )}
           {!edit && service?.data.roundTrip && ride.booking.destination && (
-            <button type="button" onClick={() => book(repeatBooking(ride, true))}>
+            <button
+              type="button"
+              onClick={() => book(repeatBooking({ ...ride, routeEstimate: route.estimate }, true))}
+            >
               Book Return Trip
             </button>
           )}
@@ -390,10 +422,17 @@ function Editor({
           <Quote
             rideId={ride.id}
             booking={booking}
-            booked={ride.fare?.charges.total}
-            reviewFare={ride.reviewFare}
-            estimate={route.estimate}
-            pendingRoute={route.pending}
+            booked={ride.fare?.pendingEstimate ? undefined : ride.fare?.charges.total}
+            reviewFare={ride.billing === 'open' && ride.reviewFare && !ride.fare?.pendingEstimate}
+            route={route}
+            apply={
+              ride.billing === 'open' && ride.fare?.pendingEstimate && route.estimate && !edit && !locked
+                ? () => {
+                    setQuoteVersion(undefined)
+                    void save({ booking, driverId }, { id: ride.id, version })
+                  }
+                : undefined
+            }
             pricing={openPricing}
             close={() => setQuoteVersion(undefined)}
           />

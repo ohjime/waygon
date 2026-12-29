@@ -1,31 +1,14 @@
-import type { Booking, PlacePoint } from '../../core/models/rides.ts'
+import type { Booking } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { MapStatus } from '../../core/ui/GoogleMap.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
-import { GoogleCanvas, RouteRetry, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
-import { useEstimate, waypoints } from './RouteMap.tsx'
+import { GoogleCanvas } from '../../core/ui/GoogleTrip.tsx'
+import type { TripRouteData } from './useTripRoute.ts'
+import { DrivingSummary } from './DrivingSummary.tsx'
 
-export function useReservationRoute(booking: Booking, cached?: PlacePoint[]) {
-  const { routing, localMaps, retryMaps } = useDesk()
-  const stops = waypoints(booking)
-  const { result, retry } = useGoogleRoute(routing ?? undefined, stops, true, cached)
-  const local = useEstimate(stops, localMaps)
-  const estimate = result?.route
-    ? {
-        meters: Math.round(result.route.kilometers * 1000),
-        minutes: result.route.minutes,
-        source: 'Google Maps',
-      }
-    : local.route
-      ? { meters: local.route.meters, minutes: local.route.minutes, source: 'Edmonton streets' }
-      : undefined
-  const pending = routing ? !result : localMaps ? local.ready && !local.route && !local.error : !retryMaps
-  return { result, retry, stops, local, estimate, pending }
-}
-
-export function ReservationMap({ route }: { route: ReturnType<typeof useReservationRoute> }) {
+export function ReservationMap({ route, booking }: { route: TripRouteData; booking: Booking }) {
   const { routing, localMaps } = useDesk()
-  const { result, retry, stops, local } = route
+  const { result, stops, local } = route
   const pins = stops.flatMap((s, i) =>
     !s.point
       ? []
@@ -57,7 +40,7 @@ export function ReservationMap({ route }: { route: ReturnType<typeof useReservat
           <MapStatus label="Reservation map" />
         )}
       </div>
-      {result?.failed && <RouteRetry retry={retry} />}
+      <DrivingSummary booking={booking} route={route} />
       {result?.route?.warnings.map((message, i) => (
         <small key={i}>{message}</small>
       ))}

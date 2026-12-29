@@ -132,9 +132,10 @@ type RideState struct {
 }
 
 type RideRow struct {
-	Account string `json:"account"`
-	Total   int    `json:"total"`
-	Source  string `json:"source"`
+	PendingEstimate bool   `json:"pendingEstimate,omitempty" doc:"No booked total is available. Dispatch must review this fare."`
+	Account         string `json:"account"`
+	Total           int    `json:"total"`
+	Source          string `json:"source"`
 	RideState
 	Passenger   string `json:"passenger"`
 	Passengers  int    `json:"passengers"`

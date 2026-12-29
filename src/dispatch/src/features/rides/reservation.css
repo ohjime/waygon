@@ -530,8 +530,9 @@
 .ow-reservation .ow-mobile-messages {
   display: none;
 }
+.ow-popup:has(.ow-quote-trip),
 .ow-reservation > .ow-popup {
-  font: 400 14px/1.45 var(--res-font);
+  font: 400 14px/1.45 var(--res-font, Roboto, Arial, sans-serif);
   color: #333;
   max-height: 92dvh;
   width: min(455px, 96vw);
@@ -586,14 +587,10 @@
   padding-top: 10px;
   border-top: 1px solid var(--res-line);
 }
-.ow-quote-source {
-  display: block;
-  margin-bottom: 10px;
-}
-.ow-reservation .ow-popup .ow-quote-total {
+.ow-popup:has(.ow-quote-trip) .ow-quote-total {
   margin-top: 12px;
   padding-top: 8px;
-  border-top: 1px solid var(--res-line);
+  border-top: 1px solid #ddd;
   text-align: right;
   font-size: 17px;
 }

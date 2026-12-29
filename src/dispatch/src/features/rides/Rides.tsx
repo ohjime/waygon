@@ -315,7 +315,15 @@ export function Rides({
       return (
         <div role="status">
           <button onClick={() => open(notice.ride.id)}>
-            ✓ {notice.ride.id} {notice.action} · View reservation
+            ✓ {notice.ride.id} {notice.action}
+            {board?.rows.some(
+              (r) =>
+                r.id === notice.ride.id &&
+                r.version === notice.ride.version &&
+                r.billing === 'open' &&
+                r.pendingEstimate,
+            ) && ' · Fare pending'}{' '}
+            · View reservation
           </button>
         </div>
       )

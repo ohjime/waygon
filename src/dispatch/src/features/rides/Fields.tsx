@@ -4,6 +4,7 @@ import { useEffect, useState, type ComponentProps } from 'react'
 import type { Booking, Driver, Guest } from '../../core/models/rides.ts'
 import type { RideRepository } from '../../core/repositories/rides.ts'
 import { TripRoute } from './RouteMap.tsx'
+import type { TripRouteData } from './useTripRoute.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import {
   serviceFor,
@@ -338,7 +339,12 @@ function Clock({ value, change }: { value: string; change: (value: string) => vo
 
 const dateLabel = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' })
 
-export function Pickup({ booking, change, saved }: Fields & { saved?: Booking }) {
+export function Pickup({
+  booking,
+  change,
+  saved,
+  route,
+}: Fields & { route: TripRouteData; saved?: Booking }) {
   const [date, time] = booking.pickupLocal.split('T')
   return (
     <>
@@ -375,7 +381,7 @@ export function Pickup({ booking, change, saved }: Fields & { saved?: Booking })
           <strong>Local timezone:</strong> America/Edmonton
         </div>
       )}
-      <TripRoute booking={booking} change={change} saved={saved}>
+      <TripRoute route={route} booking={booking} change={change} saved={saved}>
         <Field
           label="External Trip Id"
           maxLength={100}
@@ -444,12 +450,14 @@ export function ServiceFields({ booking, change, detail = false }: Fields & { de
           onChange={(e) => change({ coupon: e.target.value })}
         />
       </div>
-      <RideInputs
-        inputs={level?.data.inputs}
-        answers={booking.answers}
-        change={(answers) => change({ answers })}
-        compact
-      />
+      <div data-booking-only>
+        <RideInputs
+          inputs={level?.data.inputs}
+          answers={booking.answers}
+          change={(answers) => change({ answers })}
+          compact
+        />
+      </div>
       {(!!level?.data.hourlyRate || !!booking.hourly) && (
         <label className="ow-book-override">
           <input

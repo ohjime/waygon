@@ -118,8 +118,8 @@ export function Integrations({ value, change }: { value: Settings; change: (p: P
         <p>Google Maps is disabled on this server. Addresses can still be entered manually.</p>
       )}
       <p>
-        Opening a reservation loads its map. Google Maps receives linked place IDs or selected coordinates for
-        directions and new text you type for address suggestions.{' '}
+        Google Maps receives text you type for address suggestions. Selecting every stop or opening a
+        reservation requests directions using the linked place IDs or selected coordinates.{' '}
         <a href="https://www.google.com/intl/en/help/terms_maps/" target="_blank" rel="noopener noreferrer">
           Terms
         </a>

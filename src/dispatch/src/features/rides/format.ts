@@ -1,5 +1,5 @@
 import { placeIds } from '../../core/models/places.ts'
-import type { Booking, Draft, Filter, Progress, RideRow, Search } from '../../core/models/rides.ts'
+import type { Booking, Draft, Filter, Progress, RideRow, RideWrite, Search } from '../../core/models/rides.ts'
 
 export const allRides: Search = { status: 'all', date: '', driverId: '', query: '', billing: 'all' }
 // When two filters cannot match a ride, the last explicit choice wins.
@@ -117,13 +117,13 @@ export function newDraft(now: string): Draft {
   }
 }
 
-export function repeatBooking(draft: Draft, roundTrip: boolean): Draft {
+export function repeatBooking(draft: RideWrite, roundTrip: boolean): Draft {
   const b = draft.booking
   const booking = { ...b, externalTripId: undefined, bookingAgent: undefined, emailConsent: undefined }
   const coords = draft.placePoints?.length ? { placePoints: draft.placePoints } : {}
   if (!roundTrip) return { driverId: draft.driverId, booking, ...coords }
   const at = new Date(b.pickupLocal + ':00Z')
-  at.setUTCMinutes(at.getUTCMinutes() + (b.durationMinutes ?? 0) + 60)
+  at.setUTCMinutes(at.getUTCMinutes() + (b.durationMinutes || draft.routeEstimate?.durationMinutes || 0) + 60)
   return {
     driverId: '',
     ...coords,

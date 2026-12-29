@@ -157,7 +157,33 @@ export function createOperationsRepository(provider: Provider) {
       query.trim().length < 3 ? [] : (await provider.places(query.trim())).places,
     streets: provider.streets,
     route: provider.route,
-    quote: provider.quote,
+    // Quote just the itinerary and tariff. Passenger limits are the only
+    // reason to send an existing customer reference or a guest phone.
+    quote: (b: Booking, rideId?: string) =>
+      provider.quote(
+        {
+          pickupLocal: b.pickupLocal,
+          pickup: b.pickup,
+          destination: b.destination,
+          pickupPoint: b.pickupPoint,
+          destinationPoint: b.destinationPoint,
+          stops: b.stops,
+          serviceId: b.serviceId,
+          service: b.service,
+          passengers: b.passengers,
+          payment: b.payment,
+          accountId: b.accountId,
+          hourly: b.hourly,
+          rates: b.rates,
+          surcharges: b.surcharges,
+          distanceMeters: b.distanceMeters,
+          durationMinutes: b.durationMinutes,
+          coupon: b.coupon,
+          customerId: b.coupon ? b.customerId : undefined,
+          guest: b.coupon && !b.customerId && b.guest.phone ? { phone: b.guest.phone } : undefined,
+        },
+        rideId,
+      ),
     billing: provider.billing,
     reconcile: (requestId: string, r: Charge, action: AccountingAction, reference: string, amount?: number) =>
       provider.reconcile({ id: r.id, version: r.version, requestId, action, reference, amount }),

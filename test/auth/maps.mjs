@@ -105,8 +105,8 @@ export function fakeMaps() {
       return {
         routes: [
           {
-            distanceMeters: 8250,
-            durationMillis: 661000,
+            distanceMeters: window.routeMeters ?? 8250,
+            durationMillis: window.routeMillis ?? 661000,
             viewport: {},
             path: [{}, {}],
             warnings: ['Synthetic directions'],
@@ -590,14 +590,23 @@ async function checkSavedPlaces(page, base, pickup) {
   await draft.getByLabel(/^Phone( \*)?$/).first().fill('7805550199')
   const posted = page.waitForResponse(r => r.url() === api && r.request().method() === 'POST')
   await draft.getByRole('button', {name:'Book Ride',exact:true}).click()
+  await page.waitForFunction(() => !!window.releaseRoute)
+  await draft.getByText('Saving…', {exact:false}).waitFor()
+  await page.evaluate(() => window.releaseRoute())
   const reply = await posted
   assert.equal(reply.status(), 200)
+  const write = reply.request().postDataJSON()
+  assert.deepEqual(write.routeEstimate, { source: 'google', distanceMeters: 9750, durationMinutes: 14 })
+  assert(write.driverId && !write.booking.distanceMeters && !write.booking.durationMinutes)
   const { id } = await reply.json()
   await draft.waitFor({state:'detached'})
   await page.getByLabel('Search rides').fill(id)
   await page.getByRole('row').filter({hasText:id}).getByText(selected,{exact:true}).waitFor()
   const read = async () => (await page.context().request.get(api + '/' + id)).json()
   const ride = await read()
+  assert.equal(ride.fare.charges.total, 3308)
+  assert(ride.fare.routePriced && !ride.reviewFare && !ride.fare.pendingEstimate)
+  assert.equal(ride.events.length, 1)
   assert.equal(ride.booking.pickupPlaceId, 'POI_0')
   assert.deepEqual(ride.booking.landmarkIds, ['POI_0'])
   assert.equal(ride.booking.destinationPlaceId, 'place_c')
@@ -635,6 +644,27 @@ async function checkSavedPlaces(page, base, pickup) {
   assert.equal(changed.booking.pickup, 'Independent driver entrance')
   assert(!changed.booking.pickupPlaceId && !changed.booking.landmarkIds)
   assert.deepEqual(changed.placePoints.map(p => p.placeId).sort(), ['place_b','place_c'])
+  assert(changed.reviewFare && changed.fare.pendingEstimate && !changed.fare.routePriced)
+  await page.getByRole('button', {name:id, exact:true}).click()
+  await sheet.getByText(/Fare pending/).waitFor()
+  await page.evaluate(() => { window.failRoute = true })
+  await field.fill('North')
+  await sheet.getByRole('option', { name: 'North sample street, Edmonton' }).click()
+  await sheet.getByRole('button', {name:'Route unavailable · Retry'}).waitFor()
+  await update.click()
+  await sheet.waitFor({state:'detached'})
+  assert((await read()).fare.pendingEstimate)
+  await page.evaluate(() => { window.failRoute = false })
+  await page.getByRole('button', {name:id,exact:true}).click()
+  await sheet.getByRole('button', {name:'Review estimate',exact:true}).click()
+  await sheet.getByText('Estimated CAD $28.88').waitFor()
+  assert((await read()).fare.pendingEstimate, 'Opening the quote cannot update the booking')
+  await sheet.getByRole('button', {name:'Save fare to trip',exact:true}).click()
+  await sheet.waitFor({state:'detached'})
+  const recovered = await read()
+  assert(!recovered.fare.pendingEstimate && !recovered.reviewFare)
+  assert.equal(recovered.fare.charges.total, 2888)
+  console.log('Anonymous quotes, automatic driving estimates, early submit, route edits and pending fare recovery passed.')
 }
 
 export async function checkMaps(context, base) {
@@ -674,8 +704,49 @@ export async function checkMaps(context, base) {
   }
   await choose(pickup, 'North', true)
   assert.equal(await pickup.inputValue(), 'North sample street, Edmonton, Canada')
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 0)
+  await page.evaluate(() => { window.holdRoute = true })
   await choose(destination, 'South')
   assert.equal(await destination.inputValue(), 'South sample street, Edmonton, Canada')
+  const draft = page.getByRole('dialog', { name: 'New Booking' })
+  const estimate = page.getByRole('dialog', { name: 'Fare estimate' })
+  await page.waitForFunction(() => !!window.releaseRoute)
+  await draft.getByLabel('Override pricing').check()
+  await draft.getByLabel('Rate type').selectOption('custom')
+  for (const [label, value] of Object.entries({
+    'Base Fare': '5', 'Minimum Fare': '0', 'Distance Rate': '2', 'Duration Rate': '0.50',
+    'Tax (%)': '5', 'Default Tip (%)': '0',
+  })) await draft.getByLabel(label, { exact: true }).fill(value)
+  assert.equal(await draft.getByLabel('First Name *').inputValue(), '')
+  const quote = async (first) => {
+    const response = page.waitForResponse(r => r.url() === base + '/api/dispatch/quote')
+    await button('Get Quote').click()
+    if (first) {
+      await estimate.getByText('Finding driving distance and time…').waitFor()
+      await page.evaluate(() => { window.releaseRoute(); delete window.releaseRoute })
+    }
+    const reply = await response
+    assert.equal(reply.status(), 200)
+    const payload = reply.request().postDataJSON()
+    for (const key of ['guest', 'customerId', 'driverId', 'internalNotes', 'customerNotes', 'driverNotes', 'answers']) {
+      assert(!(key in payload), 'Quote must omit ' + key)
+    }
+    assert.deepEqual([payload.distanceMeters, payload.durationMinutes], [8250, 12])
+    await estimate.getByText('8.25 km · 12 min').waitFor()
+    await estimate.getByText('Estimated CAD $28.88').waitFor()
+    await button('Done').click()
+  }
+  await quote(true)
+  await draft.getByLabel('Internal Notes').fill('Only for dispatch')
+  await draft.getByLabel('Email', { exact: true }).fill('unfinished')
+  await quote(false)
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 1)
+  assert.equal(await page.evaluate(() => window.calls.maps ?? 0), 0)
+  await draft.getByLabel('Email', { exact: true }).fill('')
+  await draft.getByLabel('Driver', { exact: true }).selectOption({index: 1})
+  await button('Book Ride').click()
+  await draft.locator('input:invalid:focus').waitFor()
+  await page.evaluate(() => { window.routeMeters = 9750; window.routeMillis = 810000 })
   await button('+ Add stop').click()
   await choose(page.getByLabel('Stop 1', { exact: true }), 'Center')
   await button('+ Add stop').click()
@@ -684,16 +755,17 @@ export async function checkMaps(context, base) {
   assert.equal(await page.getByLabel('Stop 1', { exact: true }).inputValue(), 'West sample street, Edmonton, Canada')
   await button('Remove stop 1').click()
   assert.equal(await page.getByLabel('Stop 1', { exact: true }).inputValue(), 'Center sample street, Edmonton, Canada')
-  assert.deepEqual(await page.evaluate(() => window.calls.routes), [])
+  await page.getByText('9.75 km · ~14 min · Excludes traffic').waitFor()
+  const routeCalls = await page.evaluate(() => window.calls.routes.length)
+  assert(routeCalls >= 2)
   await button('Preview driving route').click()
-  await page.getByText('8.25 km · ~12 min · No traffic').waitFor()
   await page.locator('.ow-route-pin').nth(2).waitFor({ state: 'attached' })
   assert.deepEqual(await page.locator('.ow-route-pin').allTextContents(), ['A', '1', 'B'])
   const calls = await page.evaluate(() => window.calls)
   assert.equal(calls.polylines, 1)
   assert.deepEqual(calls.countries, ['ca'])
-  assert.equal(calls.routes.length, 1)
-  const [request] = calls.routes
+  assert.equal(calls.routes.length, routeCalls, 'Expanding the map must reuse the route')
+  const request = calls.routes.at(-1)
   assert(request.fields.includes('legs'))
   assert.equal(request.origin.id, 'place_a')
   assert.deepEqual(request.intermediates, [{ location: { id: 'place_b' } }])
@@ -704,6 +776,7 @@ export async function checkMaps(context, base) {
   await page.getByText('Synthetic directions').waitFor({ state: 'detached' })
   assert.equal(await button('Preview driving route').count(), 0)
   await pickup.press('Tab')
+  await page.evaluate(() => { window.holdRoute = true })
   await checkSavedPlaces(page, base, pickup)
   const recovery = await context.browser().newPage({ storageState: await context.storageState() })
   recovery.setDefaultTimeout(12000)

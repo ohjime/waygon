@@ -48,6 +48,8 @@ export type Charges = {
   total: number
 }
 export type Fare = {
+  pendingEstimate?: boolean
+  routePriced?: boolean
   charges: Charges
   service: string
   serviceId: string
@@ -92,10 +94,18 @@ export type Booking = {
   coupon?: string
   rates?: Rates
 }
-export type Draft = { placePoints?: PlacePoint[]; intakeId?: string; booking: Booking; driverId: string }
+export type DrivingEstimate = { distanceMeters: number; durationMinutes: number; source: 'google' | 'local' }
+export type Draft = {
+  placePoints?: PlacePoint[]
+  intakeId?: string
+  booking: Booking
+  driverId: string
+}
+export type RideWrite = Draft & { routeEstimate?: DrivingEstimate; allowPendingFare?: boolean }
 export type Revision = { id: string; version: number }
 type Ride = Revision & { pickupAt: string; progress: Progress; billing: Billing; driverId: string }
 export type RideRow = Ride & {
+  pendingEstimate?: boolean
   driverName: string
   pickup: string
   destination: string

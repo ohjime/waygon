@@ -17,9 +17,16 @@ func rounded(amount, n, d int) int { return (amount*n + d/2) / d }
 
 func Calculate(f core.Fare, adj core.Adjustments) (core.Charges, error) {
 	var c core.Charges
+	if f.PendingEstimate && adj.FareCents == nil {
+		return c, core.Invalid("Set the reviewed subtotal before closing this fare.")
+	}
 	r := f.Rates
 	c.Subtotal = r.Base
-	if r.Mode == "custom" {
+	if f.RoutePriced {
+		// The amount agreed at booking is the starting point for billing.
+		// Waiting, tolls, discounts and taxes still use the original terms.
+		c.Subtotal = f.Charges.Subtotal
+	} else if r.Mode == "custom" {
 		unit := 1000000
 		if r.Unit == "mile" {
 			unit = 1609344
@@ -186,7 +193,14 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 		}
 		return f, core.Invalid("This pickup is outside the service coverage zone.")
 	}
-	if err := core.CheckAnswers(d.Inputs, q.Answers, q.Passengers); err != nil {
+	inputs := d.Inputs
+	if q.QuoteOnly {
+		// Only the passenger count affects a quote. Required trip instructions
+		// and other booking answers are checked on the actual write.
+		inputs = slices.DeleteFunc(slices.Clone(inputs), func(i core.RideInput) bool { return i.Kind != "Passengers" })
+		q.Answers = nil
+	}
+	if err := core.CheckAnswers(inputs, q.Answers, q.Passengers); err != nil {
 		return f, err
 	}
 	f.VehicleTypes, f.Requirements = d.VehicleTypes, d.Requirements
@@ -228,8 +242,8 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 	f.Rates = *d.Rates
 	fees := d.Fees
 	if q.Hourly {
-		if d.HourlyRate <= 0 || q.Rates != nil || f.DurationMinutes == 0 {
-			return f, core.Invalid("Choose an hourly service and enter the trip duration without a fare override.")
+		if d.HourlyRate <= 0 || q.Rates != nil {
+			return f, core.Invalid("Choose an hourly service without a fare override.")
 		}
 		f.Rates.Mode = "custom"
 		f.Rates.Base, f.Rates.Distance, f.Rates.Duration, f.Rates.Interval = 0, 0, d.HourlyRate, 60
@@ -245,13 +259,11 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 	}
 	// The effective tariff includes geographic and corporate overrides.
 	// Guard all writers here, including imports and accepted requests.
-	if f.Rates.Mode == "custom" {
-		if f.Rates.Distance > 0 && f.DistanceMeters <= 0 {
-			return f, core.Invalid("This rate requires a distance. Apply a route estimate or enter the distance in kilometres.")
+	if f.Rates.Mode == "custom" && (f.Rates.Distance > 0 && f.DistanceMeters <= 0 || f.Rates.Duration > 0 && f.DurationMinutes <= 0) {
+		if !q.AllowPendingFare || q.QuoteOnly {
+			return f, core.Invalid("This rate needs a driving estimate. Select each address from suggestions or set map pins, then retry.")
 		}
-		if f.Rates.Duration > 0 && f.DurationMinutes <= 0 {
-			return f, core.Invalid("This rate requires a duration. Apply a route estimate or enter the duration in minutes.")
-		}
+		f.PendingEstimate = true
 	}
 	minute := 60*q.At.Hour() + q.At.Minute()
 	for _, fee := range fees {
@@ -276,6 +288,16 @@ func Estimate(ctx context.Context, tx *sql.Tx, q core.FareRequest) (core.Fare, e
 		}
 		f.CouponID, f.CouponVersion = coupon.ID, coupon.Version
 		f.DiscountCents, f.DiscountPercent = code.Amount, code.Percent
+	}
+	if f.PendingEstimate {
+		// Keep capacity, vehicle restrictions, fees and coupon checks in force.
+		// Do not quote the base price as if it covered the trip.
+		for _, fee := range f.Surcharges {
+			if strings.TrimSpace(fee.Label) == "" {
+				return f, core.Invalid("Enter a surcharge description.")
+			}
+		}
+		return f, nil
 	}
 	f.Charges, err = Calculate(f, core.Adjustments{})
 	return f, err

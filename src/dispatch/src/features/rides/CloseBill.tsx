@@ -105,16 +105,18 @@ export function CloseBill({
       ) : (
         <>
           <p>
-            {ride.reviewFare
-              ? 'The driver changed the route. Review the fare and document your decision.'
-              : !ride.fare
-                ? 'This trip predates saved fares. Provide a fare and a review note.'
-                : 'Use the booked fare or enter approved changes. Empty amounts keep the booked terms.'}
+            {ride.fare?.pendingEstimate
+              ? 'Directions were unavailable. Enter the reviewed subtotal and a review note to close this fare.'
+              : ride.reviewFare
+                ? 'The driver changed the route. Review the fare and document your decision.'
+                : !ride.fare
+                  ? 'This trip predates saved fares. Provide a fare and a review note.'
+                  : 'Use the booked fare or enter approved changes. Empty amounts keep the booked terms.'}
           </p>
           <div className="desk-grid">
             <Numeric
               label="Fare override ($)"
-              required={!ride.fare}
+              required={!ride.fare || !!ride.fare.pendingEstimate}
               scale={100}
               value={terms.fareCents}
               set={(fareCents) => patch({ fareCents })}
@@ -134,7 +136,12 @@ export function CloseBill({
               max={10080}
               set={(waitingMinutes) => patch({ waitingMinutes })}
             />
-            <Numeric label="Tolls ($)" scale={100} value={terms.tolls ?? 0} set={(tolls) => patch({ tolls })} />
+            <Numeric
+              label="Tolls ($)"
+              scale={100}
+              value={terms.tolls ?? 0}
+              set={(tolls) => patch({ tolls })}
+            />
           </div>
           <Toggle
             label="Additional surcharge"

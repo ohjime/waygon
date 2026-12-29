@@ -17,14 +17,27 @@ type Revision struct {
 	RequestID string `json:"requestId" pattern:"^[A-Za-z0-9_-]{16,80}$"`
 	Version   int    `json:"version" minimum:"1" maximum:"2147483646"`
 }
+
+// DrivingEstimate is a measurement for this write, never a client-supplied
+// price. The server still selects the tariff and computes all charges.
+type DrivingEstimate struct {
+	Source          string `json:"source" enum:"google,local"`
+	DistanceMeters  int    `json:"distanceMeters" minimum:"1" maximum:"9999999"`
+	DurationMinutes int    `json:"durationMinutes" minimum:"1" maximum:"10080"`
+}
+
 type CreateRide struct {
-	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" maxItems:"14"`
-	IntakeID    string       `json:"intakeId,omitempty" maxLength:"36"`
-	RequestID   string       `json:"requestId" pattern:"^[A-Za-z0-9_-]{16,80}$"`
-	Booking     Booking      `json:"booking"`
-	DriverID    string       `json:"driverId,omitempty" maxLength:"36"`
+	RouteEstimate    *DrivingEstimate `json:"routeEstimate,omitempty" doc:"Automatic driving estimate. Explicit trip measurements take priority."`
+	AllowPendingFare bool             `json:"allowPendingFare,omitempty" doc:"If a required route estimate is missing, reserve the trip for Dispatch fare review."`
+	PlacePoints      []PlacePoint     `json:"placePoints,omitempty" nullable:"false" maxItems:"14"`
+	IntakeID         string           `json:"intakeId,omitempty" maxLength:"36"`
+	RequestID        string           `json:"requestId" pattern:"^[A-Za-z0-9_-]{16,80}$"`
+	Booking          Booking          `json:"booking"`
+	DriverID         string           `json:"driverId,omitempty" maxLength:"36"`
 }
 type UpdateRide struct {
+	RouteEstimate    *DrivingEstimate `json:"routeEstimate,omitempty" doc:"Automatic driving estimate. Explicit trip measurements take priority."`
+	AllowPendingFare bool             `json:"allowPendingFare,omitempty" doc:"If a required route estimate is missing, reserve the trip for Dispatch fare review."`
 	Revision
 	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" maxItems:"14"`
 	Booking     Booking      `json:"booking"`
@@ -50,11 +63,13 @@ type AdvanceRide struct {
 }
 
 type command struct {
-	PlacePoints []PlacePoint     `json:",omitempty"`
-	IntakeID    string           `json:",omitempty"`
-	Adjustments core.Adjustments `json:",omitempty"`
-	Confirm     bool             `json:",omitempty"`
-	Edit        *ChangeTrip      `json:",omitempty"`
+	RouteEstimate    *DrivingEstimate `json:",omitempty"`
+	AllowPendingFare bool             `json:",omitempty"`
+	PlacePoints      []PlacePoint     `json:",omitempty"`
+	IntakeID         string           `json:",omitempty"`
+	Adjustments      core.Adjustments `json:",omitempty"`
+	Confirm          bool             `json:",omitempty"`
+	Edit             *ChangeTrip      `json:",omitempty"`
 	Revision
 	ID, Action, Driver string
 	ExpectedDriverID   string `json:",omitempty"`
@@ -64,13 +79,13 @@ type command struct {
 
 func (s *service) book(ctx context.Context, in *struct{ Body CreateRide }) (*response[Changed], error) {
 	b := in.Body
-	return s.apply(ctx, command{Revision: Revision{RequestID: b.RequestID}, Action: "booked", IntakeID: b.IntakeID, Booking: &b.Booking, Driver: b.DriverID, PlacePoints: b.PlacePoints})
+	return s.apply(ctx, command{Revision: Revision{RequestID: b.RequestID}, Action: "booked", IntakeID: b.IntakeID, Booking: &b.Booking, Driver: b.DriverID, PlacePoints: b.PlacePoints, RouteEstimate: b.RouteEstimate, AllowPendingFare: b.AllowPendingFare})
 }
 func (s *service) update(ctx context.Context, in *struct {
 	ID   string `path:"id" pattern:"^RES-OW[0-9]+$" maxLength:"32"`
 	Body UpdateRide
 }) (*response[Changed], error) {
-	return s.apply(ctx, command{Revision: in.Body.Revision, ID: in.ID, Action: "updated", Booking: &in.Body.Booking, Driver: in.Body.DriverID, PlacePoints: in.Body.PlacePoints})
+	return s.apply(ctx, command{Revision: in.Body.Revision, ID: in.ID, Action: "updated", Booking: &in.Body.Booking, Driver: in.Body.DriverID, PlacePoints: in.Body.PlacePoints, RouteEstimate: in.Body.RouteEstimate, AllowPendingFare: in.Body.AllowPendingFare})
 }
 func (s *service) cancel(ctx context.Context, in *struct {
 	ID   string `path:"id" pattern:"^RES-OW[0-9]+$" maxLength:"32"`

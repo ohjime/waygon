@@ -245,3 +245,38 @@
   height: 250px;
   margin: 9px 0;
 }
+.ow-drive-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  padding: 7px 0;
+  font: 400 12px/1.4 Roboto, Arial, sans-serif;
+  color: var(--quiet);
+}
+.ow-drive-summary strong {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.ow-drive-summary img {
+  margin-left: auto;
+  width: auto;
+  height: 16px;
+}
+.ow-popup .ow-drive-summary {
+  margin-bottom: 12px;
+  border-block: 1px solid #ddd;
+}
+.ow-popup .ow-drive-summary strong {
+  font-size: 16px;
+}
+.ow-manual-route summary {
+  color: var(--link);
+  font-size: 11px;
+  cursor: pointer;
+}
+.ow-manual-route[open] summary {
+  margin-bottom: 5px;
+}

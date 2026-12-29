@@ -83,11 +83,12 @@ func guest(ctx context.Context, tx *sql.Tx, id string, b NotifyGuest) (GuestPrev
 	}
 	var phone, email, pickup, progress string
 	var paid bool
-	var amount, estimate int
+	var amount int
+	var estimate sql.NullInt64
 	err = tx.QueryRowContext(ctx, `SELECT coalesce(r.booking#>>'{guest,phone}',''),coalesce(r.booking#>>'{guest,email}',''),
  to_char(r.pickup_at AT TIME ZONE 'America/Edmonton','YYYY-MM-DD HH24:MI'),r.progress,
  l.settled_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM disputes d WHERE d.ride_id=r.id AND d.status!='won'),
- coalesce((l.charges->>'total')::int,0),coalesce((r.fare#>>'{charges,total}')::int,0)
+ coalesce((l.charges->>'total')::int,0),CASE WHEN NOT (r.fare ? 'pendingEstimate') THEN (r.fare#>>'{charges,total}')::int END
  FROM rides r LEFT JOIN ledger l ON l.ride_id=r.id WHERE r.id=$1 AND r.version=$2 AND NOT r.archived`, id, b.Version).Scan(&phone, &email, &pickup, &progress, &paid, &amount, &estimate)
 	if err != nil {
 		return m, core.WriteError(err)
@@ -123,8 +124,8 @@ func guest(ctx context.Context, tx *sql.Tx, id string, b NotifyGuest) (GuestPrev
 		if err != nil || a.Address != email || strings.ContainsAny(m.Subject+email, "\n\r") {
 			return m, core.Invalid("Check the booking email and message title.")
 		}
-		if b.Purpose == "confirmation" && cfg.Alerts.IncludeEstimate {
-			m.Body += fmt.Sprintf("\nEstimated fare CAD %d.%02d", estimate/100, estimate%100)
+		if b.Purpose == "confirmation" && cfg.Alerts.IncludeEstimate && estimate.Valid {
+			m.Body += fmt.Sprintf("\nEstimated fare CAD %d.%02d", estimate.Int64/100, estimate.Int64%100)
 		}
 		if footer := strings.TrimSpace(cfg.Alerts.EmailFooter); footer != "" {
 			m.Body += "\n\n" + footer

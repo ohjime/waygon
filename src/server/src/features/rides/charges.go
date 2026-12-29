@@ -71,17 +71,18 @@ func prepareBill(ctx context.Context, tx *sql.Tx, c command, l lockedRide, setti
 	if tx.QueryRowContext(ctx, `SELECT coalesce(booking->>'accountId',''),booking->>'payment',fare,review_fare FROM rides WHERE id=$1`, c.ID).Scan(&out.AccountID, &out.Payment, &raw, &review) != nil {
 		return out, unavailable()
 	}
+	if len(raw) > 0 && json.Unmarshal(raw, &out.Fare) != nil {
+		return out, unavailable()
+	}
+	review = review || out.Fare.PendingEstimate
 	if current(ctx).Driver && (review || len(raw) == 0 || c.Adjustments.HonorBookedMethod || c.Adjustments.ReviewNote != "") {
 		return out, invalid("Dispatch must review and close this fare.")
 	}
-	if len(raw) == 0 && c.Adjustments.FareCents == nil {
-		return out, invalid("The original fare is missing. Set the reviewed subtotal.")
+	if (len(raw) == 0 || out.Fare.PendingEstimate) && c.Adjustments.FareCents == nil {
+		return out, invalid("No fare was calculated. Set the reviewed subtotal.")
 	}
 	if (review || len(raw) == 0 || c.Adjustments.HonorBookedMethod) && strings.TrimSpace(c.Adjustments.ReviewNote) == "" {
 		return out, invalid("Enter the reason for approving these billing terms.")
-	}
-	if len(raw) > 0 && json.Unmarshal(raw, &out.Fare) != nil {
-		return out, unavailable()
 	}
 	if current(ctx).Driver {
 		p, a := settings.Permissions, c.Adjustments
@@ -233,8 +234,11 @@ func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRid
 		if _, err := b.validate(); err != nil {
 			return a, err
 		}
-		a.fields = changedFields(before, b)
 		changed := dest != before.Destination || !sameStops(before.Stops, b.Stops)
+		if changed {
+			b.DistanceMeters, b.DurationMinutes = 0, 0
+		}
+		a.fields = changedFields(before, b)
 		data, _ = json.Marshal(b)
 		row = tx.QueryRowContext(ctx, `UPDATE rides SET booking=$2,review_fare=(review_fare OR $3),version=version+1,changed_at=now() WHERE id=$1 RETURNING id,version`, c.ID, data, changed)
 	default:

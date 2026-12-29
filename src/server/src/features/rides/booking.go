@@ -31,11 +31,31 @@ func (b *Booking) validate() (time.Time, error) {
 	g.LastName = strings.TrimSpace(g.LastName)
 	g.Phone = strings.TrimSpace(g.Phone)
 	g.Email = strings.TrimSpace(g.Email)
+	b.BookingAgent = strings.TrimSpace(b.BookingAgent)
+	if g.FirstName == "" || g.LastName == "" {
+		return time.Time{}, invalid("Enter the passenger name.")
+	}
+	count := len(digits.FindAllString(g.Phone, -1))
+	if g.Phone != "" && (!phone.MatchString(g.Phone) || count < 7 || count > 15) {
+		return time.Time{}, invalid("Enter a phone number with 7 to 15 digits.")
+	}
+	if b.EmailConsent && g.Email == "" {
+		return time.Time{}, invalid("Add an email address before confirming passenger email consent.")
+	}
+	if g.Email != "" {
+		address, err := mail.ParseAddress(g.Email)
+		if err != nil || address.Address != g.Email {
+			return time.Time{}, invalid("Enter a valid email or leave it blank.")
+		}
+	}
+	return b.validateTrip()
+}
+
+func (b *Booking) validateTrip() (time.Time, error) {
 	b.Pickup = strings.TrimSpace(b.Pickup)
 	b.Destination = strings.TrimSpace(b.Destination)
-	b.BookingAgent = strings.TrimSpace(b.BookingAgent)
-	if g.FirstName == "" || g.LastName == "" || b.Pickup == "" {
-		return time.Time{}, invalid("Enter the passenger name and pickup location.")
+	if b.Pickup == "" {
+		return time.Time{}, invalid("Enter a pickup location.")
 	}
 	for _, stop := range b.Stops {
 		if strings.TrimSpace(stop.Address) == "" {
@@ -54,19 +74,6 @@ func (b *Booking) validate() (time.Time, error) {
 		}
 		slices.Sort(b.LandmarkIDs)
 		b.LandmarkIDs = slices.Compact(b.LandmarkIDs)
-	}
-	count := len(digits.FindAllString(g.Phone, -1))
-	if g.Phone != "" && (!phone.MatchString(g.Phone) || count < 7 || count > 15) {
-		return time.Time{}, invalid("Enter a phone number with 7 to 15 digits.")
-	}
-	if b.EmailConsent && g.Email == "" {
-		return time.Time{}, invalid("Add an email address before confirming passenger email consent.")
-	}
-	if g.Email != "" {
-		address, err := mail.ParseAddress(g.Email)
-		if err != nil || address.Address != g.Email {
-			return time.Time{}, invalid("Enter a valid email or leave it blank.")
-		}
 	}
 	const layout = "2006-01-02T15:04"
 	at, err := time.ParseInLocation(layout, b.PickupLocal, fleetTime)
@@ -132,11 +139,24 @@ func (b Booking) fareRequest(at time.Time) core.FareRequest {
 	return core.FareRequest{GuestPhone: guestPhone, TripOptions: b.TripOptions, At: at, Passengers: b.Passengers, Payment: b.Payment, Service: b.Service, Coupon: b.Coupon, Destination: b.Destination != "", Rates: b.Rates}
 }
 
+// QuoteRequest also accepts older clients' complete bookings. Only a
+// coupon may use the optional contact, and only for a per-passenger limit.
+type QuoteRequest struct {
+	Booking
+	Guest *QuoteContact `json:"guest,omitempty"`
+}
+
+type QuoteContact struct {
+	Phone string `json:"phone,omitempty" maxLength:"32"`
+	// Ignore legacy name, email and reference fields on this read.
+	_ struct{} `json:"-" additionalProperties:"true"`
+}
+
 func (s *service) quote(ctx context.Context, in *struct {
-	Body   Booking
+	Body   QuoteRequest
 	RideID string `query:"rideId" maxLength:"32"`
 }) (*response[core.Fare], error) {
-	at, err := in.Body.validate()
+	at, err := in.Body.validateTrip()
 	if err != nil {
 		return nil, err
 	}
@@ -145,16 +165,54 @@ func (s *service) quote(ctx context.Context, in *struct {
 		return nil, unavailable()
 	}
 	defer tx.Rollback()
-	if err := in.Body.checkPhone(ctx, tx); err != nil {
-		return nil, err
-	}
 	request := in.Body.fareRequest(at)
+	request.QuoteOnly = true
+	if in.Body.Guest != nil && request.Coupon != "" {
+		request.GuestPhone = in.Body.Guest.Phone
+	}
 	request.RideID = in.RideID
 	fare, err := s.Estimate(ctx, tx, request)
 	if err != nil {
 		return nil, err
 	}
 	return result(fare), nil
+}
+
+// Apply an estimate only when pricing this itinerary. A note, driver change
+// or retry must never replace an agreed fare with a newer Maps result.
+func (c command) price(ctx context.Context, tx *sql.Tx, deps Dependencies, at time.Time) (core.Fare, error) {
+	b := c.Booking
+	q := b.fareRequest(at)
+	q.RideID, q.AllowPendingFare = c.ID, c.AllowPendingFare
+	if r := c.RouteEstimate; r != nil {
+		linked := func(id string, point *core.Point) bool {
+			return point != nil || r.Source == "google" && id != ""
+		}
+		if b.Destination == "" || !linked(b.PickupPlaceID, b.PickupPoint) ||
+			!linked(b.DestinationPlaceID, b.DestinationPoint) ||
+			slices.ContainsFunc(b.Stops, func(s core.Stop) bool { return !linked(s.PlaceID, s.Point) }) {
+			return core.Fare{}, invalid("Select all locations before using a driving estimate.")
+		}
+		if q.DistanceMeters == 0 {
+			q.DistanceMeters = r.DistanceMeters
+		}
+		if q.DurationMinutes == 0 {
+			q.DurationMinutes = r.DurationMinutes
+		}
+		if r.Source == "local" {
+			b.DistanceMeters, b.DurationMinutes = q.DistanceMeters, q.DurationMinutes
+		}
+	}
+	fare, err := deps.Estimate(ctx, tx, q)
+	if err != nil {
+		return fare, err
+	}
+	// Retain our charges and rate terms, not Google's route response.
+	// Local and dispatcher-entered measurements belong to the booking.
+	fare.RoutePriced = fare.Rates.Mode == "custom" &&
+		(fare.Rates.Distance > 0 && q.DistanceMeters != b.DistanceMeters || fare.Rates.Duration > 0 && q.DurationMinutes != b.DurationMinutes)
+	fare.DistanceMeters, fare.DurationMinutes = b.DistanceMeters, b.DurationMinutes
+	return fare, nil
 }
 
 func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies) (change, error) {
@@ -166,6 +224,7 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	var prior []byte
 	var fare core.Fare
 	var old Booking
+	var previous core.Fare
 	fresh := true
 	if c.Action == "updated" {
 		lock, lockErr := c.lock(ctx, tx, "")
@@ -182,6 +241,9 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		if tx.QueryRowContext(ctx, `SELECT booking,fare,stops_done FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior, &done) != nil || json.Unmarshal(raw, &old) != nil {
 			return a, unavailable()
 		}
+		if len(prior) > 0 && json.Unmarshal(prior, &previous) != nil {
+			return a, unavailable()
+		}
 		if len(c.Booking.Stops) < done {
 			return a, invalid("Keep an entry for each completed stop.")
 		}
@@ -195,7 +257,9 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		}
 		// Correcting the trip record cannot reopen billing, change a posted
 		// fare, redeem a coupon again or wake a former driver.
-		fresh = !a.historical && (old.PickupLocal != c.Booking.PickupLocal || !reflect.DeepEqual(old.fareRequest(at), c.Booking.fareRequest(at)) || len(prior) == 0)
+		fresh = !a.historical && (len(prior) == 0 || previous.PendingEstimate && c.RouteEstimate != nil ||
+			old.PickupLocal != c.Booking.PickupLocal || old.Pickup != c.Booking.Pickup || old.Destination != c.Booking.Destination ||
+			!reflect.DeepEqual(old.fareRequest(at), c.Booking.fareRequest(at)))
 	} else if err := c.Booking.checkCustomer(ctx, tx); err != nil {
 		return a, err
 	}
@@ -214,28 +278,36 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		}
 	}
 	if fresh {
-		request := c.Booking.fareRequest(at)
-		request.RideID = c.ID
-		fare, err = deps.Estimate(ctx, tx, request)
+		fare, err = c.price(ctx, tx, deps, at)
 		if err != nil {
 			return a, err
 		}
-		prior, _ = json.Marshal(fare)
-		c.Booking.ServiceID, c.Booking.Service = fare.ServiceID, fare.Service
-	}
-	if c.Driver != "" && !a.historical && (fresh || a.previous != c.Driver) {
-		var assigned core.Fare
-		if json.Unmarshal(prior, &assigned) != nil {
+		if fare.PendingEstimate {
+			// There is no monetary estimate yet. In particular, a report
+			// reading the stored total must not treat this as a free trip.
+			prior, err = json.Marshal(struct {
+				core.Fare
+				Charges *core.Charges `json:"charges,omitempty"`
+			}{Fare: fare})
+		} else {
+			prior, err = json.Marshal(fare)
+		}
+		if err != nil {
 			return a, unavailable()
 		}
-		if len(assigned.VehicleTypes)+len(assigned.Requirements) > 0 {
+		c.Booking.ServiceID, c.Booking.Service = fare.ServiceID, fare.Service
+	} else {
+		fare = previous
+	}
+	if c.Driver != "" && !a.historical && (fresh || a.previous != c.Driver) {
+		if len(fare.VehicleTypes)+len(fare.Requirements) > 0 {
 			var ok bool
 			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ride_drivers d JOIN fleet_members m ON m.id=d.id
     JOIN directory v ON v.id::text=coalesce(d.vehicle_id::text,m.preferences->>'vehicleId')
     WHERE d.id=$1 AND v.kind='vehicle' AND NOT v.archived AND v.data->>'status'='active'
     AND (v.data->>'capacity')::int>=$2
     AND (coalesce(cardinality($3::text[]),0)=0 OR v.data->>'vehicleType'=ANY($3::text[]))
-    AND coalesce(v.data->'features','[]'::jsonb) ?& coalesce($4::text[],'{}'::text[]))`, c.Driver, c.Booking.Passengers, assigned.VehicleTypes, assigned.Requirements).Scan(&ok); err != nil {
+    AND coalesce(v.data->'features','[]'::jsonb) ?& coalesce($4::text[],'{}'::text[]))`, c.Driver, c.Booking.Passengers, fare.VehicleTypes, fare.Requirements).Scan(&ok); err != nil {
 				return a, unavailable()
 			}
 			if !ok {
@@ -250,6 +322,9 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	a.assigned = c.Driver
 	if c.Action == "updated" {
 		a.fields = changedFields(old, *c.Booking)
+		if fresh && previous.PendingEstimate != fare.PendingEstimate {
+			a.fields = append(a.fields, "Fare estimate")
+		}
 		if a.previous != a.assigned {
 			a.fields = append(a.fields, "Driver")
 		}

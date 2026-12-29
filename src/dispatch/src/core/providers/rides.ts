@@ -1,6 +1,6 @@
 import type { createRideClient } from '../clients/rides.ts'
 import type { components } from '../generated/examples.d.ts'
-import { RideError, type Draft, type Revision, type Search } from '../models/rides.ts'
+import { RideError, type RideWrite, type Revision, type Search } from '../models/rides.ts'
 
 type Schema = components['schemas']
 type Reply<T> = Promise<{ response: Response; data?: T; error?: unknown }>
@@ -95,7 +95,7 @@ export function createRideProvider(client: ReturnType<typeof createRideClient>) 
       if (!Array.isArray(guests)) throw new RideError(0, 'Could not read passenger details.')
       return guests
     },
-    save(requestId: string, draft: Draft, current?: Revision) {
+    save(requestId: string, draft: RideWrite, current?: Revision) {
       const body = { requestId, ...draft }
       return current
         ? changed(

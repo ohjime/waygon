@@ -1,4 +1,4 @@
-import type { Board, Draft, Guest, Reservation, Revision, Search } from '../models/rides.ts'
+import type { Board, RideWrite, Guest, Reservation, Revision, Search } from '../models/rides.ts'
 import { withLegacyLandmarks } from '../models/places.ts'
 import type { createRideProvider } from '../providers/rides.ts'
 
@@ -25,12 +25,14 @@ export function createRideRepository(provider: ReturnType<typeof createRideProvi
     async guests(query: string): Promise<Guest[]> {
       return query.trim().length < 3 ? [] : provider.guests(query.trim())
     },
-    save(requestId: string, draft: Draft, current?: Revision): Promise<Revision> {
+    save(requestId: string, draft: RideWrite, current?: Revision): Promise<Revision> {
       return provider.save(
         requestId,
         {
           booking: draft.booking,
           driverId: draft.driverId,
+          ...(draft.routeEstimate ? { routeEstimate: draft.routeEstimate } : {}),
+          ...(draft.allowPendingFare ? { allowPendingFare: true } : {}),
           ...(draft.placePoints?.length ? { placePoints: draft.placePoints } : {}),
           ...(current ? {} : { intakeId: draft.intakeId }),
         },

@@ -1432,11 +1432,15 @@ export interface components {
             reference?: string;
         };
         CreateRide: {
+            /** @description If a required route estimate is missing, reserve the trip for Dispatch fare review. */
+            allowPendingFare?: boolean;
             booking: components["schemas"]["Booking"];
             driverId?: string;
             intakeId?: string;
             placePoints?: components["schemas"]["PlacePoint"][];
             requestId: string;
+            /** @description Automatic driving estimate. Explicit trip measurements take priority. */
+            routeEstimate?: components["schemas"]["DrivingEstimate"];
         };
         DeclineRequest: {
             confirm: boolean;
@@ -1542,6 +1546,14 @@ export interface components {
             /** Format: int64 */
             presenceVersion: number;
         };
+        DrivingEstimate: {
+            /** Format: int64 */
+            distanceMeters: number;
+            /** Format: int64 */
+            durationMinutes: number;
+            /** @enum {string} */
+            source: "google" | "local";
+        };
         EditableFee: {
             /** Format: int64 */
             amount: number;
@@ -1635,8 +1647,10 @@ export interface components {
             editableFees?: number[];
             /** Format: int64 */
             passengers: number;
+            pendingEstimate?: boolean;
             rates: components["schemas"]["Rates"];
             requirements?: string[];
+            routePriced?: boolean;
             service: string;
             serviceId: string;
             source: string;
@@ -2145,6 +2159,50 @@ export interface components {
             name: string;
             onDemandOnly?: boolean;
         };
+        QuoteContact: {
+            phone?: string;
+        } & {
+            [key: string]: unknown;
+        };
+        QuoteRequest: {
+            accountId?: string;
+            answers?: components["schemas"]["Answer"][];
+            /** @description Optional booking contact for Dispatch. Does not change the original bookedBy audit entry. */
+            bookingAgent?: string;
+            coupon?: string;
+            customerId?: string;
+            customerNotes?: string;
+            destination?: string;
+            destinationPlaceId?: string;
+            destinationPoint?: components["schemas"]["Point"];
+            /** Format: int64 */
+            distanceMeters?: number;
+            driverNotes?: string;
+            /** Format: int64 */
+            durationMinutes?: number;
+            /** @description Passenger authorized email notices for this booking. */
+            emailConsent?: boolean;
+            externalTripId?: string;
+            guest?: components["schemas"]["QuoteContact"];
+            hourly?: boolean;
+            internalNotes?: string;
+            /** @description Linked Google place IDs whose current business name and address are resolved when the trip opens. */
+            landmarkIds?: string[];
+            /** Format: int64 */
+            passengers: number;
+            /** @enum {string} */
+            payment: "External" | "Cash" | "Invoice";
+            pickup: string;
+            /** @description Edmonton local date and time, YYYY-MM-DDTHH:mm. */
+            pickupLocal: string;
+            pickupPlaceId?: string;
+            pickupPoint?: components["schemas"]["Point"];
+            rates?: components["schemas"]["Rates"];
+            service: string;
+            serviceId?: string;
+            stops?: components["schemas"]["Stop"][];
+            surcharges?: components["schemas"]["Surcharge"][];
+        };
         Rates: {
             /** Format: int64 */
             base: number;
@@ -2326,6 +2384,8 @@ export interface components {
             payment: string;
             /** @description The driver app has not yet acknowledged this change. */
             pending: boolean;
+            /** @description No booked total is available. Dispatch must review this fare. */
+            pendingEstimate?: boolean;
             pickup: string;
             /** Format: date-time */
             pickupAt: string;
@@ -2500,10 +2560,14 @@ export interface components {
             version: number;
         };
         UpdateRide: {
+            /** @description If a required route estimate is missing, reserve the trip for Dispatch fare review. */
+            allowPendingFare?: boolean;
             booking: components["schemas"]["Booking"];
             driverId?: string;
             placePoints?: components["schemas"]["PlacePoint"][];
             requestId: string;
+            /** @description Automatic driving estimate. Explicit trip measurements take priority. */
+            routeEstimate?: components["schemas"]["DrivingEstimate"];
             /** Format: int64 */
             version: number;
         };
@@ -3360,7 +3424,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Booking"];
+                "application/json": components["schemas"]["QuoteRequest"];
             };
         };
         responses: {
