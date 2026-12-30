@@ -210,6 +210,16 @@ func TestHostedPaymentsOnlySettleViaVerifiedLiveEvent(t *testing.T) {
 		}
 		hook("good", 204)
 		hook("good", 204)
+		verify := finance.VerifyCheckout{ID: entry.ID, Version: entry.Version, Live: live}
+		if live {
+			web.call(t, "POST", path+"/status", verify, 422)
+		} else {
+			fake.fail = errors.New("a verified result must not require another request")
+			got := read[finance.CheckoutState](t, web.call(t, "POST", path+"/status", verify, 200))
+			if got.State != "paid" {
+				t.Fatal("missing sandbox payment after webhook")
+			}
+		}
 		ledger := web.ledger(t)
 		if (ledger.Entries[0].SettledAt != nil) != live || (live && len(ledger.Events) != 2) {
 			t.Fatal("wrong payment state")
@@ -273,11 +283,19 @@ func TestRetryableCheckoutAndMissedWebhook(t *testing.T) {
 	}
 	check("open")
 	check("expired")
+	p.fail = errors.New("unexpected repeat lookup")
+	check("expired")
+	req.Request = create().Request
+	p.fail = core.ErrCheckoutRefused
+	web.call(t, "POST", checkoutPath, req, 422)
+	web.call(t, "POST", checkoutPath+"/status", verify, 422)
+	p.fail = nil
 	req.Request = create().Request
 	web.call(t, "POST", checkoutPath, req, 200)
 	if p.order.ID == uncertain {
 		t.Fatal("expired sandbox attempt prevented a new checkout")
 	}
+	check("paid")
 	check("paid")
 	if web.ledger(t).Entries[0].SettledAt != nil {
 		t.Fatal("sandbox settled a live ledger")

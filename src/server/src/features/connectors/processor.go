@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ohjime/waygon/src/server/src/core"
+	stripeapi "github.com/stripe/stripe-go/v87"
 )
 
 var customerPattern = regexp.MustCompile(`^cus_[A-Za-z0-9]{3,128}$`)
@@ -25,6 +26,7 @@ func (s stripe) read(ctx context.Context, path string, v any) error {
 		return invalidCheckout
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Key)
+	req.Header.Set("Stripe-Version", stripeapi.APIVersion)
 	res, err := httpClient.Do(req)
 	if err != nil {
 		return invalidCheckout
@@ -132,7 +134,7 @@ func (s stripe) create(ctx context.Context, endpoint, key string, params url.Val
 		return invalidCheckout
 	}
 	status, _, body := post(ctx, "https://api.stripe.com/v1/"+endpoint, "application/x-www-form-urlencoded", strings.NewReader(params.Encode()),
-		map[string]string{"Authorization": "Bearer " + s.Key, "Idempotency-Key": key})
+		s.postHeaders(key))
 	if status == 400 || status == 401 || status == 403 || status == 404 || status == 422 {
 		return core.ErrCheckoutRefused
 	}
@@ -168,7 +170,7 @@ func (s stripe) CardSession(ctx context.Context, customer, operation, action, re
 	case "add":
 		endpoint, object, host = "checkout/sessions", "checkout.session", "checkout.stripe.com"
 		form.Set("mode", "setup")
-		form.Set("payment_method_types[0]", "card")
+		form.Set("allowed_payment_method_types[0]", "card")
 		form.Set("success_url", returnURL)
 		form.Set("cancel_url", returnURL)
 		form.Set("currency", "cad")

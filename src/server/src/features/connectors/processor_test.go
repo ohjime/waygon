@@ -82,7 +82,7 @@ func TestStripeSetupDoesNotCharge(t *testing.T) {
 			}
 			return 200, `{"object":"customer","id":"cus_abc","livemode":false}`
 		case "/v1/checkout/sessions":
-			if form.Get("customer") != "cus_abc" || form.Get("mode") != "setup" || form.Get("payment_method_types[0]") != "card" {
+			if form.Get("customer") != "cus_abc" || form.Get("mode") != "setup" || form.Get("allowed_payment_method_types[0]") != "card" || form.Has("payment_method_types[0]") || r.Header.Get("Stripe-Version") != "2026-12-16.endive" {
 				t.Fatal("expected setup only")
 			}
 			if wrongHost {

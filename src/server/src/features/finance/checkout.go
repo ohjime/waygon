@@ -132,8 +132,19 @@ type CheckoutState struct {
 
 func (s service) verifyCheckout(ctx context.Context, in *struct{ Body VerifyCheckout }) (*core.Response[CheckoutState], error) {
 	b := in.Body
-	var session, order string
-	err := s.DB.QueryRowContext(ctx, `SELECT remote_id,id FROM hosted_payments WHERE ride_id=$1 AND version=$2 AND live=$3 AND state='open'`, b.ID, b.Version, b.Live).Scan(&session, &order)
+	// A sandbox event can arrive before the operator checks the result. Test
+	// events leave the ledger version unchanged. Only show the latest attempt,
+	// never an earlier success behind a failed or unfinished retry.
+	var session, order, stored string
+	err := s.DB.QueryRowContext(ctx, `SELECT coalesce(remote_id,''),id,state FROM hosted_payments
+ WHERE ride_id=$1 AND version=$2 AND live=$3 AND (NOT live OR state='open')
+ ORDER BY created_at DESC,id DESC LIMIT 1`, b.ID, b.Version, b.Live).Scan(&session, &order, &stored)
+	if err == nil && stored != "open" {
+		if !b.Live && session != "" && (stored == "paid" || stored == "expired") {
+			return core.Result(CheckoutState{stored}), nil
+		}
+		return nil, core.Invalid("The latest sandbox attempt has no verified checkout result.")
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, core.Invalid("There is no open link for this version. Review the provider dashboard if creation was interrupted.")
 	}

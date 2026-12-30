@@ -148,6 +148,9 @@ func TestSignedCheckout(t *testing.T) {
 	processor := stripe{Key: "rk_test_" + strings.Repeat("x", 22), SigningSecret: "whsec_" + strings.Repeat("x", 24)}
 	mockHTTP(t, func(r *http.Request, data []byte) (int, string) {
 		fields, _ := url.ParseQuery(string(data))
+		if r.Header.Get("Stripe-Version") != "2026-12-16.endive" || fields.Get("allowed_payment_method_types[0]") != "card" || fields.Has("payment_method_types[0]") {
+			t.Fatal("wrong Stripe checkout API contract")
+		}
 		if r.URL.Host != "api.stripe.com" || r.URL.Path != "/v1/checkout/sessions" || fields.Get("line_items[0][price_data][unit_amount]") != "1500" || r.Header.Get("Idempotency-Key") != "waygon-order" || fields.Get("client_reference_id") != "order" {
 			t.Fatal("wrong charge")
 		}

@@ -114,6 +114,7 @@ export function ChargeDialog({
   const [action, choose] = useState<AccountingAction>()
   const [checkout, chooseCheckout] = useState(false)
   const payments = events.filter((e) => e.rideId === r.id)
+  const liveCheckout = r.checkoutOpen || !!config?.livePayments
   const canPay =
     r.method === 'External' &&
     !r.settledAt &&
@@ -228,10 +229,10 @@ export function ChargeDialog({
                       disabled={status.locked || !!blocked}
                       onClick={() =>
                         void status.save(
-                          () => operations.verifyCheckout(r, r.checkoutOpen || !!config?.livePayments),
+                          () => operations.verifyCheckout(r, liveCheckout),
                           '',
                           (result) => {
-                            report('Provider checkout · ' + result.state)
+                            report((liveCheckout ? 'Provider checkout · ' : 'Simulated checkout · ') + result.state)
                             close()
                           },
                         )

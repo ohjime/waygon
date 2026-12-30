@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ohjime/waygon/src/server/src/core"
+	stripeapi "github.com/stripe/stripe-go/v87"
 	"github.com/stripe/stripe-go/v87/webhook"
 )
 
@@ -28,13 +29,22 @@ func (s stripe) ready() bool {
 
 var invalidCheckout = errors.New("could not verify checkout")
 
+// Keep both hosted checkout flows on the API contract of the pinned Stripe SDK.
+func (s stripe) postHeaders(key string) map[string]string {
+	return map[string]string{
+		"Authorization":   "Bearer " + s.Key,
+		"Idempotency-Key": key,
+		"Stripe-Version":  stripeapi.APIVersion,
+	}
+}
+
 func (s stripe) Start(ctx context.Context, order core.CheckoutOrder) (core.HostedPage, error) {
 	var page core.HostedPage
 	if !s.ready() || order.Amount < 50 || order.Amount > 99999999 || order.ID == "" {
 		return page, invalidCheckout
 	}
 	form := url.Values{
-		"mode": {"payment"}, "payment_method_types[0]": {"card"},
+		"mode": {"payment"}, "allowed_payment_method_types[0]": {"card"},
 		"line_items[0][price_data][currency]":           {"cad"},
 		"line_items[0][price_data][unit_amount]":        {strconv.Itoa(order.Amount)},
 		"line_items[0][price_data][product_data][name]": {"Transportation"},
@@ -42,7 +52,7 @@ func (s stripe) Start(ctx context.Context, order core.CheckoutOrder) (core.Hoste
 		"success_url": {order.ReturnURL}, "cancel_url": {order.ReturnURL},
 	}
 	code, _, body := post(ctx, "https://api.stripe.com/v1/checkout/sessions", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()),
-		map[string]string{"Authorization": "Bearer " + s.Key, "Idempotency-Key": "waygon-" + order.ID})
+		s.postHeaders("waygon-"+order.ID))
 	switch code {
 	case 400, 401, 402, 403, 404, 422:
 		return page, core.ErrCheckoutRefused
@@ -82,6 +92,7 @@ func (s stripe) Lookup(ctx context.Context, id string) (core.PaymentEvent, error
 		return core.PaymentEvent{}, invalidCheckout
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Key)
+	req.Header.Set("Stripe-Version", stripeapi.APIVersion)
 	res, err := httpClient.Do(req)
 	if err != nil {
 		return core.PaymentEvent{}, invalidCheckout
