@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Charge, AccountingAction, Ledger } from '../../core/repositories/operations.ts'
 import { Checkout } from './Checkout.tsx'
 import { CardPayment, cardMessage } from './CardPayment.tsx'
+import { CardLabel } from '../../core/ui/CardLabel.tsx'
 import { useDesk, useWrite, useData, Problem } from '../../core/ui/desk.tsx'
 import { cancelDialog } from '../../core/ui/Dialog.tsx'
 import { Amounts } from '../../core/ui/Amounts.tsx'
@@ -222,7 +223,7 @@ export function ChargeDialog({
             {canPay && r.credit && (
               <section className="desk-stack" aria-label="Saved card payment">
                 <h3>Saved card · Sandbox</h3>
-                {r.cardLabel && <b>{r.cardLabel}</b>}
+                {r.cardLabel && <b><CardLabel label={r.cardLabel} /></b>}
                 {r.creditLink === 'paid' ? <p role="status">{cardMessage('paid')}</p>
                   : r.cardState && <p role="status">{cardMessage(r.cardState)}</p>}
                 {!r.cardLabel ? <p>An administrator can review the selected card.</p>

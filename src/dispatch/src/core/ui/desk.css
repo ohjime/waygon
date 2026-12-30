@@ -519,7 +519,7 @@
   .desk-page > .desk-actions {
     padding: 8px 55px 8px 8px;
   }
-  .desk-heading h2 {
+  .desk-heading h2:not(.ow-reader) {
     width: 100%;
   }
   .desk-page .desk-toolbar input,

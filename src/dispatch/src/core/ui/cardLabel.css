@@ -1,0 +1,23 @@
+.saved-card-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.saved-card-label img {
+  width: 48px;
+  height: 31px;
+  object-fit: contain;
+  border: 1px solid #d7e0e4;
+  border-radius: 5px;
+  background: #fff;
+}
+.saved-card-label .card-digits {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

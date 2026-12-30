@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#102f3b">
+    <title>Back to Dispatch · Waygon</title>
+    <script nonce="{{.}}">
+      // A separate window or a split-screen browser may never refocus the
+      // previous tab. Send a refresh hint only, without card or session data.
+      try {
+        const tabs = new BroadcastChannel('waygon-stripe-return')
+        tabs.postMessage('refresh')
+        tabs.close()
+      } catch {
+        // When storage is restricted the original tab can still use focus.
+      }
+      // A browser can decline to close a tab opened manually. Keep the link
+      // below functional even when scripts are disabled or closing is blocked.
+      window.close()
+    </script>
+    <style nonce="{{.}}">
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        background: #102f3b;
+        color: #102f3b;
+        font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      main {
+        width: min(100%, 28rem);
+        padding: 32px;
+        background: #fff;
+        border-radius: 20px;
+        box-shadow: 0 16px 56px #071c2440;
+      }
+      .route { display: none; }
+      header, a { display: flex; align-items: center; gap: 10px; font-weight: 650; }
+      header { color: #086c59; }
+      h1 { margin: 24px 0 10px; font-size: 1.65rem; line-height: 1.2; letter-spacing: -.03em; }
+      p { margin: 0 0 24px; color: #516570; }
+      a {
+        justify-content: center;
+        min-height: 50px;
+        border-radius: 10px;
+        color: white;
+        background: #086c59;
+        text-decoration: none;
+      }
+      a:hover { background: #045445; }
+      a:focus-visible { outline: 3px solid #005a8d; outline-offset: 4px; }
+      @media (max-width: 36rem) {
+        main {
+          width: 100%;
+          align-self: end;
+          border-radius: 22px 22px 0 0;
+          padding: 28px 24px calc(24px + env(safe-area-inset-bottom));
+        }
+      }
+      @media (max-width: 36rem) and (min-height: 34rem) {
+        body { grid-template-rows: 1fr auto; }
+        .route { display: block; width: min(74vw, 290px); height: min(28dvh, 200px); }
+      }
+      @media (max-width: 36rem) and (prefers-reduced-motion: no-preference) {
+        main { animation: enter .22s ease-out; }
+        @keyframes enter { from { transform: translateY(24px); opacity: 0; } }
+      }
+    </style>
+  </head>
+  <body>
+    <svg class="route" aria-hidden="true" viewBox="0 0 280 192" fill="none">
+      <g stroke="#245362" stroke-width="2" stroke-linecap="round">
+        <path d="M32 43h107q7 0 12 5l62 62q5 5 12 5h35M13 83h80m-27-64v86m42-45v87m-75 1h169m-160-44v66m125-91v93M119 22v69m88 43v34"/>
+        <path d="m143 153 60-60m-182 32 60-60m16 95 43-43m46-96 57 57"/>
+      </g>
+      <path d="M66 83h28q14 0 14 14v37q0 14 14 14h32q12 0 20-8l43-43" stroke="#80e9ca" stroke-width="5" stroke-linecap="round"/>
+      <circle cx="66" cy="83" r="17" fill="#80e9ca" opacity=".16"/>
+      <circle cx="66" cy="83" r="8" fill="#102f3b" stroke="#80e9ca" stroke-width="4"/>
+      <path fill="#ffc477" fill-rule="evenodd" d="M217 99c-7-8-25-27-25-41a25 25 0 0 1 50 0c0 14-18 33-25 41Zm0-31a10 10 0 1 0 0-20 10 10 0 0 0 0 20Z"/>
+    </svg>
+    <main>
+      <header>
+        <svg aria-hidden="true" width="28" height="28" viewBox="0 0 32 32">
+          <rect width="32" height="32" rx="7" fill="currentColor"/>
+          <path fill="white" fill-rule="evenodd" d="M16 28S7 18 7 13a9 9 0 1 1 18 0c0 5-9 15-9 15Zm0-11a4 4 0 1 0 0-8 4 4 0 1 0 0 8Z"/>
+        </svg>
+        Waygon Dispatch
+      </header>
+      <h1>You can close this tab</h1>
+      <p>Check your card or payment status in Dispatch. If you have a booking in progress, switch to its original tab to keep your draft.</p>
+      <a href="/">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 12H4m7-7-7 7 7 7"/>
+        </svg>
+        Back to Dispatch
+      </a>
+    </main>
+  </body>
+</html>

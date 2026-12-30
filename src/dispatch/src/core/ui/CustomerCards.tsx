@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Entry, SavedCard } from '../repositories/operations.ts'
+import { CardLabel } from './CardLabel.tsx'
 import { Problem, useCommand, useData, useDesk } from './desk.tsx'
 import { Toggle } from './Forms.tsx'
 import { LoadError } from './Status.tsx'
@@ -28,6 +29,7 @@ export function CustomerCards({ entry, dirty, addOnly, selected, choose, preview
   const { operations, describe } = useDesk()
   const [consent, agree] = useState(false)
   const [link, show] = useState('')
+  const opened = useRef(false)
   const [editing, edit] = useState<string>()
   const [confirmed, confirm] = useState(false)
   const { value, error, pending, retry } = useData(
@@ -44,16 +46,32 @@ export function CustomerCards({ entry, dirty, addOnly, selected, choose, preview
   useEffect(() => {
     if (selected && !pending && !selection) choose?.()
   }, [selected, choose, pending, selection])
-  const booking = !!choose
   useEffect(() => {
-    if (!link || !booking) return
+    if (!link) return
+    // A tab switch before opening Stripe must not consume the setup link.
+    // Returning only re-reads saved cards. It never grants consent or pays.
     function returned() {
+      if (!opened.current || document.hidden) return
+      opened.current = false
       show('')
       retry()
     }
+    // Accept only a refresh hint in a visible tab which opened a Stripe link.
+    const returns = new BroadcastChannel('waygon-stripe-return')
+    returns.onmessage = ({ data }) => {
+      if (data === 'refresh') returned()
+    }
     window.addEventListener('focus', returned)
-    return () => window.removeEventListener('focus', returned)
-  }, [link, retry, booking])
+    window.addEventListener('pageshow', returned)
+    document.addEventListener('visibilitychange', returned)
+    return () => {
+      opened.current = false
+      returns.close()
+      window.removeEventListener('focus', returned)
+      window.removeEventListener('pageshow', returned)
+      document.removeEventListener('visibilitychange', returned)
+    }
+  }, [link, retry])
 
   function begin(action: 'add' | 'manage') {
     if ((addOnly && action !== 'add') || !available || !page || !consent || locked) return
@@ -109,7 +127,7 @@ export function CustomerCards({ entry, dirty, addOnly, selected, choose, preview
           {!addOnly && (page.cards?.length ? (
             <ul>
               {page.cards.map((card, i) => {
-                const label = card.brand + ' •••• ' + card.last4
+                const label = <CardLabel label={card.brand + ' •••• ' + card.last4} />
                 const active = !!card.authorization && !card.expired
                 const revoke = !!card.authorization
                 const editingThis = !!editing && card.choice === editing
@@ -157,10 +175,11 @@ export function CustomerCards({ entry, dirty, addOnly, selected, choose, preview
             <p>Save customer changes and reopen to continue.</p>
           ) : link ? (
             <p>
-              <a className="desk-link" href={link} target="_blank" rel="noopener noreferrer">
+              <a className="desk-link" href={link} target="_blank" rel="noopener noreferrer"
+                onClick={() => { opened.current = true }}>
                 Continue in Stripe ↗
               </a>{' '}
-              · Refresh cards when finished.
+              · Cards refresh when you return.
             </p>
           ) : !editing && (
             <>

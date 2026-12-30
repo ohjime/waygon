@@ -47,6 +47,51 @@ const act = async (p, url, method, trigger, status = 200) => {
   return response.json()
 }
 
+async function checkCardReturn(p, link, customer, base) {
+  // Intercept the new tab at context level, before its very first request.
+  const setupURL = 'https://checkout.stripe.com/example-test'
+  const simulatedForm = (route) => route.fulfill({
+    contentType: 'text/html',
+    body: '<a href="' + base + '/payment/return">Return from test form</a>',
+  })
+  assert.equal(await link.getAttribute('href'), setupURL)
+  await p.context().route(setupURL, simulatedForm)
+  try {
+    await p.evaluate(() => window.dispatchEvent(new Event('focus')))
+    assert.ok(await link.isVisible(), 'focus should not dismiss an unopened link')
+    const [stripe] = await Promise.all([p.context().waitForEvent('page'), link.click()])
+    const back = stripe.getByRole('link', { name: 'Return from test form' })
+    await back.waitFor()
+    assert.ok(await stripe.evaluate(() => !window.opener && !document.referrer))
+    await Promise.all([stripe.waitForEvent('close'), back.click({ noWaitAfter: true })])
+    await link.waitFor({ state: 'detached' })
+    await customer.getByRole('img', { name: 'Visa' }).waitFor()
+    await customer.getByRole('img', { name: 'Mastercard' }).waitFor()
+    for (const img of await customer.locator('.saved-card-label img').all()) {
+      await img.evaluate((element) => element.decode())
+      assert.equal(new URL(await img.evaluate((element) => element.src)).origin, base)
+    }
+    assert.ok(await button(customer, 'Add card').isDisabled())
+  } finally {
+    await p.context().unroute(setupURL, simulatedForm)
+  }
+
+  // A browser can refuse to close a manually opened tab.
+  const fallback = await p.context().newPage()
+  try {
+    await fallback.setViewportSize({ width: 360, height: 740 })
+    await fallback.addInitScript(() => { window.close = () => {} })
+    await fallback.goto(base + '/payment/return?next=https://example.invalid&status=paid')
+    const home = fallback.getByRole('link', { name: 'Back to Dispatch' })
+    assert.equal(await home.getAttribute('href'), '/')
+    assert.ok(await home.evaluate((el) => el.getBoundingClientRect().height >= 44))
+    await home.click()
+    assert.equal(fallback.url(), base + '/')
+  } finally {
+    await fallback.close()
+  }
+}
+
 async function checkProcessor(p, api, goto) {
   const view = api + 'billing/processor?*'
   const cards = api + 'billing/cards'
@@ -66,17 +111,21 @@ async function checkProcessor(p, api, goto) {
   assert.ok(await archive.evaluate((el) => document.activeElement === el))
   await assertSheet(customer)
   await button(customer, 'Close').click()
+  let cardReads = 0
   const fake = (route) => {
     const q = new URL(route.request().url()).searchParams
     const mode = q.get('view')
     const shared = { enabled: true, live: false }
     if (mode === 'cards') {
       assert.ok(q.get('customer'))
+      cardReads++
       return route.fulfill({
         json: {
           ...shared,
           linked: true,
-          cards: [{ brand: 'Sample card', last4: '1234', month: 5, year: 2030, funding: 'credit' }],
+          cards: cardReads === 1
+            ? [{ brand: 'Sample card', last4: '1234' }]
+            : [{ brand: 'visa', last4: '4242' }, { brand: 'mastercard', last4: '4444' }],
         },
       })
     }
@@ -112,7 +161,8 @@ async function checkProcessor(p, api, goto) {
   await customer.getByLabel(/The customer authorizes/).check()
   await button(customer, 'Add card').click()
   const link = customer.getByRole('link', { name: /Continue in Stripe/ })
-  assert.equal(await link.getAttribute('href'), 'https://checkout.stripe.com/example-test')
+  await checkCardReturn(p, link, customer, new URL(api).origin)
+  assert.equal(cardReads, 2)
   assert.equal(attempts, 1)
   await button(customer, 'Close').click()
   await goto('settings/banking')

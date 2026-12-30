@@ -28,10 +28,7 @@ func (s service) registerCheckout(api huma.API, mux *http.ServeMux) {
 	huma.Post(api, "/api/dispatch/billing/checkout", s.checkout)
 	huma.Post(api, "/api/dispatch/billing/checkout/status", s.verifyCheckout)
 	mux.HandleFunc("POST /api/hooks/stripe", s.webhook)
-	mux.HandleFunc("GET /payment/return", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		io.WriteString(w, "You can close this page. Dispatch confirms payment status with the payment provider.")
-	})
+	mux.HandleFunc("GET /payment/return", paymentReturn)
 }
 
 func (s service) checkout(ctx context.Context, in *struct{ Body CheckoutRequest }) (*core.Response[PaymentLink], error) {
