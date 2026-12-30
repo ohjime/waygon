@@ -47,8 +47,9 @@ test('only open jobs move at Edmonton midnight, including across both daylight s
   const empty = createShift(createRepositories('mock').rides).snapshot()
   const example = { id: 'R1', version: 1, service: 'Van', passengers: 2, pickup: 'Plaza' }
   for (const [day, zone] of [
-    ['2026-07-11', '-06:00'],
-    ['2026-12-30', '-07:00'],
+    // Historical dates exercise both offsets across platform time-zone releases.
+    ['2025-07-11', '-06:00'],
+    ['2025-12-30', '-07:00'],
   ]) {
     const job = { ...example, pickupAt: day + 'T00:00:00' + zone }
     const at = Date.parse(job.pickupAt)

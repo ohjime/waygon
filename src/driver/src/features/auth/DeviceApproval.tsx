@@ -56,6 +56,19 @@ export function DeviceApproval({ mode, auth, device, onSuccess, finish }: Props)
     let timer: ReturnType<typeof setTimeout>
     let generation = 0
 
+    function stop() {
+      active = false
+      clearTimeout(timer)
+      arm.current = null
+      const sheet = browser.current
+      browser.current = null
+      try {
+        sheet?.dismiss()
+      } catch {
+        // The OS may already have closed the window. Approval comes from Go.
+      }
+    }
+
     // A native wake and a resumed JS timer can arrive together. Only one of
     // them may consume a polling slot, including after a slow-down response.
     function schedule() {
@@ -79,7 +92,12 @@ export function DeviceApproval({ mode, auth, device, onSuccess, finish }: Props)
       try {
         const result = Date.now() >= deadline ? 'expired' : await auth.poll()
         if (!active) return
-        if (result === 'complete') return onSuccess()
+        if (result === 'complete') {
+          // A Custom Tab can pause the host's next render. Close it now,
+          // before waiting for Home to mount or the challenge to unmount.
+          stop()
+          return onSuccess()
+        }
         if (result !== 'waiting' && result !== 'slowDown') {
           finish(result === 'wrongRole'
             ? 'Use a Driver account to sign in.'
@@ -112,13 +130,8 @@ export function DeviceApproval({ mode, auth, device, onSuccess, finish }: Props)
       if (active) present()
     })
     return () => {
-      active = false
-      clearTimeout(timer)
+      stop()
       listener.remove()
-      arm.current = null
-      const sheet = browser.current
-      browser.current = null
-      sheet?.dismiss()
     }
   }, [auth, device, finish, onSuccess, present])
 

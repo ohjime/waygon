@@ -78,6 +78,7 @@ function afterChange(ride: Ride, change?: ChangeTrip): Ride[] {
   if (change?.action !== 'update') return []
   const destination = change.destination.trim()
   const moved = ride.destination !== destination
+  const itineraryChanged = moved || JSON.stringify(ride.stops ?? []) !== JSON.stringify(change.stops)
   return [
     {
       ...ride,
@@ -85,9 +86,11 @@ function afterChange(ride: Ride, change?: ChangeTrip): Ride[] {
       destination,
       driverNotes: change.notes,
       stops: change.stops,
-      localPins: moved || JSON.stringify(ride.stops ?? []) !== JSON.stringify(change.stops)
-        ? ride.localPins?.filter(p => p.index === 0) : ride.localPins,
-      reviewFare: ride.reviewFare || moved || JSON.stringify(ride.stops ?? []) !== JSON.stringify(change.stops),
+      localPins: itineraryChanged ? ride.localPins?.filter(p => p.index === 0) : ride.localPins,
+      reviewFare: ride.reviewFare || itineraryChanged,
+      // A confirmed edit can outlive its follow-up read on a weak connection.
+      // Do not display the previous itinerary's estimates during that gap.
+      ...(itineraryChanged ? { distanceMeters: 0, durationMinutes: 0 } : {}),
       ...(moved ? { destinationPoint: undefined, destinationPlaceId: undefined } : {}),
     },
   ]

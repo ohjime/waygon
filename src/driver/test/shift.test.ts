@@ -578,6 +578,8 @@ test('confirmed changes survive a lost refresh and the next offline step carries
     version: 2,
     driverNotes: 'Side ramp',
     destination: 'South entrance',
+    distanceMeters: 0,
+    durationMinutes: 0,
     reviewFare: true,
   })
   await shift.advance(shift.snapshot().mine[0])

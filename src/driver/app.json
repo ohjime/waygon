@@ -3,7 +3,7 @@
     "name": "Waygon Driver",
     "slug": "waygon-driver",
     "icon": "./assets/icon.png",
-    "version": "0.4.2",
+    "version": "0.4.3",
     "platforms": ["ios", "android"],
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#fbfcfb",
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "com.openwagon.mobile",
-      "versionCode": 6,
+      "versionCode": 7,
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive.png",

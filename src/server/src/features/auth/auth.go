@@ -115,6 +115,9 @@ func New(db *sql.DB, cfg Config) (*Service, error) {
 		dispatch:     registration("dispatch", "dispatch-admin", AdminRole),
 		driver:       registration("driver", "driver", DriverRole)}
 	s.dispatch.RedirectURL = cfg.DispatchOrigin + "/auth/callback"
+	// Approved Driver devices can outlast the browser SSO session. The
+	// offline grant stays encrypted on this server and is never sent to JS.
+	s.driver.Scopes = append(s.driver.Scopes, "offline_access")
 	return s, nil
 }
 
@@ -126,7 +129,7 @@ func (s *Service) Register(mux *http.ServeMux, allow func(context.Context, *sql.
 	mux.HandleFunc("POST /api/auth/device/poll", s.pollDevice)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/auth/session", func(w http.ResponseWriter, r *http.Request) {
-		user, err := s.Current(r)
+		user, err := s.current(r, w)
 		switch {
 		case err == nil:
 			reply(w, map[string]User{"user": user})

@@ -13,7 +13,9 @@ async function local(t, handler) {
 
 test('Metro forwards only authorized app routes with a scoped session', async (t) => {
   const log = []
+  const activity = []
   const port = await local(t, (req, res) => {
+    if (req.headers['waygon-driver-activity']) activity.push([req.url, req.headers['waygon-driver-activity']])
     log.push([req.method, req.url, req.headers.cookie, req.headers.authorization])
     if (req.url === '/api/auth/device') {
       res.setHeader('Set-Cookie', 'waygon_device=challenge; Path=/; HttpOnly; SameSite=Lax')
@@ -67,7 +69,8 @@ test('Metro forwards only authorized app routes with a scoped session', async (t
     'waygon_device=; Path=/api; Max-Age=0; HttpOnly',
     'waygon_session=demo; Path=/api; HttpOnly; SameSite=Lax',
   ])
-  const session = { ...headers, cookie: 'other=1; waygon_session=demo; ignore=2', authorization: 'ignored' }
+  const session = { ...headers, cookie: 'other=1; waygon_session=demo; ignore=2', authorization: 'ignored',
+    'Waygon-Driver-Activity': 'foreground' }
   const upgraded = { ...session, cookie: 'unrelated=legacy; ' + session.cookie }
   assert.equal((await fetch(base + '/api/auth/session', { headers: upgraded })).status, 200)
   assert.equal((await fetch(base + '/api/examples/nearby', { headers: session })).status, 200)
@@ -93,6 +96,7 @@ test('Metro forwards only authorized app routes with a scoped session', async (t
   }
   const logout = await fetch(base + '/api/auth/logout', { ...post, headers: session })
   assert.equal(logout.status, 204)
+  assert.deepEqual(activity, [['/api/auth/session', 'foreground']])
   assert.equal(logout.headers.get('set-cookie'), 'waygon_session=; Max-Age=0; HttpOnly; Path=/api')
   assert.deepEqual(log, [
     ['POST', '/api/auth/device', undefined, undefined],

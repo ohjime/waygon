@@ -29,6 +29,8 @@ type testIssuer struct {
 	origin, key, role, client, nonce, challenge string
 	badNonce, badAudience, expired, wrongIssuer bool
 	exchanges, refreshes, logouts               atomic.Int64
+	revocations                                 atomic.Int64
+	noOffline                                   bool
 	lifetime                                    time.Duration
 	refreshGate                                 chan struct{}
 	noKeys                                      atomic.Bool
@@ -57,6 +59,9 @@ func newIssuer(t *testing.T) *testIssuer {
 		json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, Use: "sig", Algorithm: "RS256"}}})
 	})
 	mux.HandleFunc("POST "+base+"auth/device", func(w http.ResponseWriter, r *http.Request) {
+		if r.FormValue("client_id") != "driver" || r.FormValue("scope") != "openid profile offline_access" {
+			t.Error("expected Driver-only offline approval")
+		}
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{"verification_uri": i.origin + "/realms/waygon/device", "user_code": "SAMPLE", "device_code": "device", "expires_in": 60, "interval": 5})
 	})
@@ -113,7 +118,19 @@ func newIssuer(t *testing.T) *testIssuer {
 			w.WriteHeader(500)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"id_token": token, "access_token": "access", "refresh_token": "opaque", "expires_in": 300, "token_type": "Bearer"})
+		scope := "openid profile"
+		if i.client == "driver" && !i.noOffline {
+			scope += " offline_access"
+		}
+		json.NewEncoder(w).Encode(map[string]any{"id_token": token, "access_token": "access", "refresh_token": "opaque", "expires_in": 300, "token_type": "Bearer", "scope": scope})
+	})
+	mux.HandleFunc("POST "+base+"revoke", func(w http.ResponseWriter, r *http.Request) {
+		if i.client != "driver" || r.FormValue("client_id") != "driver" || r.FormValue("token_type_hint") != "refresh_token" ||
+			r.FormValue("token") != "opaque" || r.URL.RawQuery != "" {
+			t.Error("invalid Driver revocation")
+		}
+		i.revocations.Add(1)
+		w.WriteHeader(http.StatusOK)
 	})
 	mux.HandleFunc("POST "+base+"logout", func(w http.ResponseWriter, r *http.Request) {
 		if r.FormValue("id_token_hint") == "" || r.URL.RawQuery != "" {
@@ -168,6 +185,9 @@ func (i *testIssuer) begin(t *testing.T, client *http.Client, base string) strin
 		t.Fatal(err)
 	}
 	q := location.Query()
+	if strings.Contains(q.Get("scope"), "offline_access") {
+		t.Fatal("Dispatch requested Driver-only access")
+	}
 	i.nonce = q.Get("nonce")
 	i.challenge = q.Get("code_challenge")
 	if q.Get("nonce") == "" || q.Get("state") == "" || q.Get("code_challenge_method") != "S256" || q.Get("client_id") != "dispatch" || q.Get("redirect_uri") != "http://127.0.0.1:8190/auth/callback" {
@@ -192,6 +212,121 @@ func (i *testIssuer) authenticate(t *testing.T, client *http.Client, base string
 	return nil
 }
 
+func foreground(t *testing.T, c *http.Client, base string, want int) *http.Cookie {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, base+"/api/auth/session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Waygon-Driver-Activity", "foreground")
+	res, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != want {
+		t.Fatalf("foreground got %d want %d", res.StatusCode, want)
+	}
+	for _, cookie := range res.Cookies() {
+		if cookie.Name == "waygon_session" && cookie.MaxAge > 0 {
+			return cookie
+		}
+	}
+	return nil
+}
+
+func TestDriverSessionInactivity(t *testing.T) {
+	db := testDatabase(t)
+	i := newIssuer(t)
+	i.client, i.role, i.username = "driver", "driver", "driver"
+	i.lifetime = 10 * time.Second // Force a silent token refresh on the first read.
+	s := httptest.NewServer(testApp(t, db, i, false))
+	defer func() { s.Close() }()
+	c := s.Client()
+	c.Jar, _ = cookiejar.New(nil)
+	const week = 7 * 24 * 60 * 60
+	approve := func() *http.Cookie {
+		t.Helper()
+		callHTTP(t, c, "POST", s.URL+"/api/auth/device", 200)
+		res := callHTTP(t, c, "POST", s.URL+"/api/auth/device/poll", 200)
+		for _, cookie := range res.Cookies() {
+			if cookie.Name == "waygon_session" && cookie.HttpOnly && cookie.MaxAge == week {
+				return cookie
+			}
+		}
+		t.Fatal("Driver approval did not set a one-week session")
+		return nil
+	}
+	deadline := func() int64 {
+		var end int64
+		if err := db.QueryRow("SELECT expires_at FROM waygon_sessions").Scan(&end); err != nil {
+			t.Fatal(err)
+		}
+		return end
+	}
+	setDeadline := func(end int64) {
+		if _, err := db.Exec("UPDATE waygon_sessions SET expires_at=$1", end); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := approve()
+	if remaining := deadline() - time.Now().Unix(); remaining < week-3 || remaining > week {
+		t.Fatal("wrong initial server-side lifetime")
+	}
+	almostIdle := time.Now().Add(time.Hour).Unix()
+	setDeadline(almostIdle)
+	// A process restart and a normal authenticated work read refresh the
+	// short Keycloak token but do not count as foreground user activity.
+	s.Close()
+	s = httptest.NewServer(testApp(t, db, i, false))
+	callHTTP(t, c, "GET", s.URL+"/api/auth/session", 200)
+	callHTTP(t, c, "GET", s.URL+workPath, 200)
+	if deadline() != almostIdle || i.refreshes.Load() != 1 {
+		t.Fatal("passive requests extended the deadline or lost token renewal")
+	}
+	for range 2 {
+		setDeadline(almostIdle)
+		fresh := foreground(t, c, s.URL, 200)
+		if fresh == nil || !fresh.HttpOnly || fresh.Value != first.Value || fresh.MaxAge != week {
+			t.Fatal("foreground check did not renew the protected cookie")
+		}
+		if remaining := deadline() - time.Now().Unix(); remaining < week-3 || remaining > week {
+			t.Fatal("foreground check did not renew the server deadline")
+		}
+	}
+	setDeadline(time.Now().Unix())
+	if foreground(t, c, s.URL, 401) != nil || deadline() > time.Now().Unix() {
+		t.Fatal("expired session revived")
+	}
+	callHTTP(t, c, "GET", s.URL+workPath, 401)
+	approve()
+	callHTTP(t, c, "POST", s.URL+"/api/auth/logout", 204)
+	if i.revocations.Load() != 1 || i.logouts.Load() != 1 {
+		t.Fatal("Driver logout must retire offline and browser access")
+	}
+	foreground(t, c, s.URL, 401)
+}
+
+func TestDriverWithoutOfflineGrantRetainsShortSession(t *testing.T) {
+	db := testDatabase(t)
+	i := newIssuer(t)
+	i.client, i.role, i.username, i.noOffline = "driver", "driver", "driver", true
+	s := httptest.NewServer(testApp(t, db, i, false))
+	defer s.Close()
+	c := s.Client()
+	c.Jar, _ = cookiejar.New(nil)
+	callHTTP(t, c, "POST", s.URL+"/api/auth/device", 200)
+	res := callHTTP(t, c, "POST", s.URL+"/api/auth/device/poll", 200)
+	for _, cookie := range res.Cookies() {
+		if cookie.Name == "waygon_session" && cookie.MaxAge != 8*60*60 {
+			t.Fatal("unapproved offline access")
+		}
+	}
+	if foreground(t, c, s.URL, 200) != nil {
+		t.Fatal("ordinary grant gained a rolling lifetime")
+	}
+}
+
 func TestDispatchSession(t *testing.T) {
 	db := testDatabase(t)
 	i := newIssuer(t)
@@ -212,6 +347,12 @@ func TestDispatchSession(t *testing.T) {
 		t.Fatal("bad state or replay reached token exchange")
 	}
 	old := i.authenticate(t, c, s.URL)
+	if old.MaxAge != 8*60*60 {
+		t.Fatal("Dispatch lifetime changed")
+	}
+	if cookie := foreground(t, c, s.URL, 200); cookie != nil {
+		t.Fatal("Driver app header extended a Dispatch session")
+	}
 	s.Close()
 	s = httptest.NewServer(testApp(t, db, i, false))
 	get("/api/auth/session", 200)

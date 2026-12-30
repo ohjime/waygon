@@ -126,6 +126,23 @@ test('backgrounding the permission sheet never causes a second request after den
   expect(Location.watchPositionAsync).not.toHaveBeenCalled()
 })
 
+test('resuming an active shift counts as foreground use while work and presence reads stay passive', async () => {
+  const move = appState()
+  const server = await signedIn()
+  const send = jest.fn(async (path: string, options: RequestInit) => server(path, options))
+  await render(<App startMode="local" connect={(mode) => createRepositories(mode, send)} />)
+  await press('Go online')
+  await screen.findByText('Northview Centre')
+  await move('background')
+  await move('active')
+  const sessions = send.mock.calls.filter(([path]) => path === '/api/auth/session')
+  expect(sessions).toHaveLength(2)
+  expect(sessions[1][1].headers).toEqual({ 'Waygon-Driver-Activity': 'foreground' })
+  const work = send.mock.calls.filter(([path]) => path.startsWith('/api/driver/'))
+  expect(work.length).toBeGreaterThan(0)
+  for (const [, options] of work) expect(options.headers ?? {}).not.toHaveProperty('Waygon-Driver-Activity')
+})
+
 test('returning to the foreground during startup does not mount another session gate', async () => {
   const move = appState()
   const release = signal()

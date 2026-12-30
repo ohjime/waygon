@@ -18,7 +18,7 @@ Change the selection on the sign-in screen. Open **Settings** and sign out to sw
 
 ## Sign in
 
-**Production** opens the Waygon sign-in page over Driver. Sign in with your Driver account and choose **Approve**. Only approve a request you started. Driver checks the result with Go, dismisses the window and confirms your session before opening Home. If you dismiss it early, **Continue sign-in** reopens the same request. **Cancel** stops checking it.
+**Production** opens the Waygon sign-in page over Driver. Sign in with your Driver account and choose **Approve**. Only approve a request you started. Driver dismisses the sign-in sheet immediately when Go confirms approval. Home opens after a second check of the session cookie. If you dismiss it early, **Continue sign-in** reopens the same request. **Cancel** stops checking it.
 
 The [Android module](modules/waygon-sign-in/) requests an [ephemeral Custom Tab](https://developer.chrome.com/docs/android/custom-tabs/guide-ephemeral-tab) at 82% of the app window height. The browser controls the [sheet size](https://developer.chrome.com/docs/android/custom-tabs/guide-partial-custom-tabs) and may use the full screen. Android Expo Go and browsers without ephemeral support show manual approval instructions. Use a private tab or another device in that case. On iOS, [Expo WebBrowser](https://docs.expo.dev/versions/latest/sdk/webbrowser/) requests an ephemeral system authentication session.
 
@@ -26,7 +26,9 @@ The [Android module](modules/waygon-sign-in/) requests an [ephemeral Custom Tab]
 
 [DeviceApproval](src/features/auth/DeviceApproval.tsx) polls at the interval from Go, backs off on network failures and slow-down responses, and stops on cancellation, expiry or a mode change. Only Keycloak receives the password. The production app accepts the verification page at `auth.waygon.dev`. The app stores its own HTTP-only Waygon session cookie separately from the approval window.
 
-A shift refresh validates your session. Off shift, returning to the foreground also checks it. Activity on Home can trigger another check after five minutes. A temporary network or presence database failure leaves an open session in place, with a retry on later use. The server silently renews short-lived credentials for a valid session. A revoked login still denies access. Keycloak's idle timeout is 30 minutes and Waygon requires a fresh sign-in after eight hours. The app sends no background keep-alives to bypass those limits.
+With an approved device, sign in again after seven consecutive days without using Driver. Opening or resuming Driver checks the session. On or off shift, interacting with Home after five minutes can renew the window. An unattended phone stays idle even if the app receives a notification, refreshes assignments or reports a position. Signing out, clearing app data or losing access can end the session earlier. The previous short session may require one new approval after upgrading.
+
+When Keycloak grants [offline access](https://www.keycloak.org/docs/latest/server_admin/index.html#_offline-access), only the server holds the encrypted refresh grant. A temporary network failure allows a retry. Going offline ends availability and keeps the login.
 
 ## Ride board and appearance
 

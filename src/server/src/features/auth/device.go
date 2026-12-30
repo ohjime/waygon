@@ -7,6 +7,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -74,6 +75,7 @@ func (s *Service) pollDevice(w http.ResponseWriter, r *http.Request) {
 		Error        string `json:"error"`
 		IDToken      string `json:"id_token"`
 		RefreshToken string `json:"refresh_token"`
+		Scope        string `json:"scope"`
 	}
 	if res.StatusCode >= 500 || json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&token) != nil {
 		unavailable(w)
@@ -94,6 +96,10 @@ func (s *Service) pollDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	t := (&oauth2.Token{RefreshToken: token.RefreshToken}).WithExtra(map[string]any{"id_token": token.IDToken})
 	g, err := s.driver.verify(r.Context(), t, "")
+	g.Offline = slices.Contains(strings.Fields(token.Scope), "offline_access")
+	if g.Offline && err != nil {
+		s.revokeDriver(r.Context(), token.RefreshToken)
+	}
 	if errors.Is(err, verificationUnavailable) {
 		unavailable(w)
 		return
@@ -104,6 +110,9 @@ func (s *Service) pollDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.issue(w, r, g); err != nil {
+		if g.Offline {
+			s.revokeDriver(r.Context(), g.Refresh)
+		}
 		if errors.Is(err, ErrDisabled) {
 			s.endSSO(r.Context(), g.IDToken)
 			http.Error(w, "account unavailable", http.StatusForbidden)

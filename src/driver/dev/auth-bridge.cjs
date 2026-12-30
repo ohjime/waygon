@@ -39,6 +39,8 @@ function authBridge(next, port) {
       return res.writeHead(415).end()
 
     const headers = { 'Content-Type': 'application/json' }
+    if (req.url === '/api/auth/session' && req.headers['waygon-driver-activity'] === 'foreground')
+      headers['Waygon-Driver-Activity'] = 'foreground'
     const cookies = req.headers.cookie
       ?.split(/;\s*/)
       .filter((value) => /^waygon_(session|device)=[\w-]+$/.test(value))

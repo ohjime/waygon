@@ -4,7 +4,7 @@
 
 ## Access and API
 
-[Auth](src/features/auth/) verifies the signed identity, issuer, audience, client, expiry and role. Login state binds the callback to a verifier and nonce. The API stores a digest of a random session ID and an encrypted Keycloak grant. Renewal locks only that session. The maximum application session lifetime is eight hours. [App](src/app/api.go) checks the session and role before it gives a verified actor to Rides. The subject stays private.
+[Auth](src/features/auth/) verifies the signed identity, issuer, audience, client, expiry and role. Login state binds the callback to a verifier and nonce. The API stores a digest of a random session ID and an encrypted Keycloak grant. Renewal locks only that session. Dispatch retains an eight-hour maximum. A newly approved Driver session with Keycloak `offline_access` expires after seven days of inactivity. Only a successful Driver `GET /api/auth/session` with `Waygon-Driver-Activity: foreground` renews both the opaque cookie and its database deadline. Background requests never renew the window. Logout removes the session, ends browser SSO and requests [revocation of the offline grant](https://www.keycloak.org/securing-apps/oidc-layers#token-revocation-endpoint). Existing ordinary grants keep their shorter lifetime. [App](src/app/api.go) checks the session and role before it gives a verified actor to Rides. The subject stays private.
 
 | Caller | Method and route | Successful result |
 | --- | --- | --- |

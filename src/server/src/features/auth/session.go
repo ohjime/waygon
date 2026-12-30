@@ -18,6 +18,7 @@ import (
 )
 
 const sessionLife = 8 * time.Hour
+const driverIdle = 7 * 24 * time.Hour
 
 // Do not read or modify the prototype's password hashes or session table.
 func Prepare(db *sql.DB) error {
@@ -32,6 +33,7 @@ type grant struct {
 	User                      User
 	Subject, IDToken, Refresh string
 	RenewAt                   int64
+	Offline                   bool
 }
 
 var verificationUnavailable = errors.New("identity signing keys unavailable")
@@ -105,6 +107,10 @@ func (s *Service) issue(w http.ResponseWriter, r *http.Request, g grant) error {
 	token := rand.Text() + rand.Text()
 	key := digest(token)
 	now := time.Now()
+	life := sessionLife
+	if g.User.Role == DriverRole && g.Offline {
+		life = driverIdle
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -122,19 +128,23 @@ func (s *Service) issue(w http.ResponseWriter, r *http.Request, g grant) error {
 	if _, err = tx.ExecContext(ctx, "DELETE FROM waygon_sessions WHERE digest=$1 OR expires_at<=$2", s.key(r), now.Unix()); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, "INSERT INTO waygon_sessions(digest,expires_at,sealed_grant) VALUES($1,$2,$3)", key, now.Add(sessionLife).Unix(), s.protect(g, key)); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO waygon_sessions(digest,expires_at,sealed_grant) VALUES($1,$2,$3)", key, now.Add(life).Unix(), s.protect(g, key)); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	s.cookie(w, "session", token, int(sessionLife.Seconds()))
+	s.cookie(w, "session", token, int(life.Seconds()))
 	return nil
 }
 
 // SessionDigest binds delivery registrations to the current opaque cookie.
 func (s *Service) SessionDigest(r *http.Request) []byte { return s.key(r) }
 func (s *Service) Current(r *http.Request) (User, error) {
+	return s.current(r, nil)
+}
+
+func (s *Service) current(r *http.Request, sessionResponse http.ResponseWriter) (User, error) {
 	key := s.key(r)
 	if key == nil {
 		return User{}, sql.ErrNoRows
@@ -161,10 +171,33 @@ func (s *Service) Current(r *http.Request) (User, error) {
 			return User{}, ErrDisabled
 		}
 	}
+	user := g.User
 	if g.RenewAt <= time.Now().Unix() {
-		return s.renew(ctx, key)
+		user, err = s.renew(ctx, key)
+		if err != nil {
+			return User{}, err
+		}
 	}
-	return g.User, nil
+	// Only a successful foreground session check by an approved Driver
+	// slides the window. Heartbeats, work, streams and push use Current.
+	if sessionResponse != nil && r.Method == http.MethodGet && r.Header.Get("Waygon-Driver-Activity") == "foreground" &&
+		g.Offline && user.Role == DriverRole {
+		cookie, err := r.Cookie(s.cookieName("session"))
+		if err != nil {
+			return User{}, sql.ErrNoRows
+		}
+		now := time.Now()
+		var renewed bool
+		// Recheck the deadline after a slow refresh. No expired or removed
+		// session can be revived by a concurrent foreground request.
+		err = s.db.QueryRowContext(ctx, `UPDATE waygon_sessions SET expires_at=greatest(expires_at,$3)
+			WHERE digest=$1 AND expires_at>$2 RETURNING true`, key, now.Unix(), now.Add(driverIdle).Unix()).Scan(&renewed)
+		if err != nil {
+			return User{}, err
+		}
+		s.cookie(sessionResponse, "session", cookie.Value, int(driverIdle.Seconds()))
+	}
+	return user, nil
 }
 
 // Revoke runs only on the infrequent suspension of a staff account. The
@@ -279,7 +312,8 @@ func (s *Service) exchange(ctx context.Context, key []byte) (User, error) {
 		}
 		return User{}, sql.ErrNoRows
 	}
-	// Only rotate the grant that we actually read. A logout or absolute expiry
+	next.Offline = g.Offline
+	// Only rotate the grant that we actually read. A logout or idle expiry
 	// wins, even when the identity provider successfully returned a new token.
 	var updated bool
 	err = s.db.QueryRowContext(ctx, `UPDATE waygon_sessions SET sealed_grant=$1 WHERE digest=$2 AND sealed_grant=$3 AND expires_at>$4 RETURNING true`,
@@ -293,6 +327,25 @@ func (s *Service) exchange(ctx context.Context, key []byte) (User, error) {
 func (s *Service) Active(r *http.Request) bool {
 	_, err := s.Current(r)
 	return err == nil
+}
+
+// Browser logout alone does not revoke a Keycloak offline refresh grant.
+func (s *Service) revokeDriver(ctx context.Context, refresh string) bool {
+	if refresh == "" {
+		return false
+	}
+	form := url.Values{"client_id": {s.driver.ClientID}, "token_type_hint": {"refresh_token"}, "token": {refresh}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.config.KeycloakOrigin+protocol+"/revoke", strings.NewReader(form.Encode()))
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := s.http.Do(req)
+	if err != nil {
+		return false
+	}
+	defer res.Body.Close()
+	return res.StatusCode == http.StatusOK
 }
 
 // RP-initiated logout via POST keeps the ID token out of client URLs and logs.
@@ -330,7 +383,11 @@ func (s *Service) logout(w http.ResponseWriter, r *http.Request) {
 	s.cookie(w, "session", "", -1)
 	if err == nil {
 		g, err := s.unprotect(data, key)
-		if err != nil || !s.endSSO(r.Context(), g.IDToken) {
+		ended := err == nil && s.endSSO(r.Context(), g.IDToken)
+		if err == nil && g.User.Role == DriverRole && g.Offline {
+			ended = s.revokeDriver(r.Context(), g.Refresh) && ended
+		}
+		if !ended {
 			// The app session is already gone. Tell the UI that the SSO session may still exist.
 			reply(w, map[string]bool{"ssoEnded": false})
 			return

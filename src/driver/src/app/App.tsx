@@ -46,7 +46,7 @@ function SessionGate({
   useEffect(() => {
     if (session !== 'checking') return
     let active = true
-    auth.session().then((next) => {
+    auth.session(AppState.currentState === 'active').then((next) => {
       if (!active) return
       if (next !== 'signedIn') shift.reset()
       const missing = confirming.current && next === 'signedOut'
@@ -68,9 +68,8 @@ function SessionGate({
     setSession('expired')
   }, [shift])
 
-  // An online shift already revalidates its session with every refresh. When
-  // off shift, recheck on use so an active driver isn't counted as idle. No
-  // timer keeps an unattended phone signed in.
+  // Foreground use renews the idle window on or off shift. Location, work
+  // polling and background notifications never count as user activity.
   const interaction = useRef<(() => void) | null>(null)
   useEffect(() => {
     if (session !== 'signedIn') return
@@ -81,9 +80,9 @@ function SessionGate({
     let next = Date.now() + interval
     async function verify() {
       const state = shift.snapshot()
-      if (!foreground || signingOut.current || state.active || state.busy || checking) return
+      if (!foreground || signingOut.current || (!state.active && state.busy) || checking) return
       checking = true
-      const result = await auth.session()
+      const result = await auth.session(true)
       checking = false
       if (!active || signingOut.current) return
       if (result === 'signedOut') expire()

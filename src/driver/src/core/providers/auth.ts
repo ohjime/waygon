@@ -5,8 +5,11 @@ const post = { method: 'POST', headers: { 'Content-Type': 'application/json' }, 
 
 export function createAuthProvider(send: Send, mode: Mode) {
   return {
-    async identity() {
-      const response = await send('/api/auth/session', { method: 'GET' })
+    async identity(foreground = false) {
+      const response = await send('/api/auth/session', {
+        method: 'GET',
+        headers: foreground ? { 'Waygon-Driver-Activity': 'foreground' } : undefined,
+      })
       if (response.status === 401 || response.status === 403) return null
       if (!response.ok) throw new Error('Session unavailable')
       const { user } = await response.json()

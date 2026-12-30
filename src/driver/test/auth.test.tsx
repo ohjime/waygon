@@ -1,5 +1,5 @@
 import { act, render, fireEvent, screen } from '@testing-library/react-native'
-import { Linking, Platform } from 'react-native'
+import { AppState, Linking, Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
 import * as browser from 'expo-web-browser'
 import { button } from './driverUI'
@@ -7,6 +7,7 @@ import { mockPolicy } from '../src/core/clients/mockRides'
 import { App } from '../src/app/App'
 import { createRepositories, initialMode } from '../src/app/bootstrap'
 import { createNativeClient } from '../src/core/clients/http'
+import { DeviceApproval } from '../src/features/auth/DeviceApproval'
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default)
 jest.mock('expo-constants', () => ({ expoConfig: { hostUri: '192.0.2.10:8081' } }))
@@ -24,7 +25,9 @@ const device = {
   verificationURL: 'https://auth.waygon.dev/realms/waygon/device',
 }
 
+const initialAppState = AppState.currentState
 afterEach(() => {
+  Object.assign(AppState, { currentState: initialAppState })
   jest.useRealTimers()
   jest.clearAllMocks()
   jest.restoreAllMocks()
@@ -59,7 +62,7 @@ test('mock sign-in and trips work offline, including after a failed Local connec
   expect(await screen.findByText('Open mock driver')).toBeTruthy()
   expect(network).toHaveBeenCalledTimes(1)
   expect(network).toHaveBeenCalledWith('http://192.0.2.10:8081/api/auth/session',
-    expect.objectContaining({ credentials: 'include', headers: { 'X-Waygon': 'expo-go' } }))
+    expect.objectContaining({ credentials: 'include', headers: expect.objectContaining({ 'X-Waygon': 'expo-go' }) }))
 })
 
 test('production uses the HTTPS API directly and never sends Metro headers', async () => {
@@ -108,6 +111,34 @@ test('private iOS approval opens once, dismisses on API confirmation and allows 
   expect(client.mock.calls[2][1].body).toEqual('{}')
 })
 
+test('Android approval dismisses the sheet before the success handler even if the screen stays mounted', async () => {
+  jest.useFakeTimers()
+  jest.replaceProperty(Platform, 'OS', 'android')
+  const order: string[] = []
+  const native = {
+    open: jest.fn(() => new Promise<boolean>(() => {})),
+    dismiss: jest.fn(async () => { order.push('dismiss') }),
+    wakeAfter: jest.fn(() => new Promise<void>(() => {})),
+  }
+  jest.mocked(requireOptionalNativeModule).mockReturnValue(native)
+  const send = jest.fn().mockResolvedValueOnce(new Response(null, { status: 202 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify(identity), { status: 200 }))
+  const { auth } = createRepositories('production', send)
+  const finish = jest.fn()
+  const mounted = await render(<DeviceApproval mode="production" auth={auth} device={device}
+    onSuccess={() => order.push('confirmed')} finish={finish} />)
+  await act(async () => { await jest.advanceTimersByTimeAsync(2000) })
+  expect(send).toHaveBeenCalledTimes(2)
+  expect(order).toEqual([])
+  await act(async () => { await jest.advanceTimersByTimeAsync(10000) })
+  expect(order).toEqual(['dismiss', 'confirmed'])
+  expect(finish).not.toHaveBeenCalled()
+  expect(send).toHaveBeenCalledTimes(3)
+  await mounted.unmount()
+  expect(native.dismiss).toHaveBeenCalledTimes(1)
+})
+
 test('Android private tab can finish while the activity timer is paused, without duplicate polls', async () => {
   jest.useFakeTimers()
   jest.replaceProperty(Platform, 'OS', 'android')
@@ -128,6 +159,7 @@ test('Android private tab can finish while the activity timer is paused, without
   jest.setSystemTime(Date.now() + 1000)
   await act(async () => { wake[0]() })
   expect(polls()).toBe(1)
+  expect(native.dismiss).not.toHaveBeenCalled()
   expect(native.wakeAfter).toHaveBeenLastCalledWith(6000)
   await act(async () => { await jest.advanceTimersByTimeAsync(5999) })
   expect(polls()).toBe(1)
@@ -283,16 +315,19 @@ test('challenge deadline closes the sheet without polling an expired request', a
 
 test('off-shift use periodically validates the session, without any idle polling or logout on an outage', async () => {
   jest.useFakeTimers()
+  Object.assign(AppState, { currentState: 'active' })
   const client = await show(200, 200, 503, 403)
   const useHome = () => fireEvent(screen.getByText('Go online'), 'touchStart')
   await screen.findByText('Go online')
   await useHome()
   expect(client).toHaveBeenCalledTimes(1)
+  expect(client.mock.calls[0][1].headers).toEqual({ 'Waygon-Driver-Activity': 'foreground' })
   await act(async () => { await jest.advanceTimersByTimeAsync(6 * 60_000) })
   expect(client).toHaveBeenCalledTimes(1)
   await useHome()
   await useHome()
   expect(client).toHaveBeenCalledTimes(2)
+  expect(client.mock.calls[1][1].headers).toEqual({ 'Waygon-Driver-Activity': 'foreground' })
   await act(async () => { await jest.advanceTimersByTimeAsync(5 * 60_000) })
   await useHome()
   expect(client).toHaveBeenCalledTimes(3)
@@ -303,4 +338,15 @@ test('off-shift use periodically validates the session, without any idle polling
   expect(screen.queryByText('Go online')).toBeNull()
   expect(screen.getByText(/Your session ended/)).toBeTruthy()
   expect(screen.getByText('Sign in')).toBeTruthy()
+})
+
+test('a background launch and idle timers do not renew the driver session', async () => {
+  jest.useFakeTimers()
+  Object.assign(AppState, { currentState: 'background' })
+  const client = await show(200)
+  await screen.findByText('Go online')
+  expect(client.mock.calls[0][1].headers).toBeUndefined()
+  await act(async () => { await jest.advanceTimersByTimeAsync(6 * 60_000) })
+  await fireEvent(screen.getByText('Go online'), 'touchStart')
+  expect(client).toHaveBeenCalledTimes(1)
 })

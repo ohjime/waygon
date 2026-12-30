@@ -230,10 +230,14 @@ def publish(sdk):
              "Download **waygon-driver.apk** on your phone and install it over the existing app. "
              "Keep the existing app installed to preserve any unsent trip updates.\n\n"
              "Tap **Sign in** and use your Waygon Driver account in the private sign-in window. "
-             "Choose **Approve** to return to Driver. If your browser lacks private sign-in support, "
+             "Choose **Approve**. Driver closes the sheet when the server confirms sign-in. "
+             "If your browser lacks private sign-in support, "
              "follow the on-screen instructions in a private tab or on another device. "
              "Only approve a sign-in you started.\n\n"
-             "This build connects directly to production over HTTPS and rechecks your session during active use.\n\n"
+             "You may need to sign in once after updating. An approved device stays signed in across shifts "
+             "and asks you to sign in again after seven days of inactivity. Signing out or losing access "
+             "can end the session earlier. Background updates do not extend it.\n\n"
+             "This build connects directly to production over HTTPS.\n\n"
              f"APK SHA-256\n\n`{digest}`\n")
     subprocess.run(["gh", "release", "create", TAG, "--repo", REPO, "--target", head,
                     "--title", "Waygon Driver " + VERSION, "--notes", notes, "--latest",

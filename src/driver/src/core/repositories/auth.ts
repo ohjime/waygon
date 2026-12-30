@@ -3,9 +3,9 @@ import type { createAuthProvider } from '../providers/auth'
 
 export function createAuthRepository(provider: ReturnType<typeof createAuthProvider>) {
   return {
-    async session(): Promise<Session> {
+    async session(foreground = false): Promise<Session> {
       try {
-        const user = await provider.identity()
+        const user = await provider.identity(foreground)
         return user?.role === 'Driver' ? 'signedIn' : 'signedOut'
       } catch {
         return 'unavailable'
