@@ -10,6 +10,25 @@ jest.mock('expo-location', () => ({
   getCurrentPositionAsync: jest.fn(),
 }))
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }))
+jest.mock('react-native-maps', () => {
+  const React = require('react')
+  const { View } = require('react-native')
+  const camera = { fitToCoordinates: jest.fn(), setCamera: jest.fn(), mounted: jest.fn(), removed: jest.fn() }
+  return {
+    __esModule: true,
+    camera,
+    PROVIDER_GOOGLE: 'google',
+    default: React.forwardRef(function MapView(props, ref) {
+      React.useImperativeHandle(ref, () => camera, [])
+      React.useEffect(() => {
+        camera.mounted()
+        return () => camera.removed()
+      }, [])
+      return React.createElement(View, { ...props, testID: 'native-map' })
+    }),
+    Marker: (props) => React.createElement(View, { ...props, testID: 'native-' + props.identifier }),
+  }
+})
 jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn(async () => {}) }))
 jest.mock('expo-glass-effect', () => ({
   isGlassEffectAPIAvailable: () => false,

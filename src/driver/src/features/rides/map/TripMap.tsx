@@ -17,6 +17,7 @@ import { Floating, Icon, IconButton } from '../../../core/ui/Navigation'
 import { Sheet } from '../../../core/ui/controls'
 import { useStyles } from '../../../core/ui/styles'
 import { LocalMap } from './LocalMap'
+import { NativeMap } from './NativeMap'
 import type { MapPosition } from './usePosition'
 
 function MyLocation({ position, compact }: { position: MapPosition; compact: boolean }) {
@@ -53,20 +54,33 @@ type Props = {
   station?: Stop
   target: string
   previewPoint?: Point
+  nativePoint?: Point
+  partial: boolean
   viewPin: () => void
   navigate: () => void
 }
 
-export function TripMap({ ride, station, target, previewPoint: point, navigate, viewPin, position }: Props) {
+export function TripMap({
+  ride,
+  station,
+  target,
+  previewPoint: point,
+  nativePoint,
+  partial,
+  navigate,
+  viewPin,
+  position,
+}: Props) {
   const { palette: c } = useTheme()
   const styles = useStyles()
   const { width, height, fontScale } = useWindowDimensions()
   const [dismissed, dismiss] = useState('')
   const [reading, read] = useState(false)
   const [inset, measure] = useState(76)
-  const mapped = !!point
-  const short = height / fontScale < 500
+  const mapped = !!(nativePoint || point)
+  const short = partial || height / fontScale < 500
   const compact = width / fontScale < 365
+  const iconsOnly = short || (!!nativePoint && compact)
   const notes = ride.driverNotes.trim()
   return (
     <View style={[styles.grow, { backgroundColor: c.soft }]}>
@@ -89,8 +103,23 @@ export function TripMap({ ride, station, target, previewPoint: point, navigate, 
       )}
       {mapped ? (
         <View style={styles.grow}>
-          <LocalMap progress={ride.progress} point={point} driver={position.fix} target={target} bottom={inset} />
-          <View style={[s.navigate, short && { flexDirection: 'row' }]} pointerEvents="box-none">
+          {nativePoint ? (
+            <NativeMap point={nativePoint} driver={position.fix} target={target} placeId={station?.placeId} />
+          ) : (
+            point && (
+              <LocalMap
+                progress={ride.progress}
+                point={point}
+                driver={position.fix}
+                target={target}
+                bottom={inset}
+              />
+            )
+          )}
+          <View
+            style={[s.navigate, (short || !!nativePoint) && { flexDirection: 'row' }]}
+            pointerEvents="box-none"
+          >
             <Floating interactive>
               <Pressable
                 accessibilityRole="button"
@@ -99,10 +128,15 @@ export function TripMap({ ride, station, target, previewPoint: point, navigate, 
                 style={s.button}
               >
                 <Icon name="directions" size={21} color={c.primary} />
-                {!short && <Text style={styles.tag}>Start route</Text>}
+                {!iconsOnly && <Text style={styles.tag}>Start route</Text>}
               </Pressable>
             </Floating>
-            {short && !!notes && (
+            {!!nativePoint && !!station?.placeId && (
+              <Floating interactive>
+                <IconButton name="pin" label="View pin in Google Maps" onPress={viewPin} color={c.primary} />
+              </Floating>
+            )}
+            {short && !partial && !!notes && (
               <Floating interactive>
                 <IconButton
                   name="notes"
@@ -112,7 +146,7 @@ export function TripMap({ ride, station, target, previewPoint: point, navigate, 
                 />
               </Floating>
             )}
-            {!position.fix && <MyLocation position={position} compact={short} />}
+            {!position.fix && <MyLocation position={position} compact={short || !!nativePoint} />}
           </View>
         </View>
       ) : (
@@ -148,32 +182,34 @@ export function TripMap({ ride, station, target, previewPoint: point, navigate, 
           )}
         </ScrollView>
       )}
-      <View
-        pointerEvents="none"
-        style={[mapped && s.overlay, { paddingBottom: 30 }]}
-        onLayout={(event) => measure(Math.ceil(event.nativeEvent.layout.height) + 5)}
-      >
-        <View style={s.chips}>
-          <Floating>
-            <View style={[s.metric, short && { paddingVertical: 6, paddingHorizontal: 10 }]}>
-              <Icon name="clock" size={15} color={c.primary} />
-              {width / fontScale > 250 && <Text style={styles.label}>Pickup</Text>}
-              <Text style={styles.tag}>{pickupTime(ride.pickupAt)}</Text>
-            </View>
-          </Floating>
-          {ride.distanceMeters > 0 && (
+      {!(nativePoint && short) && (
+        <View
+          pointerEvents="none"
+          style={nativePoint ? s.mapTimes : [mapped && s.overlay, { paddingBottom: 30 }]}
+          onLayout={(event) => measure(Math.ceil(event.nativeEvent.layout.height) + 5)}
+        >
+          <View style={s.chips}>
             <Floating>
               <View style={[s.metric, short && { paddingVertical: 6, paddingHorizontal: 10 }]}>
-                <Icon name="route" size={16} color={c.muted} />
-                <Text style={styles.tag}>{(ride.distanceMeters / 1000).toFixed(1)} km</Text>
-                {!compact && ride.durationMinutes > 0 && (
-                  <Text style={styles.label}>{ride.durationMinutes} min</Text>
-                )}
+                <Icon name="clock" size={15} color={c.primary} />
+                {width / fontScale > 250 && <Text style={styles.label}>Pickup</Text>}
+                <Text style={styles.tag}>{pickupTime(ride.pickupAt)}</Text>
               </View>
             </Floating>
-          )}
+            {ride.distanceMeters > 0 && (
+              <Floating>
+                <View style={[s.metric, short && { paddingVertical: 6, paddingHorizontal: 10 }]}>
+                  <Icon name="route" size={16} color={c.muted} />
+                  <Text style={styles.tag}>{(ride.distanceMeters / 1000).toFixed(1)} km</Text>
+                  {!compact && ride.durationMinutes > 0 && (
+                    <Text style={styles.label}>{ride.durationMinutes} min</Text>
+                  )}
+                </View>
+              </Floating>
+            )}
+          </View>
         </View>
-      </View>
+      )}
       {reading && (
         <Sheet title="Notes from Dispatch" onClose={() => read(false)}>
           <Text selectable style={styles.text}>
@@ -212,6 +248,7 @@ const s = StyleSheet.create({
     paddingHorizontal: 15,
   },
   overlay: { position: 'absolute', bottom: 0, left: 0, right: 0 },
+  mapTimes: { paddingVertical: 8 },
   chips: {
     flexDirection: 'row',
     gap: 8,

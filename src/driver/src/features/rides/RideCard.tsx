@@ -1,8 +1,14 @@
 import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { dial, navigate, viewGooglePin } from '../../core/clients/actions'
-import { allowedToClose, telephone, type Permissions, type Profile } from '../../core/models/driver'
-import { locationLabel, nextStop, type Job, type Ride, type Stage } from '../../core/models/rides'
+import {
+  allowedToClose,
+  telephone,
+  type Permissions,
+  type Point,
+  type Profile,
+} from '../../core/models/driver'
+import { locationLabel, type Job, type Ride, type RideTarget, type Stage } from '../../core/models/rides'
 import type { DriverRepository } from '../../core/repositories/driver'
 import { useTheme } from '../../core/ui/Appearance'
 import { Action, Link, Problem, Sheet } from '../../core/ui/controls'
@@ -46,6 +52,8 @@ type Props = {
   p: Permissions
   mock: boolean
   position: MapPosition
+  leg?: RideTarget
+  nativePoint?: Point
 }
 type Panel = 'messages' | 'billing' | Kind
 
@@ -96,7 +104,7 @@ function OpenJob({ item, shift, confirmed, p, back, busy, connected, error, reco
 
 export function RideCard(props: Props) {
   if (!('progress' in props.item)) return <OpenJob {...props} />
-  return <Assigned {...props} ride={props.item} />
+  return props.leg ? <Assigned {...props} ride={props.item} leg={props.leg} /> : null
 }
 
 function Assigned({
@@ -118,7 +126,9 @@ function Assigned({
   back,
   error,
   position,
-}: Props & { ride: Ride }) {
+  leg: target,
+  nativePoint,
+}: Props & { ride: Ride; leg: RideTarget }) {
   const styles = useStyles()
   const { palette: c } = useTheme()
   const { height } = useWindowDimensions()
@@ -126,7 +136,6 @@ function Assigned({
   const [warning, warn] = useState('')
   const completed = ride.progress === 'completed'
   const onlineOnly = recording || blocked || busy || !connected || pending || needsRefresh
-  const target = nextStop(ride)
   const canClose = allowedToClose(ride, p)
   const stop = allowed(ride, p, 'stop')
   const close = () => show(undefined)
@@ -145,7 +154,11 @@ function Assigned({
   }
   const goTo = () => {
     const station = target.station
-    if (station) open(() => navigate(station, 'google'))
+    if (!station) return
+    // A linked stop may also carry an older independent coordinate. Start
+    // route follows the selected place just like View pin, even in that case.
+    const { address, placeId } = station
+    open(() => navigate(placeId ? { address, placeId } : station, 'google'))
   }
   const viewPin = () => {
     const station = target.station
@@ -190,7 +203,18 @@ function Assigned({
         connected={connected}
         messages={() => show('messages')}
         call={!completed && telephone(ride.phone) ? () => open(() => dial(ride.phone)) : undefined}
-        background={<TripMap position={position} ride={ride} {...target} navigate={goTo} viewPin={viewPin} />}
+        nativeMap={!!nativePoint}
+        background={(partial) => (
+          <TripMap
+            position={position}
+            ride={ride}
+            {...target}
+            nativePoint={nativePoint}
+            partial={partial}
+            navigate={goTo}
+            viewPin={viewPin}
+          />
+        )}
       >
         {info}
       </RideDrawer>

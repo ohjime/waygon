@@ -244,7 +244,10 @@ func TestImportedPinAndDriverMapProjection(t *testing.T) {
 	}
 	job := work.Mine[0]
 	if job.ID != id || job.PickupPoint != nil || job.PickupPlaceID != b.Booking.PickupPlaceID || job.ImportedDestinationHint != nil || len(job.Stops) != 1 || job.Stops[0].Point != nil || job.DestinationPoint == nil || *job.DestinationPoint != *b.Booking.DestinationPoint {
-		t.Fatal("Driver should have the selected ID and original Dispatch pin only")
+		t.Fatal("the independent pin and the selected ID must stay separate")
+	}
+	if len(job.GooglePlacePoints) != 1 || job.GooglePlacePoints[0].PlaceID != b.Booking.PickupPlaceID || job.GooglePlacePoints[0].Point != b.PlacePoints[0].Point {
+		t.Fatal("the selected Google pickup must use its own temporary point")
 	}
 	checkImportCount(t, db, "rides WHERE booking ? 'localPins' OR booking ? 'destinationPoint' AND import_data IS NOT NULL", 0)
 }
@@ -317,7 +320,7 @@ func TestReturnTripHintForOneRiderOnly(t *testing.T) {
 	var seen int
 	for _, job := range work.Mine {
 		r := web.details(t, job.ID)
-		if job.DestinationPoint != nil || r.Booking.DestinationPoint != nil {
+		if job.DestinationPoint != nil || r.Booking.DestinationPoint != nil || len(job.GooglePlacePoints) != 0 {
 			t.Fatal("a historical estimate cannot become a booking coordinate")
 		}
 		if r.Booking.Guest.FirstName == "Alex" {

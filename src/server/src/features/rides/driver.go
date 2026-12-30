@@ -240,11 +240,15 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
 			return nil, unavailable()
 		}
 		hints := destinationHints{}
+		var points placePointQuery
 		for i := range out.Mine {
 			m := &out.Mine[i]
 			hints.add(m.ID, m.Destination, m.DestinationPlaceID, m.DestinationPoint, &m.ImportedDestinationHint)
+			if m.Progress != "completed" && m.Progress != "canceled" {
+				points.add(m.ID, linkedPlaces(m.PickupPlaceID, m.Stops, m.Destination, m.DestinationPlaceID), &m.GooglePlacePoints)
+			}
 		}
-		if hints.resolve(ctx, tx) != nil {
+		if points.read(ctx, tx) != nil || hints.resolve(ctx, tx) != nil {
 			return nil, unavailable()
 		}
 		p := out.Permissions

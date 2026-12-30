@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { assertCentered, assertSheet, checkDirectorySheets, openDrawer } from './sheets.mjs'
-import { checkMaps } from './maps.mjs'
+import { checkMaps, drawTestZone, installMapFixture } from './maps.mjs'
 import {
   checkBill,
   checkEditors,
@@ -248,22 +248,11 @@ async function checkPricing(p, api, goto) {
   await goto('pricing/zones')
   await button(p, 'Add Zone').click()
   await p.getByLabel('Name', { exact: true }).fill('Test District')
-  await button(p, 'Draw New Shape').click()
-  const canvas = p.locator('.zone-map canvas')
-  await canvas.waitFor()
-  const bounds = await canvas.boundingBox()
-  for (const [x, y] of [
-    [0.3, 0.3],
-    [0.6, 0.3],
-    [0.55, 0.65],
-    [0.3, 0.3],
-  ]) {
-    await canvas.click({ position: { x: bounds.width * x, y: bounds.height * y } })
-  }
+  await drawTestZone(p)
   await button(p, 'Edit Shape 1').click()
   await button(p, 'Undo point').click()
   assert.equal(await button(p, 'Done Drawing').isDisabled(), true)
-  await canvas.click({ position: { x: bounds.width * 0.5, y: bounds.height * 0.6 } })
+  await p.evaluate(() => window.calls.tap(53.53, -113.5))
   await button(p, 'Done Drawing').click()
   if (process.env.WAYGON_POSTAL_CHECK === '1') {
     await button(p, 'Enter Postal Code').click()
@@ -284,7 +273,7 @@ async function checkPricing(p, api, goto) {
   await p.setViewportSize({ width: 390, height: 844 })
   await button(p, 'Test District').click()
   await button(p, 'Edit Shape 1').waitFor()
-  assert.ok((await canvas.boundingBox()).height > 250)
+  assert.ok((await p.locator('.zone-map .zone-google').boundingBox()).height > 250)
   await button(p, 'Back').click()
   await p.setViewportSize({ width: 1280, height: 820 })
   await goto('pricing/serviceLevels')
@@ -405,15 +394,10 @@ export async function checkPlatform(context, base) {
   )
 
   await checkMaps(context, base)
-  // The disposable test fleet has no Google key. Verify the default and
-  // explicitly enable development maps before exercising local zone editing.
   await goto('settings/integrations')
-  const maps = p.getByRole('combobox', { name: /Map and address search/ })
-  assert.equal(await maps.inputValue(), 'google')
-  await maps.selectOption('local')
-  await act(p, api + 'settings', 'PUT', () => button(p, 'Save changes').click())
-  await p.reload()
-  assert.equal(await maps.inputValue(), 'local')
+  await p.getByText(/Google Maps is disabled on this server/).waitFor()
+  assert.equal(await p.getByRole('combobox', { name: /Map and address search/ }).count(), 0)
+  assert.equal(await button(p, 'Preview Google Maps').count(), 0)
   await checkDirectorySheets(p, goto, api)
   await goto('customers')
   await button(p, '+ Add Customer').click()
@@ -445,7 +429,12 @@ export async function checkPlatform(context, base) {
   await button(p, 'Back').or(button(p, '‹ Back')).first().click()
   await button(p, 'Standard shuttle').waitFor()
   await checkEditors(p, level.id)
+  // Simulate only the Google SDK and key. Save and reload actual test-fleet zones.
+  await installMapFixture(p, base)
+  await p.reload()
   await checkPricing(p, api, goto)
+  await p.unroute(api + 'maps')
+  await p.reload()
   await goto('settings/company')
   const company = p.getByLabel('Company name', { exact: true })
   const name = await company.inputValue()

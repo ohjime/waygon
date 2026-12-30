@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { AppState, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native'
+import Constants from 'expo-constants'
+import { AppState, Platform, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native'
 import type { DriverRepository } from '../../core/repositories/driver'
 import type { Profile } from '../../core/models/driver'
 import { useTheme } from '../../core/ui/Appearance'
@@ -40,7 +41,10 @@ export function Rides({ shift, mock, onExpired, repository, profile, settings, u
   useEffect(() => {
     const listener = AppState.addEventListener('change', (value) => {
       setForeground(value === 'active')
-      if (value === 'active') void shift.refresh()
+      if (value === 'active') {
+        shift.expirePlaces()
+        void shift.refresh()
+      }
     })
     return () => listener.remove()
   }, [shift])
@@ -72,7 +76,20 @@ export function Rides({ shift, mock, onExpired, repository, profile, settings, u
       : undefined
   if (selected && !item && state.saving !== selected.id) view(undefined)
   const target = assigned && nextStop(assigned)
-  const location = usePosition(shift, active && !state.ending, foreground, !!target?.previewPoint)
+  // Expo Go on Android supplies its own Google SDK. Never send a Places
+  // coordinate to the independent grid, Apple Maps or an unconfigured build.
+  const google =
+    !mock &&
+    Platform.OS === 'android' &&
+    (Constants.executionEnvironment === 'storeClient' ||
+      Constants.expoConfig?.extra?.waygonMaps?.android === true)
+  const nativePoint = google && target ? (target.googlePoint ?? target.previewPoint) : undefined
+  const location = usePosition(
+    shift,
+    active && !state.ending,
+    foreground,
+    !!(nativePoint || target?.previewPoint),
+  )
   const now = state.updatedAt ?? 0
   const current = canView ? tab : 'My Rides'
 
@@ -163,6 +180,8 @@ export function Rides({ shift, mock, onExpired, repository, profile, settings, u
         <RideCard
           p={p}
           position={location.position}
+          leg={target}
+          nativePoint={nativePoint}
           driverId={driverId}
           expire={onExpired}
           repository={repository}

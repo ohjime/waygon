@@ -188,8 +188,9 @@ test('mock profile selects a vehicle offline, never opens other apps and records
   await button('Settings')
   await press('Ride reminders')
   const emailLabel = 'Email me assignments and pickup reminders'
-  expect(screen.getByLabelText(emailLabel).props.value).toBe(false)
-  await fireEvent(screen.getByLabelText(emailLabel), 'valueChange', true)
+  const valueProp = Platform.OS === 'android' ? 'on' : 'value'
+  expect(screen.getByLabelText(emailLabel).props[valueProp]).toBe(false)
+  await fireEvent(screen.getByLabelText(emailLabel), 'change', { nativeEvent: { value: true } })
   await press('Save preferences')
   await press('Directions')
   await press('Waze')
@@ -203,7 +204,7 @@ test('mock profile selects a vehicle offline, never opens other apps and records
   await press('Go online')
   await button('Settings')
   await press('Ride reminders')
-  expect(screen.getByLabelText(emailLabel).props.value).toBe(true)
+  expect(screen.getByLabelText(emailLabel).props[valueProp]).toBe(true)
   await press('Close')
   await button('My profile')
   expect(await screen.findByDisplayValue('D2')).toBeTruthy()

@@ -11,6 +11,8 @@ export type Job = {
   passengers: number
   destination?: string
 }
+export type GooglePlacePoint = Point & { placeId: string; fetchedAt: string }
+export const placeLifetime = 672 * 60 * 60 * 1000
 export type Ride = Job & {
   driverMeter?: boolean
   confirmPassengers?: boolean
@@ -23,6 +25,7 @@ export type Ride = Job & {
   driverNotes: string
   progress: Stage
   payment: string
+  googlePlacePoints?: GooglePlacePoint[]
   importedDestinationHint?: Point
   pickupPoint?: Point
   destinationPoint?: Point
@@ -86,9 +89,30 @@ export function locationLabel(address: string, target: string) {
   return address === 'Saved map pin' ? target + ' name unavailable' : address
 }
 
-// The offline preview accepts independent coordinates only. Google-linked
-// stops go to Google Maps by ID. An imported hint never becomes a destination.
-export function nextStop(ride: Ride): { target: string; station?: Stop; previewPoint?: Point } {
+// Drop stale and detached positions on refresh, confirmed edits and expiry.
+// Each assignment owns its own temporary points, even for identical place IDs.
+export function currentPlaces(ride: Ride, now: number): Ride {
+  const points = ride.googlePlacePoints
+  if (!points) return ride
+  const keep = points.filter(({ placeId, fetchedAt }) => {
+    const age = now - Date.parse(fetchedAt)
+    return (
+      ride.progress !== 'completed' &&
+      age >= 0 &&
+      age < placeLifetime &&
+      (placeId === ride.pickupPlaceId ||
+        (ride.destination && placeId === ride.destinationPlaceId) ||
+        ride.stops?.some((s) => s.placeId === placeId))
+    )
+  })
+  return keep.length === points.length ? ride : { ...ride, googlePlacePoints: keep.length ? keep : undefined }
+}
+
+export type RideTarget = { target: string; station?: Stop; previewPoint?: Point; googlePoint?: Point }
+
+// The offline preview accepts independent coordinates only. A temporary
+// Google coordinate must never replace the station sent to navigation.
+export function nextStop(ride: Ride): RideTarget {
   if (ride.progress === 'completed') return { target: 'Completed' }
   // Arrived still means waiting at pickup. The confirmed start swipe
   // advances both the map and the external directions destination.
@@ -96,15 +120,19 @@ export function nextStop(ride: Ride): { target: string; station?: Stop; previewP
   const next = ride.stops?.[ride.stopsDone]
   const station = pickup
     ? { address: ride.pickup, point: ride.pickupPoint, placeId: ride.pickupPlaceId }
-    : next ?? (ride.destination
-      ? { address: ride.destination, point: ride.destinationPoint, placeId: ride.destinationPlaceId }
-      : undefined)
+    : (next ??
+      (ride.destination
+        ? { address: ride.destination, point: ride.destinationPoint, placeId: ride.destinationPlaceId }
+        : undefined))
+  const pin = station?.placeId && ride.googlePlacePoints?.find((p) => p.placeId === station.placeId)
   return {
     target: pickup ? 'Pickup' : next ? 'Stop ' + (ride.stopsDone + 1) : 'Drop-off',
     station,
-    previewPoint: station && !station.placeId
-      ? station.point ?? (!pickup && !next ? ride.importedDestinationHint : undefined)
-      : undefined,
+    googlePoint: pin ? { latitude: pin.latitude, longitude: pin.longitude } : undefined,
+    previewPoint:
+      station && !station.placeId
+        ? (station.point ?? (!pickup && !next ? ride.importedDestinationHint : undefined))
+        : undefined,
   }
 }
 

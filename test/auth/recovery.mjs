@@ -182,7 +182,9 @@ export async function checkBill(p, id, version) {
   const path = api + 'rides/' + id
   const reservation = dialog(p, 'Reservation')
   await button(p, id).click()
-  await reservation.getByRole('button', { name: 'Reset map view' }).click()
+  const retry = button(reservation, 'Map unavailable · Retry')
+  await Promise.all([p.waitForResponse(api + 'maps'), retry.click()])
+  await retry.waitFor()
   assert(await reservation.getByLabel('Pickup Location *').isEditable())
   assert(await button(reservation, 'Update').isDisabled())
   assert.equal(await reservation.getByLabel('Set a pin on map').count(), 0)

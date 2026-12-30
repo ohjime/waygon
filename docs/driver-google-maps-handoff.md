@@ -1,6 +1,6 @@
 # Waygon Driver · Google Maps handoff
 
-**30 December 2026 · Continue on SSH host `master`.** The next task is to implement and verify a native Android Google map with two markers. The embedded Google map is still pending. Commit `3b3c999` removes municipal routing and lookup, keeps Google Routes estimates in Dispatch, and preserves the external Google Maps actions. See the [routing audit](routing-audit.md) for the tested baseline.
+**30 December 2026 · Original implementation plan.** Driver 0.4.4 implements the [native map](../src/driver/src/features/rides/map/NativeMap.tsx) and [assigned ride coordinates](../src/server/src/features/rides/places.go). The notes below describe the starting revision and acceptance criteria. Use the [Driver release instructions](../src/driver/README.md#publish-a-driver-update) for the current build requirements. A published APK and a successful phone test require separate verification.
 
 ## Start here
 

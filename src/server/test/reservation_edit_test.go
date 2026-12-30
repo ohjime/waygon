@@ -35,7 +35,7 @@ func TestTripPlacesRoundTrip(t *testing.T) {
 	if len(got.PlacePoints) != 3 || got.PlacePoints[0].Point != req.PlacePoints[1].Point || got.Booking.PickupPoint != nil || got.Booking.Stops[0].Point != nil || got.Booking.DestinationPoint != nil || !reflect.DeepEqual(got.Booking.LandmarkIDs, req.Booking.LandmarkIDs) {
 		t.Fatal("lost place metadata or used it for pricing")
 	}
-	if r := driver.work(t).Mine[0]; r.PickupPlaceID != "place_A" || r.DestinationPlaceID != "place_B" || r.Stops[0].PlaceID != "place_1" || r.PickupPoint != nil {
+	if r := driver.work(t).Mine[0]; r.PickupPlaceID != "place_A" || r.DestinationPlaceID != "place_B" || r.Stops[0].PlaceID != "place_1" || r.PickupPoint != nil || !reflect.DeepEqual(r.GooglePlacePoints, got.PlacePoints) {
 		t.Fatal("incorrect navigation references")
 	}
 	var stored []byte
@@ -56,8 +56,14 @@ func TestTripPlacesRoundTrip(t *testing.T) {
 	if got = admin.details(t, id); len(got.PlacePoints) != 2 || !got.PlacePoints[0].FetchedAt.Equal(req.PlacePoints[0].FetchedAt) {
 		t.Fatal("removed stop or extended cache lifetime")
 	}
-	if _, err := db.Exec("UPDATE ride_place_points SET fetched_at=now()-interval '29 days' WHERE ride_id=$1", id); err != nil {
+	if !reflect.DeepEqual(driver.work(t).Mine[0].GooglePlacePoints, got.PlacePoints) {
+		t.Fatal("Driver kept a removed stop or lost the remaining pins")
+	}
+	if _, err := db.Exec("UPDATE ride_place_points SET fetched_at=now()-interval '672 hours' WHERE ride_id=$1", id); err != nil {
 		t.Fatal(err)
+	}
+	if raw := driver.call(t, "GET", workPath, nil, 200); bytes.Contains(raw, []byte("googlePlacePoints")) || !bytes.Contains(raw, []byte("place_A")) {
+		t.Fatal("an expired point should disappear without losing its navigation ID")
 	}
 	if got = admin.details(t, id); len(got.PlacePoints) != 0 || got.Booking.PickupPlaceID != "place_A" {
 		t.Fatal("expired pin visible or lost place ID")
@@ -78,6 +84,74 @@ func TestTripPlacesRoundTrip(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+func TestAssignedGooglePointsAreScopedToRideAndDriver(t *testing.T) {
+	db := testDatabase(t)
+	web, one, two := account(t, db, "dispatch"), account(t, db, "D1"), account(t, db, "D2")
+	b := guestBooking(one.id)
+	b.Booking.Pickup, b.Booking.PickupPlaceID = "Southgate Sample, Edmonton", "south"
+	b.Booking.Destination, b.Booking.DestinationPlaceID = "Northgate Sample, Edmonton", "north"
+	at := time.Now().Add(-27 * 24 * time.Hour).UTC().Truncate(time.Microsecond)
+	south := rides.PlacePoint{PlaceID: "south", Point: core.Point{Latitude: 53.48, Longitude: -113.52}, FetchedAt: at}
+	north := rides.PlacePoint{PlaceID: "north", Point: core.Point{Latitude: 53.60, Longitude: -113.49}, FetchedAt: at}
+	b.PlacePoints = []rides.PlacePoint{south, north}
+	first := web.book(t, b)
+	b.RequestID = create().RequestID
+	b.PlacePoints = web.details(t, first).PlacePoints
+	copyID := web.book(t, b)
+	b.RequestID = create().RequestID
+	b.Booking.Pickup, b.Booking.Destination = b.Booking.Destination, b.Booking.Pickup
+	b.Booking.PickupPlaceID, b.Booking.DestinationPlaceID = "north", "south"
+	// A repeated stop uses one row. A newer lookup belongs to this trip alone.
+	b.Booking.Stops = []core.Stop{{Address: "Southgate Sample, Edmonton", PlaceID: "south"}}
+	newNorth := north
+	newNorth.Latitude, newNorth.FetchedAt = 53.61, at.Add(time.Hour)
+	b.PlacePoints = []rides.PlacePoint{south, newNorth}
+	reverse := web.book(t, b)
+	b.RequestID, b.DriverID = create().RequestID, ""
+	open := web.book(t, b)
+	if _, err := db.Exec("INSERT INTO ride_place_points VALUES ($1,'unlinked',54,-114,now())", first); err != nil {
+		t.Fatal(err)
+	}
+	work := one.work(t)
+	if len(work.Mine) != 3 || len(work.Available) != 1 || work.Available[0].ID != open {
+		t.Fatal("expected three assignments and one available job")
+	}
+	for _, ride := range work.Mine {
+		want := north
+		if ride.ID == reverse {
+			want = newNorth
+		}
+		if len(ride.GooglePlacePoints) != 2 || ride.GooglePlacePoints[0] != want || ride.GooglePlacePoints[1] != south {
+			t.Fatalf("wrong pins or timestamps for %s", ride.ID)
+		}
+	}
+	if raw := two.call(t, "GET", workPath, nil, 200); !bytes.Contains(raw, []byte(open)) || bytes.Contains(raw, []byte("googlePlacePoints")) || bytes.Contains(raw, []byte("fetchedAt")) {
+		t.Fatal("open jobs must omit cached coordinates")
+	}
+	path := dispatchPath + "/" + copyID
+	web.call(t, "PUT", path, rides.UpdateRide{Revision: revision(1), Booking: web.details(t, copyID).Booking, DriverID: two.id}, 200)
+	if mine := two.work(t).Mine; len(mine) != 1 || mine[0].ID != copyID || len(mine[0].GooglePlacePoints) != 2 {
+		t.Fatal("new assignee did not receive the copy's pins")
+	}
+	if len(one.work(t).Mine) != 2 {
+		t.Fatal("previous assignee retained the copy")
+	}
+	web.call(t, "POST", path+"/cancel", rides.CancelRide{Revision: revision(2), Confirm: true}, 200)
+	if bytes.Contains(two.call(t, "GET", workPath, nil, 200), []byte("googlePlacePoints")) {
+		t.Fatal("cancellation left assigned points visible")
+	}
+	one.progress(t, first, 1)
+	for _, ride := range one.work(t).Mine {
+		if ride.ID == first {
+			if ride.Progress != "completed" || len(ride.GooglePlacePoints) != 0 || len(web.details(t, first).PlacePoints) != 2 {
+				t.Fatal("completion should remove the Driver pins while preserving Dispatch's original points")
+			}
+			return
+		}
+	}
+	t.Fatal("completed ride should remain available for billing")
 }
 
 func TestSelectedAddressesReachDriver(t *testing.T) {

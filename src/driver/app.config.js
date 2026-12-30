@@ -3,6 +3,15 @@
 module.exports = ({ config }) => {
   const android = process.env.WAYGON_FIREBASE_ANDROID
   const ios = process.env.WAYGON_FIREBASE_IOS
+  // Only the capability belongs in Expo's public configuration. Read the
+  // restricted Android client key inside the native manifest plugin.
+  if (process.env.WAYGON_MAPS_ANDROID) {
+    config = {
+      ...config,
+      extra: { ...config.extra, waygonMaps: { android: true } },
+      plugins: [...(config.plugins ?? []), './dev/native-maps.cjs'],
+    }
+  }
   // Room constructs WorkManager's database by reflection before React starts.
   // R8 can keep the class name while stripping its no-argument constructor.
   const buildProperties = [

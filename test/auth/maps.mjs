@@ -316,10 +316,31 @@ async function prepareMaps(page, base, external, errors) {
     external.push(url.origin)
     return r.abort()
   })
+  await installMapFixture(page, base)
+}
+
+export async function installMapFixture(page, base) {
   await page.route(base + '/api/dispatch/maps', (r) =>
     r.fulfill({ json: { browserKey: 'fixture-local-only' } }),
   )
   await page.addInitScript(fakeMaps)
+}
+
+export async function drawTestZone(page) {
+  await page.locator('.zone-google [data-rendered="true"]').waitFor()
+  await page.getByRole('button', { name: 'Draw New Shape', exact: true }).click()
+  const points = [[53.55, -113.52], [53.56, -113.48], [53.52, -113.47]]
+  for (const [i, point] of points.entries()) {
+    const count = await page.evaluate(([lat, lng]) => {
+      const before = window.calls.corners || 0
+      window.calls.tap(lat, lng)
+      return before
+    }, point)
+    await page.waitForFunction((threshold) => window.calls.corners >= threshold, count + i + 1)
+  }
+  await page.evaluate(() => window.calls.finish())
+  await page.getByRole('button', { name: 'Edit Shape 1', exact: true }).waitFor()
+  assert.ok(await page.evaluate(() => window.calls.polygons > 0))
 }
 
 async function checkTouchPlaces(page, base) {
@@ -1538,14 +1559,7 @@ export async function checkMaps(context, base) {
   assert.equal(await fleet.evaluate(() => window.calls.maps), beforeZones)
   assert.equal(await fleet.evaluate(() => window.calls.mapListeners), 2)
   await checkRoadMap(fleet)
-  await fleet.getByRole('button',{name:'Draw New Shape',exact:true}).click()
-  for(const [i,[lat,lng]] of [[53.55,-113.52],[53.56,-113.48],[53.52,-113.47]].entries()){
-   const n=await fleet.evaluate(([lat,lng])=>{const before=window.calls.corners||0;window.calls.tap(lat,lng);return before},[lat,lng])
-   await fleet.waitForFunction(threshold=>window.calls.corners>=threshold,n+i+1)
-  }
-  await fleet.evaluate(()=>window.calls.finish())
-  await fleet.getByRole('button',{name:'Edit Shape 1',exact:true}).waitFor()
-  assert.ok(await fleet.evaluate(()=>window.calls.polygons>0))
+  await drawTestZone(fleet)
   assert.equal(await fleet.getByRole('button', { name: 'Local map', exact: true }).count(), 0)
   await fleet.close()
   const settings = await context.newPage()

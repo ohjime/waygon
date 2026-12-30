@@ -36,9 +36,9 @@ The [server](../src/server/src/features/rides/booking.go) uses the estimate only
 
 ## Pin sources and limitations
 
-[Driver](../src/driver/src/core/models/rides.ts) keeps the pickup through Arrived and switches to the next stop or drop-off on Start trip. Readable labels and notes stay in the trip details. The offline grid shows an independent API point and optional phone position. No street data or route line is involved.
+[Driver](../src/driver/src/core/models/rides.ts) keeps the pickup through Arrived and switches to the next stop or drop-off on Start trip. Readable labels and notes stay in the trip details. Since 0.4.4 the [Android map](../src/driver/src/features/rides/map/NativeMap.tsx) uses the selected point for the current place ID and the optional foreground phone position. The offline grid still accepts only independent points. Driver draws no route line.
 
-For a Google-linked stop, **View pin in Google Maps** opens the chosen place by label and place ID. **Start route** opens Google directions for the current stop. Only that selected stop is handed off. The [official Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) can open the browser when the native app is unavailable. There is no embedded Google map in this Driver build. Exact entrances still need verification on the phone.
+For a Google-linked stop, **View pin in Google Maps** opens the chosen place by label and place ID. **Start route** opens Google directions for the current stop. Only that selected stop is handed off. The [official Google Maps URLs](https://developers.google.com/maps/documentation/urls/get-started) can open the browser when the native app is unavailable. Both actions remain available when a linked point expires.
 
 One separate [import hint](../src/server/src/features/rides/import_pins.go) remains. A missing, unlinked imported drop-off may use a matching imported pickup for the same customer and exact address. Multiple candidates must agree within 75 metres at least 75% of the time. This is marked approximate. A Google preview or read-only quote can use it. It cannot set a booking point, saved price, zone or navigation destination.
 

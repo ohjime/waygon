@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "src" / "driver"
 PRIVATE = Path.home() / ".local/share/waygon"
 KEYS = PRIVATE / "android"
+MAPS = KEYS / "maps.key"
 FIREBASE = PRIVATE / "firebase/google-services.json"
 OUTPUT = ROOT / "output/release"
 NAME = "waygon-driver.apk"
@@ -53,6 +54,7 @@ def source():
                 digest.update(hashlib.sha256(path.read_bytes()).digest())
     digest.update(hashlib.sha256(Path(__file__).read_bytes()).digest())
     digest.update(hashlib.sha256(FIREBASE.read_bytes()).digest())
+    digest.update(hashlib.sha256(MAPS.read_bytes()).digest())
     return digest.hexdigest()
 
 
@@ -73,7 +75,7 @@ def tools():
 
 
 def validate_private():
-    inputs = [KEYS / "driver.pass", KEYS / "driver.p12", FIREBASE]
+    inputs = [KEYS / "driver.pass", KEYS / "driver.p12", FIREBASE, MAPS]
     for path in inputs:
         require(path.is_file() and not path.is_symlink() and not path.stat().st_mode & 0o077,
                 "Missing or insecure private build input " + path.name + ". See src/driver/README.md.")
@@ -81,6 +83,9 @@ def validate_private():
     require("private_key" not in data and any(
         x["client_info"]["android_client_info"]["package_name"] == PACKAGE for x in data["client"]),
         "Use the Waygon Android client configuration.")
+    key = MAPS.read_text().strip()
+    require(MAPS.stat().st_mode & 0o777 == 0o600 and re.fullmatch(r"[A-Za-z0-9_-]{30,100}", key)
+            and key not in FIREBASE.read_text(), "Use a separate restricted Android Maps SDK key with mode 0600.")
     require(CONFIG["android"]["package"] == PACKAGE and type(CODE) is int and CODE > 0 and
             re.fullmatch(r"\d+\.\d+\.\d+", VERSION), "Check the Android package and version.")
 
@@ -106,6 +111,12 @@ def verify(apk, sdk):
     require(fingerprint and fingerprint[1] == hashlib.sha256(certificate).hexdigest()
             and "Number of signers: 1" in signed, "Unexpected APK signer.")
     subprocess.run([sdk / "zipalign", "-c", "-P", "16", "4", apk], check=True)
+    verify_contents(apk, sdk)
+    print("Verified ARM64 release", VERSION, "build", CODE, "certificate SHA256", fingerprint[1])
+    return hashlib.sha256(apk.read_bytes()).hexdigest()
+
+
+def verify_contents(apk, sdk):
     details = capture(sdk / "aapt2", "dump", "badging", apk)
     require(f"name='{PACKAGE}' versionCode='{CODE}' versionName='{VERSION}'" in details
             and "native-code: 'arm64-v8a'" in details and "application-debuggable" not in details
@@ -115,29 +126,54 @@ def verify(apk, sdk):
         require(permission not in details, "Unexpected permission " + permission)
     require("android.permission.INTERNET" in details and "android.permission.POST_NOTIFICATIONS" in details,
             "Missing network or notification permissions.")
+    # Read the final merged manifest privately. Never print the tree or key.
+    tree = capture(sdk / "aapt2", "dump", "xmltree", apk, "--file", "AndroidManifest.xml")
+    key = MAPS.read_text().strip()
+    entries = [entry for entry in re.split(r"\n\s*E: ", tree)
+               if entry.startswith("meta-data ") and '"com.google.android.geo.API_KEY"' in entry]
+    require(len(entries) == 1 and f'"{key}"' in entries[0],
+            "The merged manifest needs the intended Android Maps SDK key.")
+    require("com.google.android.maps.v2.API_KEY" not in tree and "MAP_ID" not in tree,
+            "Unexpected legacy Maps key or map ID.")
     with zipfile.ZipFile(apk) as file:
         bundle = file.read("assets/index.android.bundle")
         manifest = file.read("AndroidManifest.xml")
-        maps_entry = "com.google.android.geo.API_KEY"
-        require(not any(maps_entry.encode(codec) in manifest for codec in ("utf-8", "utf-16-le")),
-                "Offline Driver must not include a Maps SDK key.")
+        public = file.read("assets/app.config")
+        require(json.loads(public).get("extra", {}).get("waygonMaps", {}).get("android") is True,
+                "The Android release must enable the native Google map.")
+        require(all(key.encode(codec) not in blob for codec in ("utf-8", "utf-16-le") for blob in (bundle, public)),
+                "Android Maps SDK key leaked into JavaScript or Expo configuration.")
+        # Android resource optimization can rename PNG entries. Check the
+        # bundled marker at each density using its PNG header dimensions.
+        marker = APP / "src/features/rides/map"
+        sizes = {path.read_bytes()[16:24] for path in marker.glob("driver-car*.png")}
+        packaged = {file.read(name)[16:24] for name in file.namelist() if name.endswith(".png")}
+        require(len(sizes) == 3 and sizes <= packaged, "Missing driver marker assets.")
+        # The library itself declares a googleMapId prop even when unused.
+        # Reject an app setting, a demo ID or a native manifest override.
+        require(b"DEMO_MAP_ID" not in bundle and b"googleMapId" not in public and not any(
+            re.search(r"\b(?:googleMapId|mapId|DEMO_MAP_ID)\b", path.read_text())
+            for path in (APP / "src").rglob("*.ts*") if path.is_file()),
+            "Use the standard Android base map without a map ID.")
         require(all(s in bundle for s in (b"https://api.waygon.dev", b"https://auth.waygon.dev", b"/api/driver/work")),
                 "The release must use the production sign-in and driver API.")
-        require(all(marker in bundle for marker in (b"Local trip map", b"Go to Google Maps", b"query_place_id=")),
-                "Missing the coordinate preview or Google Maps handoff.")
+        require(all(marker in bundle for marker in (b"Local trip map", b"Google trip map", b"googlePlacePoints",
+                                                    b"Go to Google Maps", b"query_place_id=", b"destination_place_id=")),
+                "Missing the map, coordinate fallback or Google Maps handoff.")
         require(b"region/3,6" not in bundle and b"City of Edmonton" not in bundle,
                 "Driver must not bundle municipal map data.")
         require(b"WaygonSignIn" in bundle, "Missing private sign-in in the Driver bundle.")
-        # The offline map removed the last WorkManager dependency. If a new
-        # SDK brings it back, verify the Room startup path before publishing.
+        # Check the Room startup path whenever a native dependency includes WorkManager.
         work = any("androidx.work.".encode(codec) in manifest for codec in ("utf-8", "utf-16-le"))
         sign_in = False
+        maps = False
         for path in file.namelist():
             if re.fullmatch(r"classes[0-9]*\.dex", path):
                 dex = file.read(path)
                 sign_in |= b"Lcom/openwagon/signin/WaygonSignInModule;" in dex
                 work |= b"Landroidx/work/" in dex
-                require(b"Lcom/rnmaps/maps/" not in dex, "Driver must use the offline coordinate preview.")
+                maps |= b"Lcom/rnmaps/maps/" in dex
+        require(maps, "Missing native Android map component.")
         require(sign_in, "Missing Android private sign-in module.")
         if work:
             verify_work_database(apk, sdk)
@@ -145,10 +181,8 @@ def verify(apk, sdk):
                         b"Explore sample trips", b"/api/examples/", b"X-Waygon", b"Local \xc2\xb7 Mac server")),
                 "Found a development client in the release.")
         require(not any(s.endswith((".p12", ".pass", ".keystore", ".jks", ".pem", "sender.json",
-                                    "google-services.json", ".env", ".map")) for s in file.namelist()),
+                                    "google-services.json", ".key", ".env", ".map")) for s in file.namelist()),
                 "Unexpected private or debug file inside APK.")
-    print("Verified ARM64 release", VERSION, "build", CODE, "certificate SHA256", fingerprint[1])
-    return hashlib.sha256(apk.read_bytes()).hexdigest()
 
 
 def build(sdk):
@@ -173,6 +207,7 @@ def build(sdk):
         subprocess.run(["npm", "ci", "--prefer-offline", "--no-fund", "--no-audit"],
                        cwd=project, env=environment, check=True)
         environment["NODE_ENV"] = "production"
+        environment["WAYGON_MAPS_ANDROID"] = str(MAPS)
         subprocess.run(["node_modules/.bin/expo", "prebuild", "-p", "android", "--no-install"],
                        cwd=project, env=environment, check=True)
         android = project / "android"
@@ -229,6 +264,8 @@ def publish(sdk):
                 "Increase both the app version and the Android versionCode for updates.")
         break
     notes = (f"Waygon Driver {VERSION} for ARM64 Android, build {CODE}.\n\n"
+             "Open an assigned ride to see your car and the current pickup, stop or drop-off on Google Maps. "
+             "Start route opens directions for that stop. Showing your car does not enable sharing with Dispatch.\n\n"
              "Download **waygon-driver.apk** on your phone and install it over the existing app. "
              "Keep the existing app installed to preserve any unsent trip updates.\n\n"
              "Tap **Sign in** and use your Waygon Driver account in the private sign-in window. "

@@ -3542,6 +3542,14 @@
           "extension": {
             "type": "string"
           },
+          "googlePlacePoints": {
+            "description": "Temporary positions for this assignment's linked stops. Display only on Google Maps, for less than 672 hours from fetchedAt.",
+            "items": {
+              "$ref": "#/components/schemas/PlacePoint"
+            },
+            "maxItems": 10,
+            "type": "array"
+          },
           "id": {
             "type": "string"
           },

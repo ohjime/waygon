@@ -1,7 +1,9 @@
 import { describe } from '../../core/models/failure'
 import type { Adjustment, ChangeTrip, Permissions } from '../../core/models/driver'
 import {
+  currentPlaces,
   nextStage,
+  placeLifetime,
   RideFailure,
   type Fix,
   type Job,
@@ -63,7 +65,12 @@ function applySteps(rides: Ride[], queue: Progress[], blocked: Blocked[], markEn
         item.version === ride.version &&
         item.progress === nextStage(ride.progress, markEnRoute)
       ) {
-        ride = { ...ride, version: item.version + 1, progress: item.progress }
+        ride = {
+          ...ride,
+          version: item.version + 1,
+          progress: item.progress,
+          ...(item.progress === 'completed' ? { googlePlacePoints: undefined } : {}),
+        }
       }
     }
     return ride
@@ -100,6 +107,7 @@ export function createShift(repository: RideRepository) {
   const listeners = new Set<() => void>()
   let session: Presence | null = null
   let confirmed: Ride[] = []
+  let expiry: ReturnType<typeof setTimeout> | undefined
   let lastPresence: Presence | null = null
   let owner = ''
   let position: Fix | undefined
@@ -115,8 +123,35 @@ export function createShift(repository: RideRepository) {
     listeners.forEach((listener) => listener())
   }
 
+  // A phone can be offline with the ride open for longer than a cache entry
+  // lives. Schedule one deadline for the board, independent of network reads.
+  function checkPlaces() {
+    clearTimeout(expiry)
+    const now = Date.now()
+    let next = Infinity
+    let changed = false
+    confirmed = confirmed.map((ride) => {
+      const kept = currentPlaces(ride, now)
+      if (kept !== ride) changed = true
+      for (const pin of kept.googlePlacePoints ?? []) {
+        next = Math.min(next, Date.parse(pin.fetchedAt) + placeLifetime)
+      }
+      return kept
+    })
+    // The full 28 days exceed the maximum signed 32-bit timer delay.
+    if (Number.isFinite(next)) expiry = setTimeout(expirePlaces, Math.min(next - now, 2_147_483_647))
+    return changed
+  }
+
+  function expirePlaces() {
+    if (checkPlaces()) {
+      publish({ mine: applySteps(confirmed, state.queue, state.blocked, state.permissions?.markEnRoute) })
+    }
+  }
+
   function reset(expired = false) {
     generation++
+    clearTimeout(expiry)
     session = lastPresence = null
     confirmed = []
     owner = ''
@@ -151,6 +186,7 @@ export function createShift(repository: RideRepository) {
     const queue = await repository.loadQueue(owner)
     if (!active()) return
     confirmed = work.mine
+    checkPlaces()
     session = lastPresence = { driverId: owner, presenceVersion: work.presenceVersion }
     received = work.notices.map((n) => n.id)
     const notices = new Map(state.notices.map((n) => [n.rideId, n]))
@@ -165,7 +201,7 @@ export function createShift(repository: RideRepository) {
       blocked,
       driverId: owner,
       permissions: work.permissions,
-      mine: applySteps(work.mine, queue, blocked, work.permissions.markEnRoute),
+      mine: applySteps(confirmed, queue, blocked, work.permissions.markEnRoute),
       available: work.available,
       notices: [...notices.values()],
       updatedAt: Date.now(),
@@ -341,6 +377,7 @@ export function createShift(repository: RideRepository) {
         if (token !== generation) return
         if (mine) {
           confirmed = confirmed.flatMap((r) => (r.id === item.id ? afterChange(r, change) : [r]))
+          checkPlaces()
           publish({ mine: applySteps(confirmed, state.queue, state.blocked, state.permissions?.markEnRoute) })
         } else publish({ available: state.available.filter((r) => r.id !== item.id) })
       } catch (error) {
@@ -365,6 +402,7 @@ export function createShift(repository: RideRepository) {
       }
     },
     snapshot: () => state,
+    expirePlaces,
     start: () => (state.active ? Promise.resolve() : run((token) => sync(token, true))),
     refresh: () => (state.active ? run(sync) : Promise.resolve()),
     quarantine: () =>

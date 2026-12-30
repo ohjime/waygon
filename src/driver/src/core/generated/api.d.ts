@@ -2145,6 +2145,8 @@ export interface components {
             durationMinutes: number;
             editableFees?: components["schemas"]["EditableFee"][];
             extension: string;
+            /** @description Temporary positions for this assignment's linked stops. Display only on Google Maps, for less than 672 hours from fetchedAt. */
+            googlePlacePoints?: components["schemas"]["PlacePoint"][];
             id: string;
             /** @description Display only. A matching independent pickup from the same rider’s imported records. */
             importedDestinationHint?: components["schemas"]["Point"];

@@ -20,13 +20,14 @@ type Props = {
   messages: () => void
   call?: () => void
   connected: boolean
-  background: ReactNode
+  nativeMap: boolean
+  background: (partial: boolean) => ReactNode
   children: ReactNode
 }
 
 // Translate only the sheet. The action bar lives outside this viewport and
 // stays reachable at all three positions, including with larger system type.
-export function RideDrawer({ ride, messages, call, connected, background, children }: Props) {
+export function RideDrawer({ ride, messages, call, connected, nativeMap, background, children }: Props) {
   const { palette: c } = useTheme()
   const styles = useStyles()
   const window = useWindowDimensions()
@@ -38,6 +39,10 @@ export function RideDrawer({ ride, messages, call, connected, background, childr
   const range = Math.max(0, height - head)
   const offset = progress.interpolate({ inputRange: [0, 1], outputRange: [0, range] })
   const down = position === 1
+  // Keep the native map's attribution above the resting sheet, including
+  // the middle detent. The fully opened sheet covers the same mounted view.
+  const partial = nativeMap && position === 0.32
+  const bottom = nativeMap ? (partial ? height - range * position : head) : Math.max(0, head - 20)
   function snap(next: number) {
     setPosition(next)
     Animated.spring(progress, {
@@ -64,11 +69,11 @@ export function RideDrawer({ ride, messages, call, connected, background, childr
   return (
     <View testID="ride-viewport" style={s.viewport} onLayout={(e) => measure(e.nativeEvent.layout.height)}>
       <View
-        style={[s.canvas, { bottom: Math.max(0, head - 20) }]}
+        style={[s.canvas, { bottom }]}
         accessibilityElementsHidden={position === 0}
         importantForAccessibility={position === 0 ? 'no-hide-descendants' : 'auto'}
       >
-        {background}
+        {background(partial)}
       </View>
       <Animated.View
         style={[

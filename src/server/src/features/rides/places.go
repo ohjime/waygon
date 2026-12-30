@@ -19,17 +19,21 @@ type PlacePoint struct {
 }
 
 func (b Booking) placeIDs() []string {
-	ids := make([]string, 0, len(b.Stops)+2)
-	if b.PickupPlaceID != "" {
-		ids = append(ids, b.PickupPlaceID)
+	return linkedPlaces(b.PickupPlaceID, b.Stops, b.Destination, b.DestinationPlaceID)
+}
+
+func linkedPlaces(pickup string, stops []core.Stop, destination, dropoff string) []string {
+	ids := make([]string, 0, len(stops)+2)
+	if pickup != "" {
+		ids = append(ids, pickup)
 	}
-	for _, stop := range b.Stops {
+	for _, stop := range stops {
 		if stop.PlaceID != "" {
 			ids = append(ids, stop.PlaceID)
 		}
 	}
-	if b.Destination != "" && b.DestinationPlaceID != "" {
-		ids = append(ids, b.DestinationPlaceID)
+	if destination != "" && dropoff != "" {
+		ids = append(ids, dropoff)
 	}
 	return ids
 }
@@ -70,22 +74,51 @@ func savePlacePoints(ctx context.Context, tx *sql.Tx, ride string, b Booking, po
 }
 
 func (r *Reservation) readPlacePoints(ctx context.Context, tx *sql.Tx) error {
-	ids := r.Booking.placeIDs()
+	var q placePointQuery
+	q.add(r.ID, r.Booking.placeIDs(), &r.PlacePoints)
+	return q.read(ctx, tx)
+}
+
+// Only request (ride, place) pairs from the authorized snapshot. A place can
+// occur on multiple trips with different fetch times, or twice on one trip.
+type placePointQuery struct {
+	rides, places []string
+	results       map[string]*[]PlacePoint
+}
+
+func (q *placePointQuery) add(ride string, ids []string, out *[]PlacePoint) {
 	if len(ids) == 0 {
+		return
+	}
+	if q.results == nil {
+		q.results = make(map[string]*[]PlacePoint)
+	}
+	q.results[ride] = out
+	for _, id := range ids {
+		q.rides = append(q.rides, ride)
+		q.places = append(q.places, id)
+	}
+}
+
+func (q *placePointQuery) read(ctx context.Context, tx *sql.Tx) error {
+	if len(q.rides) == 0 {
 		return nil
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT place_id,latitude,longitude,fetched_at FROM ride_place_points
-	WHERE ride_id=$1 AND place_id=ANY($2::text[]) AND fetched_at>now()-interval '672 hours' ORDER BY place_id`, r.ID, ids)
+	rows, err := tx.QueryContext(ctx, `SELECT ride_id,place_id,latitude,longitude,fetched_at FROM ride_place_points
+	WHERE (ride_id,place_id) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+	AND fetched_at>now()-interval '672 hours' ORDER BY ride_id,place_id`, q.rides, q.places)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var ride string
 		var p PlacePoint
-		if err = rows.Scan(&p.PlaceID, &p.Latitude, &p.Longitude, &p.FetchedAt); err != nil {
+		if err = rows.Scan(&ride, &p.PlaceID, &p.Latitude, &p.Longitude, &p.FetchedAt); err != nil {
 			return err
 		}
-		r.PlacePoints = append(r.PlacePoints, p)
+		out := q.results[ride]
+		*out = append(*out, p)
 	}
 	return rows.Err()
 }

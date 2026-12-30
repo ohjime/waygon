@@ -695,3 +695,109 @@ test('a discarded conflict cannot leave a false optimistic stage when the next r
   expect(shift.snapshot().needsRefresh).toEqual([ride.id])
   expect(shift.snapshot().queue).toEqual([])
 })
+
+test('temporary positions expire while offline and stay out of the queue on reconnect', async () => {
+  jest.useFakeTimers()
+  const server = await signedIn()
+  const fetchedAt = new Date(Date.now() - 28 * 86_400_000 + 1000).toISOString()
+  let online = true
+  const shift = connect(async (path, options) => {
+    if (!online) throw new Error('Signal lost')
+    const reply = await server(path, options)
+    if (!path.endsWith('/work')) return reply
+    const data = await reply.json()
+    if (data.online) {
+      data.mine[0].pickupPlaceId = 'pickup'
+      data.mine[0].googlePlacePoints = [
+        { placeId: 'pickup', fetchedAt, latitude: 53.4733, longitude: -113.5 },
+      ]
+    }
+    return new Response(JSON.stringify(data))
+  })
+  try {
+    await shift.start()
+    expect(shift.snapshot().mine[0].googlePlacePoints).toHaveLength(1)
+    online = false
+    await shift.refresh()
+    await shift.advance(shift.snapshot().mine[0])
+    expect(shift.snapshot().mine[0].progress).toBe('en_route')
+    expect(await AsyncStorage.getItem(queueKey)).not.toMatch(/53\.4733|googlePlacePoints|pickup|fetchedAt/)
+    jest.advanceTimersByTime(999)
+    expect(shift.snapshot().mine[0].googlePlacePoints).toHaveLength(1)
+    jest.advanceTimersByTime(1)
+    expect(shift.snapshot().mine[0].googlePlacePoints).toBeUndefined()
+    expect(shift.snapshot().mine[0].pickupPlaceId).toBe('pickup')
+    expect(shift.snapshot().mine[0].progress).toBe('en_route')
+    online = true
+    await shift.refresh()
+    expect(shift.snapshot().queue).toEqual([])
+    expect(shift.snapshot().mine[0].googlePlacePoints).toBeUndefined()
+  } finally {
+    shift.reset()
+    jest.useRealTimers()
+  }
+})
+
+test('malformed, duplicate, detached and future positions cannot replace the assigned stop or leak to jobs', async () => {
+  const server = await signedIn()
+  const pin = { placeId: 'picked', latitude: 53.45, longitude: -113.49, fetchedAt: new Date().toISOString() }
+  let points: unknown = [pin]
+  const shift = connect(async (path, options) => {
+    const reply = await server(path, options)
+    if (!path.endsWith('/work')) return reply
+    const data = await reply.json()
+    if (data.online) {
+      Object.assign(data.mine[0], { pickupPlaceId: pin.placeId, googlePlacePoints: points })
+      data.available[0].googlePlacePoints = [pin]
+    }
+    return new Response(JSON.stringify(data))
+  })
+  try {
+    await shift.start()
+    expect(shift.snapshot().mine[0].googlePlacePoints).toEqual([pin])
+    expect(shift.snapshot().available[0]).not.toHaveProperty('googlePlacePoints')
+    for (points of [
+      null, {}, [null], [pin, pin], [{ ...pin, latitude: 91 }], [{ ...pin, longitude: -181 }],
+      [{ ...pin, placeId: 'detached' }], [{ ...pin, fetchedAt: 'not a timestamp' }],
+      [{ ...pin, fetchedAt: new Date(Date.now() + 3600_000).toISOString() }],
+    ]) {
+      await shift.refresh()
+      expect(shift.snapshot().connected).toBe(true)
+      expect(shift.snapshot().mine[0].googlePlacePoints).toBeUndefined()
+    }
+  } finally {
+    shift.reset()
+  }
+})
+
+test('an accepted edit drops the old linked destination even if the following read fails', async () => {
+  const server = await signedIn()
+  let lost = false
+  const shift = connect(async (path, options) => {
+    if (lost) throw new Error('Signal lost')
+    const reply = await server(path, options)
+    if (path.endsWith('/actions')) {
+      expect(String(options.body)).not.toMatch(/googlePlacePoints|latitude|longitude|fetchedAt/)
+      lost = true
+    }
+    if (!path.endsWith('/work')) return reply
+    const work = await reply.json()
+    if (work.online) {
+      Object.assign(work.mine[0], {
+        destinationPlaceId: 'before',
+        googlePlacePoints: [
+          { placeId: 'before', latitude: 53.48, longitude: -113.5, fetchedAt: new Date().toISOString() },
+        ],
+      })
+    }
+    return new Response(JSON.stringify(work))
+  })
+  await shift.start()
+  const ride = shift.snapshot().mine[0]
+  expect(ride.googlePlacePoints).toHaveLength(1)
+  await shift.change(ride, { action: 'update', destination: 'New address', notes: '', stops: [] }, shift.requestId())
+  expect(shift.snapshot().connected).toBe(false)
+  expect(shift.snapshot().mine[0]).toMatchObject({ destination: 'New address', destinationPlaceId: undefined })
+  expect(shift.snapshot().mine[0].googlePlacePoints).toBeUndefined()
+  shift.reset()
+})

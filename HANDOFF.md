@@ -4,7 +4,7 @@ Updated 30 December 2026 · Development host `master` · Git branch `main`
 
 ## Start here · Driver Google Maps
 
-[Continue the two-marker Android map on master](docs/driver-google-maps-handoff.md). This is the current handoff. It covers the missing Driver coordinates, native SDK setup, map-load costs, test cases and release steps. Keep all Android builds on the SSH host. [The routing audit](docs/routing-audit.md) covers the completed municipal data removal and Google-only estimates.
+Driver 0.4.4 (build 8) adds the [two-marker Android map](src/driver/README.md#maps-and-location). The matching API supplies temporary Google positions for assigned rides. Follow the [release procedure](src/driver/README.md#publish-a-driver-update) on master. Verify the published tag and live revision independently. Check the map, GPS consent, attribution and external directions on an authorized Android phone before signing off on device behavior. The [original map handoff](docs/driver-google-maps-handoff.md) records the design and test plan. See the [routing audit](docs/routing-audit.md) for Google-only estimates.
 
 The older notes below provide historical context. Their release versions, provider states and next steps may be out of date.
 

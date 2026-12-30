@@ -11,7 +11,7 @@ import { DeviceApproval } from '../src/features/auth/DeviceApproval'
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default)
 jest.mock('expo-constants', () => ({ expoConfig: { hostUri: '192.0.2.10:8081' } }))
-jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }))
+jest.mock('expo', () => ({ ...jest.requireActual('expo'), requireOptionalNativeModule: jest.fn() }))
 jest.mock('expo-web-browser', () => ({ openAuthSessionAsync: jest.fn(), dismissAuthSession: jest.fn() }))
 
 const profile = {
@@ -83,6 +83,7 @@ test('production uses the HTTPS API directly and never sends Metro headers', asy
 })
 
 test('private iOS approval opens once, dismisses on API confirmation and allows logout retry', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
   const external = jest.spyOn(Linking, 'openURL')
   jest.mocked(browser.openAuthSessionAsync).mockReturnValueOnce(new Promise(() => {}))
   const client = await show(401, 401, device, 200, 200, profile, 503, profile, 204)
@@ -195,6 +196,7 @@ test.each([
 )
 
 test('closing the sheet does not authenticate, and retry and cancellation reuse one challenge', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
   jest.useFakeTimers()
   jest.mocked(browser.openAuthSessionAsync)
     .mockResolvedValueOnce({ type: 'cancel' } as Awaited<ReturnType<typeof browser.openAuthSessionAsync>>)
@@ -288,6 +290,7 @@ test.each([
   [403, /Use a Driver account/],
   [401, /expired or was declined/],
 ] as const)('a rejected approval (%s) dismisses the browser and never opens Home', async (status, message) => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
   jest.useFakeTimers()
   jest.mocked(browser.openAuthSessionAsync).mockReturnValueOnce(new Promise(() => {}))
   const client = await show(401, 401, device, status)
@@ -302,6 +305,7 @@ test.each([
 })
 
 test('challenge deadline closes the sheet without polling an expired request', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
   jest.useFakeTimers()
   jest.mocked(browser.openAuthSessionAsync).mockReturnValueOnce(new Promise(() => {}))
   const client = await show(401, 401, { ...device, interval: 15, expiresIn: 10 })

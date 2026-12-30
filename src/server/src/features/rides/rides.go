@@ -233,6 +233,7 @@ type EditableFee struct {
 	Amount int    `json:"amount"`
 }
 type MyRide struct {
+	GooglePlacePoints       []PlacePoint  `json:"googlePlacePoints,omitempty" nullable:"false" maxItems:"10" doc:"Temporary positions for this assignment's linked stops. Display only on Google Maps, for less than 672 hours from fetchedAt."`
 	ImportedDestinationHint *core.Point   `json:"importedDestinationHint,omitempty" doc:"Display only. A matching independent pickup from the same rider’s imported records."`
 	DriverMeter             bool          `json:"driverMeter,omitempty"`
 	ConfirmPassengers       bool          `json:"confirmPassengers,omitempty"`

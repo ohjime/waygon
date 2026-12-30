@@ -479,3 +479,224 @@ test('an imported drop-off hint previews only the final stop and never changes t
   await button('Go to Google Maps')
   expect(open).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=Westlake%20Clinic&travelmode=driving&dir_action=navigate')
 })
+
+const camera = jest.requireMock('react-native-maps').camera
+const southPin = { latitude: 53.48, longitude: -113.52 }
+const northPin = { latitude: 53.60, longitude: -113.49 }
+
+function androidMap() {
+  jest.replaceProperty(Platform, 'OS', 'android')
+  jest.replaceProperty(jest.requireMock('expo-constants'), 'expoConfig', {
+    version: '0.4.4', extra: { waygonMaps: { android: true } },
+  })
+}
+
+function linked(work: Work, reverse = false) {
+  const fetchedAt = new Date(Date.now() - 90_000).toISOString()
+  Object.assign(work.mine[0], {
+    pickup: reverse ? north : south, pickupPlaceId: reverse ? 'north' : 'south',
+    destination: reverse ? south : north, destinationPlaceId: reverse ? 'south' : 'north',
+    // Mixed older payloads can have independent pins. These cannot override a linked place.
+    pickupPoint: { latitude: 53, longitude: -114 },
+    destinationPoint: { latitude: 53, longitude: -113 },
+    googlePlacePoints: [
+      { placeId: 'north', ...northPin, fetchedAt },
+      { placeId: 'south', ...southPin, fetchedAt },
+    ],
+  })
+}
+
+async function measureGoogleMap(height = 420) {
+  await fireEvent(await screen.findByLabelText('Google trip map'), 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 390, height } },
+  })
+}
+
+test.each([false, true])('one Android map follows the selected pickup through arrival and the drop-off after start (reverse %s)', async (reverse) => {
+  androidMap()
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+  const remove = jest.fn()
+  let emit!: (sample: Location.LocationObject) => void
+  jest.mocked(Location.getForegroundPermissionsAsync).mockResolvedValueOnce({ granted: true } as Location.LocationPermissionResponse)
+  jest.mocked(Location.watchPositionAsync).mockImplementationOnce(async (_, receive) => {
+    emit = receive
+    return { remove }
+  })
+  const calls = await board((work) => linked(work, reverse))
+  expect(camera.mounted).not.toHaveBeenCalled()
+  await press(reverse ? north : south)
+  const map = await screen.findByTestId('native-map')
+  expect(map.props).toMatchObject({
+    provider: 'google', showsUserLocation: false, showsMyLocationButton: false, toolbarEnabled: false,
+  })
+  expect(map.props.googleMapId).toBeUndefined()
+  expect(screen.queryByLabelText('Local trip map')).toBeNull()
+  expect(screen.getByTestId('native-target').props.coordinate).toEqual(reverse ? northPin : southPin)
+  expect(screen.queryByTestId('native-driver')).toBeNull()
+  await fireEvent(map, 'mapReady')
+  expect(camera.setCamera).not.toHaveBeenCalled()
+  await measureGoogleMap()
+  expect(camera.setCamera).toHaveBeenCalledTimes(1)
+
+  const timestamp = Date.now()
+  for (let n = 0; n < 6; n++) {
+    const coords = { latitude: 53.51 + n / 1000, longitude: -113.49 }
+    await act(async () => emit({ coords, timestamp: timestamp + n } as Location.LocationObject))
+    expect(screen.getByTestId('native-driver').props.coordinate).toEqual(coords)
+  }
+  expect(camera.fitToCoordinates).toHaveBeenCalledTimes(1)
+  await fireEvent(map, 'regionChangeStart', {}, { isGesture: true })
+  await measureGoogleMap(160)
+  await measureGoogleMap()
+  await button('Show ride details')
+  await button('Hide ride details')
+  await button('Refresh')
+  await advance('Mark en route')
+  await advance('Mark arrived')
+  expect(camera.fitToCoordinates).toHaveBeenCalledTimes(1)
+  expect(screen.getByTestId('native-target').props.coordinate).toEqual(reverse ? northPin : southPin)
+  await button('Go to Google Maps')
+  expect(open).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=' +
+    encodeURIComponent(reverse ? north : south) + '&destination_place_id=' + (reverse ? 'north' : 'south') +
+    '&travelmode=driving&dir_action=navigate')
+  await advance('Start trip')
+  expect(camera.fitToCoordinates).toHaveBeenCalledTimes(2)
+  expect(screen.getByTestId('native-target').props.coordinate).toEqual(reverse ? southPin : northPin)
+  await button('Recenter map')
+  expect(camera.fitToCoordinates).toHaveBeenCalledTimes(3)
+  await button('View pin in Google Maps')
+  expect(open).toHaveBeenLastCalledWith('https://www.google.com/maps/search/?api=1&query=' +
+    encodeURIComponent(reverse ? south : north) + '&query_place_id=' + (reverse ? 'south' : 'north'))
+  await button('Go to Google Maps')
+  expect(open).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=' +
+    encodeURIComponent(reverse ? south : north) + '&destination_place_id=' + (reverse ? 'south' : 'north') +
+    '&travelmode=driving&dir_action=navigate')
+  expect(camera.mounted).toHaveBeenCalledTimes(1)
+  expect(Location.watchPositionAsync).toHaveBeenCalledTimes(1)
+  await advance('Complete trip')
+  expect(camera.removed).toHaveBeenCalledTimes(1)
+  expect(remove).toHaveBeenCalledTimes(1)
+  expect(screen.queryByTestId('native-target')).toBeNull()
+  expect(screen.queryByLabelText('Go to Google Maps')).toBeNull()
+  for (const [path, options] of calls.mock.calls) {
+    expect(path).not.toMatch(/route|directions|streets|places|geocod/i)
+    expect(String(options.body)).not.toMatch(/googlePlacePoints|fetchedAt|latitude|longitude|rememberLocation/)
+  }
+})
+
+test('the map uses each unfinished stop by ID, handles edits without GPS and releases on cancellation', async () => {
+  androidMap()
+  const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined)
+  let phase = 0
+  const a = { latitude: 53.512, longitude: -113.54 }
+  const b = { latitude: 53.58, longitude: -113.55 }
+  await board((work) => {
+    if (phase === 4) {
+      work.mine = []
+      work.notices = [{ id: 'void', rideId: 'RES-OW1001', kind: 'canceled' }]
+      return
+    }
+    linked(work)
+    const ride = work.mine[0]
+    ride.progress = 'in_progress'
+    ride.stops = [{ address: 'First gate', placeId: 'one' }, { address: 'Second gate', placeId: 'two' }]
+    ride.stopsDone = phase < 2 ? phase : phase - 1
+    const fetchedAt = new Date(Date.now() - 60_000).toISOString()
+    ride.googlePlacePoints!.unshift({ ...b, fetchedAt, placeId: 'two' }, { ...a, fetchedAt, placeId: 'one' })
+    if (phase === 2) ride.stops[1] = { address: 'Corrected gate', placeId: 'three' }
+  })
+  await press(south)
+  await measureGoogleMap()
+  expect(camera.setCamera).not.toHaveBeenCalled()
+  await fireEvent(screen.getByTestId('native-map'), 'mapReady')
+  expect(camera.setCamera).toHaveBeenCalledTimes(1)
+  expect(screen.getByTestId('native-target').props.coordinate).toEqual(a)
+  await button('Show my location')
+  expect(await screen.findByLabelText('Location settings')).toBeTruthy()
+  expect(screen.queryByTestId('native-driver')).toBeNull()
+  phase = 1
+  await button('Refresh')
+  expect(screen.getByTestId('native-target').props.coordinate).toEqual(b)
+  expect(camera.mounted).toHaveBeenCalledTimes(1)
+  await button('Go to Google Maps')
+  expect(open).toHaveBeenLastCalledWith('https://www.google.com/maps/dir/?api=1&destination=Second%20gate&destination_place_id=two&travelmode=driving&dir_action=navigate')
+  phase = 2
+  await button('Refresh')
+  expect(screen.queryByTestId('native-map')).toBeNull()
+  expect(screen.queryByLabelText('Local trip map')).toBeNull()
+  expect(await screen.findByText('Corrected gate')).toBeTruthy()
+  phase = 3
+  await button('Refresh')
+  expect(screen.getByTestId('native-target').props.coordinate).toEqual(northPin)
+  phase = 4
+  await button('Refresh')
+  expect(screen.queryByTestId('native-map')).toBeNull()
+  expect(screen.queryByLabelText('Ride options')).toBeNull()
+  expect(Location.watchPositionAsync).not.toHaveBeenCalled()
+})
+
+test('an iPhone never puts a linked Google coordinate on its local map', async () => {
+  jest.replaceProperty(Platform, 'OS', 'ios')
+  await board((work) => linked(work))
+  await press(south)
+  expect(screen.queryByTestId('native-map')).toBeNull()
+  expect(screen.queryByLabelText('Local trip map')).toBeNull()
+  expect(await screen.findByLabelText('View pin in Google Maps')).toBeTruthy()
+  expect(Location.getForegroundPermissionsAsync).not.toHaveBeenCalled()
+})
+
+test('a late fix respects a manual pan, a shared coordinate recenters safely, and expired pins release GPS', async () => {
+  androidMap()
+  jest.useFakeTimers()
+  const remove = jest.fn()
+  let receive!: (sample: Location.LocationObject) => void
+  jest.mocked(Location.getForegroundPermissionsAsync).mockResolvedValueOnce({ granted: true } as Location.LocationPermissionResponse)
+  jest.mocked(Location.watchPositionAsync).mockImplementationOnce(async (_, update) => {
+    receive = update
+    return { remove }
+  })
+  try {
+    const fetchedAt = new Date(Date.now() - 28 * 86_400_000 + 5000).toISOString()
+    await board((work) => {
+      linked(work)
+      work.mine[0].googlePlacePoints!.find((p) => p.placeId === 'south')!.fetchedAt = fetchedAt
+    })
+    await press(south)
+    const map = await screen.findByTestId('native-map')
+    await measureGoogleMap()
+    await fireEvent(map, 'mapReady')
+    await fireEvent(map, 'regionChangeStart', {}, { isGesture: true })
+    const timestamp = Date.now()
+    await act(async () => receive({ coords: northPin, timestamp } as Location.LocationObject))
+    expect(screen.getByTestId('native-driver').props.coordinate).toEqual(northPin)
+    expect(camera.fitToCoordinates).not.toHaveBeenCalled()
+    await act(async () => receive({ coords: southPin, timestamp: timestamp + 1 } as Location.LocationObject))
+    await button('Recenter map')
+    expect(camera.setCamera).toHaveBeenLastCalledWith({ center: southPin, zoom: 17 })
+    expect(screen.getByTestId('native-driver').props.coordinate).toEqual(southPin)
+    expect(screen.getByTestId('native-target').props.coordinate).toEqual(southPin)
+    await act(async () => jest.advanceTimersByTimeAsync(5000))
+    expect(screen.queryByTestId('native-map')).toBeNull()
+    expect(screen.queryByLabelText('Local trip map')).toBeNull()
+    expect(screen.getByLabelText('Go to Google Maps')).toBeTruthy()
+    expect(remove).toHaveBeenCalledTimes(1)
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test('the native preview accepts independent pins and closes when a terminal row replaces the assignment', async () => {
+  androidMap()
+  let canceled = false
+  await board((work) => {
+    if (canceled) Object.assign(work.mine[0], { progress: 'canceled', billing: 'void' })
+  })
+  await press('Northview Centre')
+  expect(screen.getByTestId('native-target').props.coordinate).toEqual({ latitude: 53.5436, longitude: -113.4896 })
+  expect(screen.queryByLabelText('View pin in Google Maps')).toBeNull()
+  canceled = true
+  await button('Refresh')
+  expect(screen.queryByTestId('native-map')).toBeNull()
+  expect(screen.queryByLabelText('Ride options')).toBeNull()
+  expect(camera.removed).toHaveBeenCalledTimes(1)
+})

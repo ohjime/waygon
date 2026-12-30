@@ -3,7 +3,7 @@ import type { Adjustment, ChangeTrip } from '../models/driver'
 import type { createDeviceClient } from '../clients/device'
 import type { Send } from '../clients/http'
 import type { components, paths } from '../generated/api'
-import { RideFailure, stages, type Job, type Progress, type Work } from '../models/rides'
+import { currentPlaces, RideFailure, stages, type Job, type Progress, type Work } from '../models/rides'
 
 type Wire = components['schemas']
 const actions = {
@@ -57,6 +57,23 @@ function validPoint(p: { latitude: number; longitude: number } | undefined | nul
   )
 }
 
+// Optional map data must not prevent a driver from working a trip. Ignore
+// ambiguous IDs and invalid coordinates, keeping the address and link usable.
+function googlePoints(points: Wire['MyRide']['googlePlacePoints']) {
+  if (!Array.isArray(points) || points.length > 10) return undefined
+  const valid = points.filter(
+    (p) =>
+      p &&
+      typeof p.placeId === 'string' &&
+      /^[\w-]{1,255}$/.test(p.placeId) &&
+      points.filter((other) => other?.placeId === p.placeId).length === 1 &&
+      validPoint(p) &&
+      typeof p.fetchedAt === 'string' &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(p.fetchedAt),
+  )
+  return valid.length ? valid : undefined
+}
+
 function decodeWork(data: Wire['Work']): Work {
   if (
     !data ||
@@ -82,7 +99,11 @@ function decodeWork(data: Wire['Work']): Work {
   )
     throw new RideFailure('invalid')
 
-  const mine = data.mine.map((r) => {
+  const now = Date.now()
+  const mine = data.mine.flatMap((r) => {
+    // The current API removes canceled assignments. If a compatible server
+    // sends the terminal row, discard it instead of keeping a stale map.
+    if (r?.progress === 'canceled') return []
     if (
       !validJob(r) ||
       !Number.isSafeInteger(r.stopsDone) ||
@@ -114,21 +135,27 @@ function decodeWork(data: Wire['Work']): Work {
       (r.commission != null && !Number.isSafeInteger(r.commission)) ||
       ![r.distanceMeters, r.durationMinutes].every((n) => Number.isFinite(n) && n >= 0) ||
       r.billing !== 'open' ||
-      r.progress === 'canceled' ||
       !stages.some((stage) => r.progress === stage) ||
       ![r.passenger, r.phone, r.extension, r.destination, r.customerNotes, r.driverNotes, r.payment].every(
         (v) => typeof v === 'string',
       )
     )
       throw new RideFailure('invalid')
-    return {
-      ...r,
-      progress: r.progress,
-      editableFees:
-        data.permissions.viewPricing && data.permissions.addSurcharges ? r.editableFees : undefined,
-      charges: data.permissions.viewPricing ? r.charges : undefined,
-      commission: data.permissions.viewPricing && data.permissions.viewCommission ? r.commission : undefined,
-    }
+    return [
+      currentPlaces(
+        {
+          ...r,
+          progress: r.progress,
+          googlePlacePoints: googlePoints(r.googlePlacePoints),
+          editableFees:
+            data.permissions.viewPricing && data.permissions.addSurcharges ? r.editableFees : undefined,
+          charges: data.permissions.viewPricing ? r.charges : undefined,
+          commission:
+            data.permissions.viewPricing && data.permissions.viewCommission ? r.commission : undefined,
+        },
+        now,
+      ),
+    ]
   })
   // Keep each projection narrow even if the server adds fields in a later version.
   const available = data.permissions.viewJobs
