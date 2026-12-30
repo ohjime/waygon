@@ -21,6 +21,24 @@ export function matchesCustomer(query: string, { data }: Customer) {
   const digits = query.trim().replace(/[+().\s-]/g, '').replace(/^1(?=\d{10}$)/, '')
   return /^\d{3,}$/.test(digits) && !!data.phone?.replace(/\D/g, '').includes(digits)
 }
+
+const normalized = (text?: string) => text?.trim().replace(/\s+/g, ' ').toLowerCase() ?? ''
+const normalizedPhone = (text?: string) => (text ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '')
+
+// Name or phone alone can describe more than one passenger. Suggest a
+// strong match, and let the operator explicitly choose the linked profile.
+export function matchingCustomers<T extends Customer>(guest: Booking['guest'], customers: T[]) {
+  const phone = normalizedPhone(guest.phone)
+  const email = normalized(guest.email)
+  if (!normalized(guest.firstName) || !normalized(guest.lastName) || (phone.length < 7 && !email)) return []
+  return customers.filter(({ data }) =>
+    normalized(data.name) === normalized(guest.firstName) &&
+    normalized(data.lastName) === normalized(guest.lastName) &&
+    (!phone || normalizedPhone(data.phone) === phone) &&
+    (!email || normalized(data.email) === email) &&
+    (!guest.externalId || normalized(data.reference) === normalized(guest.externalId)),
+  )
+}
 type Service = {
   id: string
   data: { name: string; corporate?: boolean; accountInvoices?: boolean; defaultPayment?: Booking['payment'] }
@@ -33,9 +51,10 @@ export function serviceFor<T extends Service>(booking: Booking, services?: reado
   )
 }
 export function allowedPayments(account?: Account, service?: Service) {
-  return (account?.data.settlementMethods ?? ['External', 'Cash']).filter(
+  const methods = (account?.data.settlementMethods ?? ['External', 'Cash']).filter(
     (m) => m !== 'Invoice' || service?.data.corporate || service?.data.accountInvoices,
   )
+  return methods.includes('External') ? [...methods, 'Credit'] : methods
 }
 function paymentFor(b: Booking, account?: Account, service?: Service): Booking['payment'] {
   const methods = allowedPayments(account, service)
@@ -65,7 +84,7 @@ export function withService(b: Booking, service: Service, account?: Account): Bo
     hourly: undefined,
     service: service.data.name,
     rates: undefined,
-    payment: service.data.defaultPayment ?? 'External',
+    payment: b.payment === 'Credit' ? b.payment : service.data.defaultPayment ?? 'External',
   }
   return { ...next, payment: paymentFor(next, account, service) }
 }
@@ -90,6 +109,7 @@ export function withCustomer(b: Booking, c: Customer, accounts: Account[], servi
   return {
     ...next,
     customerId: c.id,
+    cardAuthorization: undefined,
     guest: {
       firstName: data.name,
       lastName: data.lastName ?? '',

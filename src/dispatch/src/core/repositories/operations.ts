@@ -11,6 +11,8 @@ export type Activity = Data<'activity'>
 export type MessagePreview = Parameters<Provider['previewMessage']>[1]
 export type Connections = Data<'connections'>
 export type ProcessorPage = Data<'processor'>
+export type SavedCard = NonNullable<ProcessorPage['cards']>[number]
+export type CardResult = Data<'chargeCard'>
 export type PaymentLink = Data<'checkout'>
 export type MessageOptions = Omit<Parameters<Provider['notifyGuest']>[1], 'requestId'>
 export type Settings = Data<'settings'> & { branding?: Data<'branding'> }
@@ -87,6 +89,19 @@ export function createOperationsRepository(provider: Provider) {
       live: boolean,
       consent: boolean,
     ) => provider.cardSession({ requestId, id: entry.id, version: entry.version, action, live, consent }),
+    cardPermission: (requestId: string, entry: Entry, card: SavedCard, confirm: boolean) =>
+      provider.cardPermission({
+        requestId, id: entry.id, version: entry.version, live: false, confirm,
+        action: card.authorization ? 'revoke' : 'authorize',
+        choice: card.choice ?? '', previous: card.revision,
+      }),
+    chargeCard: (requestId: string, entry: Charge, confirm: boolean) =>
+      provider.chargeCard({
+        requestId, id: entry.id, version: entry.version, amount: entry.charges.total,
+        authorization: entry.cardAuthorization ?? '', live: false, confirm,
+      }),
+    cardStatus: (entry: Charge) =>
+      provider.cardStatus({ id: entry.id, version: entry.version, live: false }),
     maps: provider.maps,
     deliveries: async (id: string) => (await provider.deliveries(id)).items,
     notifyGuest: (requestId: string, id: string, options: MessageOptions) =>
@@ -101,6 +116,14 @@ export function createOperationsRepository(provider: Provider) {
         confirm: true,
       }),
     settings: readSettings,
+    createPassenger: (requestId: string, guest: Booking['guest']) =>
+      provider.saveEntry({
+        requestId, kind: 'customer', version: 0, archived: false,
+        data: {
+          status: 'active', name: guest.firstName.trim(), lastName: guest.lastName.trim(),
+          phone: guest.phone.trim(), email: guest.email?.trim(), reference: guest.externalId?.trim(),
+        },
+      }),
     saveSettings: (requestId: string, { branding, ...settings }: Settings) =>
       provider.saveSettings({ settings, requestId, branding: branding === brand ? undefined : branding }),
     saveEntry: (requestId: string, r: Entry) =>

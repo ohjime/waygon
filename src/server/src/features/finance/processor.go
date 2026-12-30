@@ -53,6 +53,9 @@ func (s service) processor(ctx context.Context, in *struct {
 		}
 	}
 	tx.Rollback()
+	if in.View == "cards" {
+		return s.customerCards(ctx, provider, customer)
+	}
 	page, err := provider.Inspect(ctx, in.View, customer, in.Cursor)
 	if err != nil || !page.Enabled || page.Live != provider.Live() {
 		return nil, core.Invalid("Stripe data is unavailable. Check the active mode and restricted key permissions.")
@@ -88,7 +91,11 @@ func (s service) cards(ctx context.Context, in *struct{ Body CardRequest }) (*co
 		return nil, core.Invalid("Card setup requires an active Stripe connection, the correct mode and customer consent.")
 	}
 	check := func(tx *sql.Tx) error {
-		if b.Action != "add" {
+		if b.Action == "add" {
+			if err := core.DispatchWrite(ctx, tx); err != nil {
+				return err
+			}
+		} else {
 			if err := core.AdminWrite(ctx)(tx); err != nil {
 				return err
 			}
@@ -146,7 +153,7 @@ func (s service) cards(ctx context.Context, in *struct{ Body CardRequest }) (*co
 }
 func cardError(err error) error {
 	if errors.Is(err, core.ErrCheckoutRefused) {
-		return core.Invalid("Stripe declined the request. Check the customer portal configuration and restricted key permissions.")
+		return core.Invalid("Stripe rejected card setup. Check the restricted key's customer and Checkout permissions. Card management also needs the customer portal.")
 	}
 	return core.Unavailable()
 }

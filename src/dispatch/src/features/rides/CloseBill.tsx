@@ -98,6 +98,8 @@ export function CloseBill({
               ? 'Confirm that the full cash amount has been received.'
               : payment === 'Invoice'
                 ? 'This ride will be ready for a corporate invoice.'
+                : payment === 'Credit'
+                  ? 'Review the saved card and confirm the test payment in Billing after closing.'
                 : 'This records an external fare for reconciliation.'}{' '}
             Closing creates a final billing entry. No card will be charged.
           </p>

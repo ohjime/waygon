@@ -20,6 +20,7 @@ export function Booking(props: DrawerProps & { initial: Draft; prefilled: boolea
   const [options, setOptions] = useState(false)
   const [reset, setReset] = useState(false)
   const { booking, driverId } = draft
+  const missingCard = booking.payment === 'Credit' && (!booking.customerId || !booking.cardAuthorization)
   const route = useTripRoute(booking, draft.placePoints)
   // Copied rides, return trips and bookings started from a profile already
   // contain data. A partial number or search can also live outside Draft.
@@ -70,6 +71,7 @@ export function Booking(props: DrawerProps & { initial: Draft; prefilled: boolea
         }}
         onSubmit={(e) => {
           e.preventDefault()
+          if (missingCard && !uncertain) return
           setOptions(false)
           const mode = (e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')
           void save(
@@ -128,7 +130,7 @@ export function Booking(props: DrawerProps & { initial: Draft; prefilled: boolea
               </svg>
               Payment Method
             </h3>
-            <Payment {...fields} />
+            <Payment {...fields} creating />
             <Surcharges {...fields} />
           </div>
         </fieldset>
@@ -151,19 +153,19 @@ export function Booking(props: DrawerProps & { initial: Draft; prefilled: boolea
               Set zone pins
             </button>
           )}
-          <button type="submit" form="booking" value="copy">
+          <button type="submit" form="booking" value="copy" disabled={missingCard}>
             Book &amp; Copy
           </button>
           <button
             type="submit"
             form="booking"
             value="return"
-            disabled={!booking.destination?.trim() || !level?.data.roundTrip}
+            disabled={missingCard || !booking.destination?.trim() || !level?.data.roundTrip}
             title="Select a service that allows return trips and enter a destination."
           >
             Book &amp; Create Round-trip
           </button>
-          <button type="submit" form="booking" value="edit">
+          <button type="submit" form="booking" value="edit" disabled={missingCard}>
             Book &amp; Edit
           </button>
           <button
@@ -212,7 +214,7 @@ export function Booking(props: DrawerProps & { initial: Draft; prefilled: boolea
         >
           ⟳
         </button>
-        <button type="submit" form="booking" disabled={saving}>
+        <button type="submit" form="booking" disabled={saving || (missingCard && !uncertain)}>
           <span aria-hidden="true">✔︎</span> {saving ? 'Saving…' : uncertain ? 'Retry save' : 'Book Ride'}
         </button>
         <button

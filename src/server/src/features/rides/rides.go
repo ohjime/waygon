@@ -23,13 +23,14 @@ func Prepare(db *sql.DB) error {
 func current(ctx context.Context) core.Actor { return core.Current(ctx) }
 
 type Dependencies struct {
-	LocalPoint    func(string) *core.Point
-	NotifyBooking func(context.Context, *sql.Tx, string, bool, bool) error
-	Redeem        func(context.Context, *sql.Tx, core.Fare, core.FareRequest) error
-	Wake          func(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error
-	Record        func(context.Context, *sql.Tx, core.ChargeRecord, core.BillingRules) error
-	Estimate      func(context.Context, *sql.Tx, core.FareRequest) (core.Fare, error)
-	Calculate     func(core.Fare, core.Adjustments) (core.Charges, error)
+	ValidateCredit func(context.Context, *sql.Tx, string, string) error
+	LocalPoint     func(string) *core.Point
+	NotifyBooking  func(context.Context, *sql.Tx, string, bool, bool) error
+	Redeem         func(context.Context, *sql.Tx, core.Fare, core.FareRequest) error
+	Wake           func(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error
+	Record         func(context.Context, *sql.Tx, core.ChargeRecord, core.BillingRules) error
+	Estimate       func(context.Context, *sql.Tx, core.FareRequest) (core.Fare, error)
+	Calculate      func(core.Fare, core.Adjustments) (core.Charges, error)
 }
 
 type service struct {
@@ -108,20 +109,21 @@ type Booking struct {
 	LandmarkIDs  []string `json:"landmarkIds,omitempty" nullable:"false" maxItems:"10" doc:"Linked Google place IDs whose current business name and address are resolved when the trip opens."`
 	EmailConsent bool     `json:"emailConsent,omitempty" doc:"Passenger authorized email notices for this booking."`
 	core.TripOptions
-	Guest          Guest  `json:"guest"`
-	PickupLocal    string `json:"pickupLocal" minLength:"16" maxLength:"16" doc:"Edmonton local date and time, YYYY-MM-DDTHH:mm."`
-	Pickup         string `json:"pickup" minLength:"1" maxLength:"300"`
-	Destination    string `json:"destination,omitempty" maxLength:"300"`
-	ExternalTripID string `json:"externalTripId,omitempty" maxLength:"100"`
-	BookingAgent   string `json:"bookingAgent,omitempty" maxLength:"120" doc:"Optional booking contact for Dispatch. Does not change the original bookedBy audit entry."`
-	Passengers     int    `json:"passengers" minimum:"1" maximum:"50"`
-	CustomerNotes  string `json:"customerNotes,omitempty" maxLength:"1500"`
-	DriverNotes    string `json:"driverNotes,omitempty" maxLength:"1500"`
-	InternalNotes  string `json:"internalNotes,omitempty" maxLength:"1500"`
-	Coupon         string `json:"coupon,omitempty" maxLength:"60"`
-	Rates          *Rates `json:"rates,omitempty"`
-	Service        string `json:"service" minLength:"1" maxLength:"120"`
-	Payment        string `json:"payment" enum:"External,Cash,Invoice"`
+	Guest             Guest  `json:"guest"`
+	PickupLocal       string `json:"pickupLocal" minLength:"16" maxLength:"16" doc:"Edmonton local date and time, YYYY-MM-DDTHH:mm."`
+	Pickup            string `json:"pickup" minLength:"1" maxLength:"300"`
+	Destination       string `json:"destination,omitempty" maxLength:"300"`
+	ExternalTripID    string `json:"externalTripId,omitempty" maxLength:"100"`
+	BookingAgent      string `json:"bookingAgent,omitempty" maxLength:"120" doc:"Optional booking contact for Dispatch. Does not change the original bookedBy audit entry."`
+	Passengers        int    `json:"passengers" minimum:"1" maximum:"50"`
+	CustomerNotes     string `json:"customerNotes,omitempty" maxLength:"1500"`
+	DriverNotes       string `json:"driverNotes,omitempty" maxLength:"1500"`
+	InternalNotes     string `json:"internalNotes,omitempty" maxLength:"1500"`
+	Coupon            string `json:"coupon,omitempty" maxLength:"60"`
+	Rates             *Rates `json:"rates,omitempty"`
+	Service           string `json:"service" minLength:"1" maxLength:"120"`
+	Payment           string `json:"payment" enum:"External,Cash,Invoice,Credit"`
+	CardAuthorization string `json:"cardAuthorization,omitempty" maxLength:"36" doc:"Opaque customer permission selected for Credit. Never a card number or processor ID."`
 }
 
 type RideState struct {

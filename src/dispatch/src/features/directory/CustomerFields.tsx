@@ -2,7 +2,7 @@ import { nameOf, when } from '../../core/models/display.ts'
 import type { Entry } from '../../core/repositories/operations.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { Field, Input, Note, Toggle } from '../../core/ui/Forms.tsx'
-import { CustomerCards } from './CustomerCards.tsx'
+import { CustomerCards } from '../../core/ui/CustomerCards.tsx'
 import { Identity, RecordProfile } from './RecordProfile.tsx'
 
 type Props = {

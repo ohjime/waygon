@@ -57,6 +57,12 @@ export function createOperationsProvider(
     processor: (view: 'cards' | 'banking' | 'disputes', customer?: string, cursor?: string) =>
       decode(api.GET('/api/dispatch/billing/processor', { params: { query: { view, customer, cursor } } })),
     cardSession: (body: Schema['CardRequest']) => decode(api.POST('/api/dispatch/billing/cards', { body })),
+    cardPermission: (body: Schema['CardPermission']) =>
+      decode(api.POST('/api/dispatch/billing/cards/permission', { body })),
+    chargeCard: (body: Schema['ChargeCard']) =>
+      decode(api.POST('/api/dispatch/billing/cards/charge', { body })),
+    cardStatus: (body: Schema['VerifyCheckout']) =>
+      decode(api.POST('/api/dispatch/billing/cards/status', { body })),
     billing: (body: Schema['LedgerFilter'] = {}) =>
       decode(api.POST('/api/dispatch/billing/search', { body })),
     reconcile: (body: Schema['AccountingAction']) => decode(api.POST('/api/dispatch/billing', { body })),

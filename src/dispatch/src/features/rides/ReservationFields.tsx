@@ -101,6 +101,7 @@ export function ReservationPricing({
           <Payment
             booking={booking}
             change={change}
+            closed={ride.billing !== 'open'}
             historical={ride.fare?.source === 'Fixed CSV fare' && booking.payment === ride.booking.payment &&
               booking.accountId === ride.booking.accountId && booking.serviceId === ride.booking.serviceId}
           />

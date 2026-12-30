@@ -2,11 +2,15 @@ import type { Charge, AccountingAction, Invoice } from '../../core/repositories/
 import { today } from '../../core/models/display.ts'
 
 export const review = (r: Charge) => !!r.flags.length && !r.approvedAt
+export const cardPending = (r: Charge) => r.cardState === 'preparing' || r.cardState === 'pending'
+export const cardBlocked = (r: Charge) => cardPending(r) || r.cardState === 'paid' || r.creditLink === 'paid'
+export const paymentLabel = (r: Charge) => r.credit ? 'Credit' : r.method
 export const eligible = (r: Charge) =>
   r.method === 'Invoice' && !r.settledAt && !r.invoiceId && !review(r) && !!r.accountId
 export function actions(r: Charge): AccountingAction[] {
   if (r.checkoutOpen) return r.checkoutUnresolved ? ['release'] : []
   if (review(r)) return ['approve']
+  if (r.credit && !r.settledAt) return []
   if (!r.settledAt) return r.method === 'Invoice' ? [] : ['settle']
   if (r.dispute?.status === 'open') return ['won', 'lost']
   const choices: AccountingAction[] = []
@@ -15,6 +19,8 @@ export function actions(r: Charge): AccountingAction[] {
   return choices
 }
 export function state(r: Charge) {
+  if (r.credit && !r.settledAt && (r.cardState === 'paid' || r.creditLink === 'paid')) return 'sandbox paid'
+  if (r.credit && cardPending(r)) return 'sandbox pending'
   if (r.checkoutOpen) return 'awaiting payment'
   if (r.dispute) return r.dispute.status
   if (r.settledAt) return 'settled'

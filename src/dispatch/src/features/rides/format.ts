@@ -121,6 +121,10 @@ export const logTime = (value: string) =>
 export type BookingPatch = Partial<Booking> | ((current: Booking) => Partial<Booking>)
 export function patchBooking(current: Booking, patch: BookingPatch): Booking {
   const next = { ...current, ...(typeof patch === 'function' ? patch(current) : patch) }
+  if (
+    next.payment !== 'Credit' || next.customerId !== current.customerId ||
+    next.accountId !== current.accountId || next.guest !== current.guest
+  ) delete next.cardAuthorization
   if (next.landmarkIds) {
     const linked = new Set(next.landmarkIds)
     next.landmarkIds = placeIds(next)
@@ -156,7 +160,7 @@ export function newDraft(now: string): Draft {
 
 export function repeatBooking(draft: RideWrite, roundTrip: boolean): Draft {
   const b = draft.booking
-  const booking = { ...b, externalTripId: undefined, bookingAgent: undefined, emailConsent: undefined }
+  const booking = { ...b, externalTripId: undefined, bookingAgent: undefined, emailConsent: undefined, cardAuthorization: undefined }
   const coords = draft.placePoints?.length ? { placePoints: draft.placePoints } : {}
   if (!roundTrip) return { driverId: draft.driverId, booking, ...coords }
   const at = new Date(b.pickupLocal + ':00Z')

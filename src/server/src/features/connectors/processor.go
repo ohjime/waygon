@@ -15,6 +15,7 @@ import (
 )
 
 var customerPattern = regexp.MustCompile(`^cus_[A-Za-z0-9]{3,128}$`)
+var methodPattern = regexp.MustCompile(`^pm_[A-Za-z0-9]{3,128}$`)
 var lastFour = regexp.MustCompile(`^[0-9]{4}$`)
 
 func (s stripe) read(ctx context.Context, path string, v any) error {
@@ -71,6 +72,7 @@ func (s stripe) Inspect(ctx context.Context, view, customer, cursor string) (cor
 		out.Linked = true
 		endpoint = "customers/" + customer + "/payment_methods"
 		params.Set("type", "card")
+		params.Set("limit", "100")
 	default:
 		return out, invalidCheckout
 	}
@@ -83,14 +85,14 @@ func (s stripe) Inspect(ctx context.Context, view, customer, cursor string) (cor
 			Evidence                                       struct {
 				Due int64 `json:"due_by"`
 			} `json:"evidence_details"`
-			Live    bool `json:"livemode"`
+			Live    *bool `json:"livemode"`
 			Amount  int
 			Created int64
 			Arrival int64 `json:"arrival_date"`
 			Card    struct {
-				Brand, Last4, Funding string
-				Month                 int `json:"exp_month"`
-				Year                  int `json:"exp_year"`
+				Brand, Last4 string
+				Month        int `json:"exp_month"`
+				Year         int `json:"exp_year"`
 			}
 		}
 	}
@@ -98,7 +100,7 @@ func (s stripe) Inspect(ctx context.Context, view, customer, cursor string) (cor
 		return out, invalidCheckout
 	}
 	for _, v := range reply.Data {
-		if v.ID == "" || v.Live != s.Live() {
+		if v.ID == "" || v.Live == nil || *v.Live != s.Live() {
 			return out, invalidCheckout
 		}
 		if reply.More {
@@ -106,10 +108,12 @@ func (s stripe) Inspect(ctx context.Context, view, customer, cursor string) (cor
 		}
 		if view == "cards" {
 			c := v.Card
-			if v.Object != "payment_method" || v.Customer != customer || !lastFour.MatchString(c.Last4) || c.Month < 1 || c.Month > 12 {
+			if v.Object != "payment_method" || !methodPattern.MatchString(v.ID) || v.Customer != customer || c.Brand == "" || !lastFour.MatchString(c.Last4) || c.Month < 1 || c.Month > 12 || c.Year < 2000 {
 				return out, invalidCheckout
 			}
-			out.Cards = append(out.Cards, core.CardSummary{Brand: c.Brand, Last4: c.Last4, Funding: c.Funding, Month: c.Month, Year: c.Year})
+			now := time.Now().UTC()
+			expired := c.Year < now.Year() || c.Year == now.Year() && c.Month < int(now.Month())
+			out.Cards = append(out.Cards, core.CardSummary{Method: v.ID, Choice: core.CardChoice(customer, v.ID), Expired: expired, Brand: c.Brand, Last4: c.Last4})
 			continue
 		}
 		if (view == "disputes" && v.Object != "dispute") || (view == "banking" && v.Object != "payout") || v.Created <= 0 || v.Status == "" || len(v.Currency) != 3 {

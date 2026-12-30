@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"time"
 )
 
@@ -16,11 +18,33 @@ type BankStatus struct {
 	DisabledReason string `json:"disabledReason,omitempty"`
 }
 type CardSummary struct {
-	Brand   string `json:"brand"`
-	Last4   string `json:"last4"`
-	Month   int    `json:"month"`
-	Year    int    `json:"year"`
-	Funding string `json:"funding"`
+	// Only the connector and the payment service see Stripe method IDs.
+	Method        string `json:"-"`
+	Choice        string `json:"choice,omitempty"`
+	Authorization string `json:"authorization,omitempty"`
+	Revision      string `json:"revision,omitempty"`
+	Expired       bool   `json:"expired,omitempty"`
+	Brand         string `json:"brand"`
+	Last4         string `json:"last4"`
+}
+
+// A choice identifies a card in one customer's list. It grants no authority.
+func CardChoice(customer, method string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(customer+"\x00"+method)))
+}
+
+// The intent ID must be durable before confirmation. A status check can
+// retrieve that same intent but can never authorize another charge.
+type CardOrder struct {
+	ID, Customer, Choice, Intent string
+	Amount                       int
+}
+
+type CardProcessor interface {
+	Processor
+	PrepareCard(context.Context, CardOrder, string) (string, error)
+	ConfirmCard(context.Context, CardOrder) (string, error)
+	CheckCard(context.Context, CardOrder) (string, error)
 }
 type ProcessorItem struct {
 	ID       string     `json:"id"`

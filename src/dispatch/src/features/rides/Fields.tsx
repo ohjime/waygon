@@ -16,6 +16,7 @@ import {
 import { nameOf } from '../../core/models/display.ts'
 import { Icon } from './Icons.tsx'
 import { DriverChoice } from './DriverChoice.tsx'
+import { Credit, ProfileMatch } from './Credit.tsx'
 import type { Entry } from '../../core/repositories/operations.ts'
 import { pad, type BookingPatch } from './format.ts'
 
@@ -178,6 +179,7 @@ export function Contact({
       {readOnly && !repository && (
         <small className="ow-profile-readonly">Customer details are read-only for this trip.</small>
       )}
+      {repository && <ProfileMatch booking={booking} change={change} />}
       {booking.customerId && (
         <div className="ow-route-actions">
           <small>{customer ? 'Customer · ' + nameOf(customer.data) : 'Unavailable profile'}</small>
@@ -542,11 +544,13 @@ export function Assignment({
   )
 }
 
-export function Payment({ booking, change, historical = false }: Fields & { historical?: boolean }) {
+export function Payment({ booking, change, historical = false, creating = false, closed = false }: Fields & { historical?: boolean; creating?: boolean; closed?: boolean }) {
   const { references } = useDesk()
   const account = references?.accounts.find((v) => v.id === booking.accountId)
   const service = serviceFor(booking, references?.services)
-  const methods = allowedPayments(account, service)
+  const methods = allowedPayments(account, service).filter((m) =>
+    m !== 'Credit' || booking.payment === 'Credit' ||
+    (!closed && !historical && !!references && !references.settings.dispatchOnly && (creating || !!booking.customerId)))
   return (
     <>
       <label className="ow-book-field">
@@ -572,6 +576,7 @@ export function Payment({ booking, change, historical = false }: Fields & { hist
         Payment Method
         <select
           value={historical || methods.includes(booking.payment) ? booking.payment : ''}
+          disabled={booking.payment === 'Credit' && (closed || !!references?.settings.dispatchOnly)}
           required
           onChange={(e) => change({ payment: e.target.value as Booking['payment'] })}
         >
@@ -585,6 +590,9 @@ export function Payment({ booking, change, historical = false }: Fields & { hist
           ))}
         </select>
       </label>
+      {methods.includes('Credit') && !closed && (booking.payment === 'Credit' || (creating && !!booking.customerId)) &&
+        <Credit booking={booking} change={change} creating={creating} />}
+      {booking.payment === 'Credit' && closed && <p>Saved card selected at booking. Review payment in Billing.</p>}
     </>
   )
 }

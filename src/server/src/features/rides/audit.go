@@ -48,7 +48,7 @@ func changedFields(a, b Booking) []string {
 	add("Duration", a.DurationMinutes != b.DurationMinutes)
 	add("Pricing", a.Hourly != b.Hourly || !sameValue(a.Rates, b.Rates))
 	add("Surcharges", !slices.Equal(a.Surcharges, b.Surcharges))
-	add("Payment method", a.Payment != b.Payment)
+	add("Payment method", a.Payment != b.Payment || a.CardAuthorization != b.CardAuthorization)
 	add("Account", a.AccountID != b.AccountID)
 	return fields
 }

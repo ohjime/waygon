@@ -312,3 +312,21 @@
     padding: 0 6px;
   }
 }
+.ow-credit-match {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0;
+  padding: 8px;
+  background: var(--panel);
+  border-left: 3px solid #18715b;
+}
+.ow-credit-match button {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ow-book-payment .customer-cards {
+  font-size: 12px;
+}
+.ow-book-payment .customer-cards button:disabled {
+  opacity: .55;
+}

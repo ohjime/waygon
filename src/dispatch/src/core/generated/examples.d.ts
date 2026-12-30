@@ -56,6 +56,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dispatch/billing/cards/charge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API dispatch billing cards charge */
+        post: operations["post-api-dispatch-billing-cards-charge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/billing/cards/permission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API dispatch billing cards permission */
+        post: operations["post-api-dispatch-billing-cards-permission"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dispatch/billing/cards/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post API dispatch billing cards status */
+        post: operations["post-api-dispatch-billing-cards-status"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dispatch/billing/checkout": {
         parameters: {
             query?: never;
@@ -1365,6 +1416,8 @@ export interface components {
             answers?: components["schemas"]["Answer"][];
             /** @description Optional booking contact for Dispatch. Does not change the original bookedBy audit entry. */
             bookingAgent?: string;
+            /** @description Opaque customer permission selected for Credit. Never a card number or processor ID. */
+            cardAuthorization?: string;
             coupon?: string;
             customerId?: string;
             customerNotes?: string;
@@ -1387,7 +1440,7 @@ export interface components {
             /** Format: int64 */
             passengers: number;
             /** @enum {string} */
-            payment: "External" | "Cash" | "Invoice";
+            payment: "External" | "Cash" | "Invoice" | "Credit";
             pickup: string;
             /** @description Edmonton local date and time, YYYY-MM-DDTHH:mm. */
             pickupLocal: string;
@@ -1428,6 +1481,18 @@ export interface components {
         CardLink: {
             url: string;
         };
+        CardPermission: {
+            /** @enum {string} */
+            action: "authorize" | "revoke";
+            choice: string;
+            confirm: boolean;
+            id?: string;
+            live: boolean;
+            previous?: string;
+            requestId: string;
+            /** Format: int64 */
+            version: number;
+        };
         CardRequest: {
             /** @enum {string} */
             action: "add" | "manage";
@@ -1438,14 +1503,17 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        CardResult: {
+            /** @enum {string} */
+            state: "preparing" | "pending" | "paid" | "declined" | "authentication_required" | "failed";
+        };
         CardSummary: {
+            authorization?: string;
             brand: string;
-            funding: string;
+            choice?: string;
+            expired?: boolean;
             last4: string;
-            /** Format: int64 */
-            month: number;
-            /** Format: int64 */
-            year: number;
+            revision?: string;
         };
         Catalog: {
             rules: components["schemas"]["PriceRule"][];
@@ -1464,6 +1532,17 @@ export interface components {
         };
         Changed: {
             id: string;
+            /** Format: int64 */
+            version: number;
+        };
+        ChargeCard: {
+            /** Format: int64 */
+            amount: number;
+            authorization: string;
+            confirm: boolean;
+            id?: string;
+            live: boolean;
+            requestId: string;
             /** Format: int64 */
             version: number;
         };
@@ -1986,11 +2065,16 @@ export interface components {
             adjustments: components["schemas"]["Adjustments"];
             /** Format: date-time */
             approvedAt?: string;
+            cardAuthorization?: string;
+            cardLabel?: string;
+            cardState?: string;
             charges: components["schemas"]["Charges"];
             checkoutOpen: boolean;
             checkoutUnresolved: boolean;
             /** Format: int64 */
             commission?: number;
+            credit?: boolean;
+            creditLink?: string;
             dispute?: components["schemas"]["Dispute"];
             driver: string;
             flags: string[];
@@ -2020,7 +2104,7 @@ export interface components {
             from?: string;
             invoiceId?: string;
             /** @enum {string} */
-            method?: "Cash" | "External" | "Invoice" | "Cancellation";
+            method?: "Cash" | "External" | "Credit" | "Invoice" | "Cancellation";
             /** Format: int64 */
             offset?: number;
             query?: string;
@@ -2372,6 +2456,8 @@ export interface components {
             answers?: components["schemas"]["Answer"][];
             /** @description Optional booking contact for Dispatch. Does not change the original bookedBy audit entry. */
             bookingAgent?: string;
+            /** @description Opaque customer permission selected for Credit. Never a card number or processor ID. */
+            cardAuthorization?: string;
             coupon?: string;
             customerId?: string;
             customerNotes?: string;
@@ -2394,7 +2480,7 @@ export interface components {
             /** Format: int64 */
             passengers: number;
             /** @enum {string} */
-            payment: "External" | "Cash" | "Invoice";
+            payment: "External" | "Cash" | "Invoice" | "Credit";
             pickup: string;
             /** @description Edmonton local date and time, YYYY-MM-DDTHH:mm. */
             pickupLocal: string;
@@ -3003,6 +3089,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardLink"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-api-dispatch-billing-cards-charge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChargeCard"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-api-dispatch-billing-cards-permission": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardPermission"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "post-api-dispatch-billing-cards-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyCheckout"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardResult"];
                 };
             };
             /** @description Error */

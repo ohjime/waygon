@@ -8,7 +8,7 @@ import { Export, SearchBox, Table, type Column } from '../../core/ui/Table.tsx'
 import { Processor } from './Processor.tsx'
 import { ChargeDialog } from './ChargeDialog.tsx'
 import { Issue, InvoiceDialog } from './InvoiceDialog.tsx'
-import { eligible, commissionState, invoiceState, state } from './entries.ts'
+import { eligible, commissionState, invoiceState, paymentLabel, state } from './entries.ts'
 
 const headings = {
   unsettled: 'Unsettled',
@@ -71,7 +71,7 @@ function entryColumns(section: Section) {
       { label: 'Payout reference', value: (r) => r.payoutRef },
     )
   columns.push(
-    { label: 'Payment', value: (r) => r.method },
+    { label: 'Payment', value: paymentLabel },
     amount('Total CAD', (r) => r.charges.total),
     { label: 'Driver', value: (r) => r.driver },
     { label: 'Passenger', value: (r) => r.passenger },
@@ -244,7 +244,7 @@ export function Billing({ section }: { section: Section }) {
             onChange={(e) => change({ method: (e.target.value || undefined) as LedgerFilter['method'] })}
           >
             <option value="">All methods</option>
-            {['Cash', 'External', 'Invoice', 'Cancellation'].map((m) => (
+            {['Cash', 'External', 'Credit', 'Invoice', 'Cancellation'].map((m) => (
               <option key={m}>{m}</option>
             ))}
           </select>
@@ -402,7 +402,9 @@ export function Billing({ section }: { section: Section }) {
             error ||
             !entries.some(
               (r) =>
-                r.id === entry.id && r.version === entry.version && r.checkoutOpen === entry.checkoutOpen,
+                r.id === entry.id && r.version === entry.version && r.checkoutOpen === entry.checkoutOpen &&
+                r.cardState === entry.cardState && r.creditLink === entry.creditLink &&
+                r.cardAuthorization === entry.cardAuthorization,
             )
               ? 'The billing entry changed or is unavailable. Reopen it to check the latest balance.'
               : undefined

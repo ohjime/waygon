@@ -56,6 +56,15 @@ func (s service) checkout(ctx context.Context, in *struct{ Body CheckoutRequest 
 		if amount != b.Amount {
 			return out, core.Conflict()
 		}
+		var blocked bool
+		if tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sandbox_card_payments WHERE ride_id=$1 AND state IN ('preparing','pending','paid'))
+ OR EXISTS(SELECT 1 FROM rides WHERE id=$1 AND booking->>'payment'='Credit' AND ($2 OR
+    EXISTS (SELECT 1 FROM hosted_payments h WHERE h.ride_id=$1 AND NOT h.live AND h.state='paid')))`, b.ID, b.Live).Scan(&blocked) != nil {
+			return out, core.Unavailable()
+		}
+		if blocked {
+			return out, core.Invalid("This trip has a saved-card payment or is reserved for testing. Check its status before continuing.")
+		}
 		err = tx.QueryRowContext(ctx, `INSERT INTO hosted_payments(ride_id,version,amount,live)
       VALUES($1,$2,$3,$4) ON CONFLICT(ride_id,version,live) WHERE state IN ('creating','open') DO UPDATE SET amount=hosted_payments.amount
       RETURNING id,version`, b.ID, b.Version, amount, b.Live).Scan(&out.ID, &out.Version)

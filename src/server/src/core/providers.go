@@ -32,8 +32,8 @@ type Notifier interface {
 	Wake(ctx context.Context, token string) Acceptance
 }
 
-// No card details travel through Waygon. Webhook parsing and hosted checkout
-// creation are the only payment processor responsibilities.
+// Card entry is hosted by the processor. A hosted link and a selected
+// saved card have separate confirmation and reconciliation paths.
 type CheckoutOrder struct {
 	ID        string
 	Amount    int

@@ -214,6 +214,7 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
 				&m.Passenger, &m.Phone, &m.Extension, &m.Destination, &m.CustomerNotes, &m.DriverNotes, &m.Payment, &m.PickupPlaceID, &m.DestinationPlaceID, &pickup, &drop, &stops, &m.StopsDone, &m.ReviewFare, &m.ArrivedAt, &m.StartedAt, &m.DistanceMeters, &m.DurationMinutes, &charges, &m.DriverMeter, &m.ConfirmPassengers, &terms, &m.Messages) != nil {
 				return nil, unavailable()
 			}
+			m.Payment = billingMethod(m.Payment)
 			if len(terms) > 0 && settings.Permissions.AddSurcharges {
 				var f core.Fare
 				if json.Unmarshal(terms, &f) != nil {

@@ -88,7 +88,8 @@ export type Booking = {
   passengers: number
   externalTripId?: string
   service: string
-  payment: 'External' | 'Cash' | 'Invoice'
+  payment: 'External' | 'Cash' | 'Invoice' | 'Credit'
+  cardAuthorization?: string
   internalNotes?: string
   driverNotes?: string
   customerNotes?: string

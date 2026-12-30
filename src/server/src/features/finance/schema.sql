@@ -97,3 +97,35 @@ ALTER TABLE hosted_payments ADD COLUMN IF NOT EXISTS attempts integer NOT NULL D
 ALTER TABLE hosted_payments ADD COLUMN IF NOT EXISTS attempted_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS payment_version_active ON hosted_payments(ride_id,version,live) WHERE state IN ('creating','open');
 CREATE UNIQUE INDEX IF NOT EXISTS payment_session_active ON hosted_payments(ride_id) WHERE live AND state IN ('creating','open');
+
+-- A new grant never revives an old booking after consent is withdrawn.
+-- Card choice is a digest of the Stripe customer and payment method IDs.
+CREATE TABLE IF NOT EXISTS card_authorizations (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ profile_id uuid NOT NULL REFERENCES stripe_profiles(id),
+ choice text NOT NULL CHECK (choice ~ '^[0-9a-f]{64}$'),
+ brand text NOT NULL, last_four text NOT NULL CHECK (last_four ~ '^[0-9]{4}$'),
+ terms text NOT NULL, authorized_by text NOT NULL,
+ authorized_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ revoked_at timestamptz, revoked_by text,
+ CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS card_authorizations_active ON card_authorizations(profile_id,choice) WHERE revoked_at IS NULL;
+CREATE INDEX IF NOT EXISTS card_authorizations_history ON card_authorizations(profile_id,choice,authorized_at DESC);
+
+-- This table tracks simulated attempts. Only an unconfirmed, already stored
+-- intent can advance to confirmation. It never pays the accounting ledger.
+CREATE TABLE IF NOT EXISTS sandbox_card_payments (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+ ride_id text NOT NULL REFERENCES ledger, version integer NOT NULL,
+ authorization_id uuid NOT NULL REFERENCES card_authorizations,
+ amount integer NOT NULL CHECK(amount BETWEEN 50 AND 99999999),
+ state text NOT NULL DEFAULT 'preparing' CHECK(state IN ('preparing','pending','paid','declined','authentication_required','failed')),
+ intent text UNIQUE,
+ created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+ CHECK ((state IN ('preparing','failed')) = (intent IS NULL))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sandbox_card_once ON sandbox_card_payments(ride_id)
+ WHERE state IN ('preparing','pending','paid');
+CREATE INDEX IF NOT EXISTS sandbox_card_history ON sandbox_card_payments(ride_id,version,created_at DESC);

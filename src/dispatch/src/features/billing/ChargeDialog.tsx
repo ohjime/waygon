@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import type { Charge, AccountingAction, Ledger } from '../../core/repositories/operations.ts'
 import { Checkout } from './Checkout.tsx'
+import { CardPayment, cardMessage } from './CardPayment.tsx'
 import { useDesk, useWrite, useData, Problem } from '../../core/ui/desk.tsx'
 import { cancelDialog } from '../../core/ui/Dialog.tsx'
 import { Amounts } from '../../core/ui/Amounts.tsx'
 import { Editor, Input, Numeric, Modal, Toggle } from '../../core/ui/Forms.tsx'
 import { State, LoadError } from '../../core/ui/Status.tsx'
 import { money, when } from '../../core/models/display.ts'
-import { actions, labels, state, review } from './entries.ts'
+import { actions, labels, state, review, cardPending, cardBlocked, paymentLabel } from './entries.ts'
 
 type Props = { entry: Charge; close: () => void; blocked?: string }
 function Reconcile({
@@ -113,6 +114,7 @@ export function ChargeDialog({
   const status = useWrite()
   const [action, choose] = useState<AccountingAction>()
   const [checkout, chooseCheckout] = useState(false)
+  const [card, chooseCard] = useState(false)
   const payments = events.filter((e) => e.rideId === r.id)
   const liveCheckout = r.checkoutOpen || !!config?.livePayments
   const canPay =
@@ -121,6 +123,9 @@ export function ChargeDialog({
     !review(r) &&
     r.charges.total >= 50 &&
     r.charges.total <= 99999999
+  const sandbox = config?.payment.enabled && !config.livePayments && !r.checkoutOpen
+  if (card && sandbox)
+    return <CardPayment entry={r} blocked={blocked} cancel={() => chooseCard(false)} done={close} />
   if (checkout && config)
     return (
       <Checkout blocked={blocked} entry={r} config={config} cancel={() => chooseCheckout(false)} done={close} />
@@ -169,7 +174,7 @@ export function ChargeDialog({
               <dd>{when(r.pickupAt)}</dd>
               <dt>Method</dt>
               <dd>
-                {r.method} {r.account}
+                {paymentLabel(r)} {r.account}
               </dd>
               {r.invoiceId && (
                 <>
@@ -214,7 +219,31 @@ export function ChargeDialog({
                 <p>{r.dispute.resolution}</p>
               </>
             )}
-            {canPay && (
+            {canPay && r.credit && (
+              <section className="desk-stack" aria-label="Saved card payment">
+                <h3>Saved card · Sandbox</h3>
+                {r.cardLabel && <b>{r.cardLabel}</b>}
+                {r.creditLink === 'paid' ? <p role="status">{cardMessage('paid')}</p>
+                  : r.cardState && <p role="status">{cardMessage(r.cardState)}</p>}
+                {!r.cardLabel ? <p>An administrator can review the selected card.</p>
+                  : !sandbox ? <p>Saved-card payments require Stripe sandbox mode.</p>
+                  : cardPending(r) ? (
+                    <button type="button" className="desk-button" disabled={status.locked || !!blocked}
+                      onClick={() => void status.save(() => operations.cardStatus(r), '', (result) => {
+                        report(cardMessage(result.state))
+                        close()
+                      })}>Check card payment status</button>
+                  ) : cardBlocked(r) ? null
+                    : r.creditLink === 'open' || r.creditLink === 'creating' ? <p>A sandbox link is active. Check its status below.</p>
+                    : !r.cardAuthorization ? <p>Trip payment permission was revoked.</p>
+                    : r.cardState !== 'authentication_required' && (
+                      <button type="button" className="desk-primary" disabled={status.locked || !!blocked}
+                        onClick={() => chooseCard(true)}>Charge saved card</button>
+                    )}
+                {cardBlocked(r) && <Problem task={status} />}
+              </section>
+            )}
+            {canPay && !cardBlocked(r) && (!r.credit || sandbox) && (
               <>
                 <h3>Hosted payment</h3>
                 {r.checkoutOpen && (

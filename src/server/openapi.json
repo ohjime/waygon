@@ -685,6 +685,11 @@
             "maxLength": 120,
             "type": "string"
           },
+          "cardAuthorization": {
+            "description": "Opaque customer permission selected for Credit. Never a card number or processor ID.",
+            "maxLength": 36,
+            "type": "string"
+          },
           "coupon": {
             "maxLength": 60,
             "type": "string"
@@ -761,7 +766,8 @@
             "enum": [
               "External",
               "Cash",
-              "Invoice"
+              "Invoice",
+              "Credit"
             ],
             "type": "string"
           },
@@ -940,6 +946,55 @@
         ],
         "type": "object"
       },
+      "CardPermission": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "authorize",
+              "revoke"
+            ],
+            "type": "string"
+          },
+          "choice": {
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "previous": {
+            "maxLength": 36,
+            "type": "string"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "choice",
+          "action",
+          "confirm",
+          "live",
+          "version",
+          "requestId"
+        ],
+        "type": "object"
+      },
       "CardRequest": {
         "additionalProperties": false,
         "properties": {
@@ -980,33 +1035,51 @@
         ],
         "type": "object"
       },
+      "CardResult": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "preparing",
+              "pending",
+              "paid",
+              "declined",
+              "authentication_required",
+              "failed"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      },
       "CardSummary": {
         "additionalProperties": false,
         "properties": {
+          "authorization": {
+            "type": "string"
+          },
           "brand": {
             "type": "string"
           },
-          "funding": {
+          "choice": {
             "type": "string"
+          },
+          "expired": {
+            "type": "boolean"
           },
           "last4": {
             "type": "string"
           },
-          "month": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "year": {
-            "format": "int64",
-            "type": "integer"
+          "revision": {
+            "type": "string"
           }
         },
         "required": [
           "brand",
-          "last4",
-          "month",
-          "year",
-          "funding"
+          "last4"
         ],
         "type": "object"
       },
@@ -1092,6 +1165,51 @@
         "required": [
           "id",
           "version"
+        ],
+        "type": "object"
+      },
+      "ChargeCard": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "format": "int64",
+            "maximum": 99999999,
+            "minimum": 50,
+            "type": "integer"
+          },
+          "authorization": {
+            "maxLength": 36,
+            "minLength": 36,
+            "type": "string"
+          },
+          "confirm": {
+            "type": "boolean"
+          },
+          "id": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "live": {
+            "type": "boolean"
+          },
+          "requestId": {
+            "pattern": "^[A-Za-z0-9_-]{16,80}$",
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "maximum": 2147483646,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "authorization",
+          "amount",
+          "live",
+          "confirm",
+          "version",
+          "requestId"
         ],
         "type": "object"
       },
@@ -2971,6 +3089,15 @@
             "format": "date-time",
             "type": "string"
           },
+          "cardAuthorization": {
+            "type": "string"
+          },
+          "cardLabel": {
+            "type": "string"
+          },
+          "cardState": {
+            "type": "string"
+          },
           "charges": {
             "$ref": "#/components/schemas/Charges"
           },
@@ -2983,6 +3110,12 @@
           "commission": {
             "format": "int64",
             "type": "integer"
+          },
+          "credit": {
+            "type": "boolean"
+          },
+          "creditLink": {
+            "type": "string"
           },
           "dispute": {
             "$ref": "#/components/schemas/Dispute"
@@ -3084,6 +3217,7 @@
             "enum": [
               "Cash",
               "External",
+              "Credit",
               "Invoice",
               "Cancellation"
             ],
@@ -4352,6 +4486,11 @@
             "maxLength": 120,
             "type": "string"
           },
+          "cardAuthorization": {
+            "description": "Opaque customer permission selected for Credit. Never a card number or processor ID.",
+            "maxLength": 36,
+            "type": "string"
+          },
           "coupon": {
             "maxLength": 60,
             "type": "string"
@@ -4428,7 +4567,8 @@
             "enum": [
               "External",
               "Cash",
-              "Invoice"
+              "Invoice",
+              "Credit"
             ],
             "type": "string"
           },
@@ -6457,6 +6597,120 @@
           }
         },
         "summary": "Post API dispatch billing cards"
+      }
+    },
+    "/api/dispatch/billing/cards/charge": {
+      "post": {
+        "operationId": "post-api-dispatch-billing-cards-charge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChargeCard"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing cards charge"
+      }
+    },
+    "/api/dispatch/billing/cards/permission": {
+      "post": {
+        "operationId": "post-api-dispatch-billing-cards-permission",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CardPermission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing cards permission"
+      }
+    },
+    "/api/dispatch/billing/cards/status": {
+      "post": {
+        "operationId": "post-api-dispatch-billing-cards-status",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCheckout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CardResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Post API dispatch billing cards status"
       }
     },
     "/api/dispatch/billing/checkout": {

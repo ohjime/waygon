@@ -71,6 +71,7 @@ func prepareBill(ctx context.Context, tx *sql.Tx, c command, l lockedRide, setti
 	if tx.QueryRowContext(ctx, `SELECT coalesce(booking->>'accountId',''),booking->>'payment',fare,review_fare FROM rides WHERE id=$1`, c.ID).Scan(&out.AccountID, &out.Payment, &raw, &review) != nil {
 		return out, unavailable()
 	}
+	out.Payment = billingMethod(out.Payment)
 	if len(raw) > 0 && json.Unmarshal(raw, &out.Fare) != nil {
 		return out, unavailable()
 	}

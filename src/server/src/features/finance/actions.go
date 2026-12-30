@@ -65,11 +65,12 @@ func (s service) action(ctx context.Context, in *struct{ Body AccountingAction }
 			update += `,approved_at=clock_timestamp()`
 		case "settle":
 			var blocked bool
-			if tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hosted_payments WHERE ride_id=$1 AND live AND state IN ('creating','open'))`, b.ID).Scan(&blocked) != nil {
+			if tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM hosted_payments WHERE ride_id=$1 AND live AND state IN ('creating','open'))
+ OR EXISTS(SELECT 1 FROM rides WHERE id=$1 AND booking->>'payment'='Credit' AND $2='External')`, b.ID, method).Scan(&blocked) != nil {
 				return out, core.Unavailable()
 			}
 			if blocked {
-				return out, core.Invalid("A payment link is active. Wait for verified payment or expiry.")
+				return out, core.Invalid("Check the active payment. A simulated card payment cannot settle a real balance.")
 			}
 			if settled || review || method == "Invoice" {
 				return out, core.Invalid("Approve flagged entries and settle invoice charges through their invoice.")

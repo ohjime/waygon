@@ -133,6 +133,15 @@ func (b Booking) checkCustomer(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
+// Credit is collected by Dispatch after the ride. Keep the existing
+// External pricing, accounting and driver handoff rules.
+func billingMethod(payment string) string {
+	if payment == "Credit" {
+		return "External"
+	}
+	return payment
+}
+
 func (b Booking) fareRequest(at time.Time) core.FareRequest {
 	if len(b.Stops) == 0 {
 		b.Stops = nil
@@ -144,7 +153,7 @@ func (b Booking) fareRequest(at time.Time) core.FareRequest {
 	if b.Coupon != "" {
 		guestPhone = b.Guest.Phone
 	}
-	return core.FareRequest{GuestPhone: guestPhone, TripOptions: b.TripOptions, At: at, Passengers: b.Passengers, Payment: b.Payment, Service: b.Service, Coupon: b.Coupon, Destination: b.Destination != "", Rates: b.Rates}
+	return core.FareRequest{GuestPhone: guestPhone, TripOptions: b.TripOptions, At: at, Passengers: b.Passengers, Payment: billingMethod(b.Payment), Service: b.Service, Coupon: b.Coupon, Destination: b.Destination != "", Rates: b.Rates}
 }
 
 // QuoteRequest also accepts older clients' complete bookings. Only a
@@ -291,6 +300,25 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 			termsChanged)
 	} else if err := c.Booking.checkCustomer(ctx, tx); err != nil {
 		return a, err
+	}
+	b := c.Booking
+	if (b.Payment == "Credit") != (b.CardAuthorization != "") {
+		return a, invalid("Select a saved card for Credit, or change the payment method.")
+	}
+	if old.CardAuthorization != b.CardAuthorization {
+		if a.historical || lock.fixedPickup != nil {
+			return a, invalid("A closed or imported trip cannot change its saved card.")
+		}
+		if b.CardAuthorization != "" {
+			if deps.ValidateCredit == nil {
+				return a, invalid("Credit is unavailable.")
+			}
+			if err := deps.ValidateCredit(ctx, tx, b.CustomerID, b.CardAuthorization); err != nil {
+				return a, err
+			}
+		} else if err := core.AdminWrite(ctx)(tx); err != nil {
+			return a, err
+		}
 	}
 	if c.Action == "booked" || old.Guest.Phone != c.Booking.Guest.Phone {
 		if err := c.Booking.checkPhone(ctx, tx); err != nil {
