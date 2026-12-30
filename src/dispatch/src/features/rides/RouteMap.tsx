@@ -1,10 +1,9 @@
 import { serviceFor } from '../../core/models/customer.ts'
 import { maxStops } from '../../core/models/map.ts'
-import { fillDriverAddress } from '../../core/models/places.ts'
 import type { BookingPatch } from './format.ts'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
 import { useState } from 'react'
-import type { Booking, Point, Stop } from '../../core/models/rides.ts'
+import type { Booking, Point } from '../../core/models/rides.ts'
 import type { Routing } from '../../core/repositories/operations.ts'
 import type { TripRouteData } from './useTripRoute.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
@@ -17,8 +16,8 @@ import './trip.css'
 
 type Props = { booking: Booking; change: (patch: BookingPatch) => void }
 
-function GooglePins({ maps, stops, pick }: { maps: Routing; stops: Stop[]; pick?: (point: Point) => void }) {
-  const { result } = useGoogleRoute(maps, stops, 'pins')
+function GooglePins({ maps, trip, pick }: { maps: Routing; trip: TripRouteData; pick?: (point: Point) => void }) {
+  const { result } = useGoogleRoute(maps, trip.stops, 'pins', trip.cached)
   return <GoogleCanvas maps={maps} data={result?.drawing} pick={pick} />
 }
 
@@ -69,7 +68,7 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
       )}
       <div className="ow-res-map">
         {routing ? (
-          <GooglePins maps={routing} stops={stops} pick={pin >= 0 ? place : undefined} />
+          <GooglePins maps={routing} trip={trip} pick={pin >= 0 ? place : undefined} />
         ) : localMaps ? (
           <StreetMap
             compact
@@ -101,11 +100,10 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
   const { references, routing, localMaps } = useDesk()
   const stops = booking.stops ?? []
   const keys = useRowKeys(stops)
-  function resolved(id: string, address: string) {
-    change(current => fillDriverAddress(current, id, address))
-  }
-  function update(patch: Partial<Booking>, landmark?: string) {
-    if (landmark) patch.landmarkIds = [...(booking.landmarkIds ?? []), landmark]
+  function update(patch: Partial<Booking>, { selected, restore }: { selected?: string; restore?: string } = {}) {
+    if (selected && booking.landmarkIds?.includes(selected))
+      patch.landmarkIds = booking.landmarkIds.filter((id) => id !== selected)
+    if (restore) patch.landmarkIds = [...(booking.landmarkIds ?? []), restore]
     change({ distanceMeters: undefined, durationMinutes: undefined, ...patch })
   }
   const maps = routing ?? undefined
@@ -127,7 +125,6 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
       <div className={saved ? 'ow-res-address' : undefined}>
         <PlaceInput
           maps={maps}
-          resolved={resolved}
           landmarkIds={booking.landmarkIds}
           compact
           plain={!!saved}
@@ -135,8 +132,8 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
           required
           stop={{ address: booking.pickup, point: booking.pickupPoint, placeId: booking.pickupPlaceId }}
           placeholder={!saved && !localMaps ? 'Search Google Maps for pickup' : 'Enter a start address'}
-          change={(s, landmark) =>
-            update({ pickup: s.address, pickupPoint: s.point, pickupPlaceId: s.placeId }, landmark)
+          change={(s) =>
+            update({ pickup: s.address, pickupPoint: s.point, pickupPlaceId: s.placeId }, { selected: s.placeId })
           }
         />
         {saved && (
@@ -156,7 +153,7 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
                   pickupPoint: saved.pickupPoint,
                   pickupPlaceId: saved.pickupPlaceId,
                 },
-                saved.landmarkIds?.find((id) => id === saved.pickupPlaceId),
+                { restore: saved.landmarkIds?.find((id) => id === saved.pickupPlaceId) },
               )
             }
           >
@@ -168,14 +165,13 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
         <div className="ow-waypoint" key={keys[i]}>
           <PlaceInput
             maps={maps}
-            resolved={resolved}
             landmarkIds={booking.landmarkIds}
             compact
             plain={!!saved}
             label={'Stop ' + (i + 1)}
             required
             stop={stop}
-            change={(s, landmark) => update({ stops: stops.map((p, j) => (j === i ? s : p)) }, landmark)}
+            change={(s) => update({ stops: stops.map((p, j) => (j === i ? s : p)) }, { selected: s.placeId })}
           />
           {i > 0 && (
             <button
@@ -202,7 +198,6 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
       <div className={saved ? 'ow-res-address ow-res-destination' : undefined}>
         <PlaceInput
           maps={maps}
-          resolved={resolved}
           landmarkIds={booking.landmarkIds}
           compact
           plain={!!saved}
@@ -214,10 +209,10 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
           }}
           placeholder="Enter a destination address"
           required={service?.data.destinationRequired}
-          change={(s, landmark) =>
+          change={(s) =>
             update(
               { destination: s.address, destinationPoint: s.point, destinationPlaceId: s.placeId },
-              landmark,
+              { selected: s.placeId },
             )
           }
         />
@@ -239,7 +234,7 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
                     destinationPoint: saved.destinationPoint,
                     destinationPlaceId: saved.destinationPlaceId,
                   },
-                  saved.landmarkIds?.find((id) => id === saved.destinationPlaceId),
+                  { restore: saved.landmarkIds?.find((id) => id === saved.destinationPlaceId) },
                 )
               }
             >

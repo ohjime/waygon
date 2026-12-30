@@ -195,10 +195,6 @@ export function createOperationsRepository(provider: Provider) {
       }),
     places: async (query: string) =>
       query.trim().length < 3 ? [] : (await provider.places(query.trim())).places,
-    driverAddresses: async (name: string) => {
-      const { places, labels } = await provider.places(name)
-      return [...places, ...(labels ?? [])]
-    },
     streets: provider.streets,
     route: provider.route,
     // Quote just the itinerary and tariff. Passenger limits are the only

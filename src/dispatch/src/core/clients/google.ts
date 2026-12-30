@@ -69,16 +69,15 @@ export function googleClient(key: string) {
         draw: (chart: TripChart) => chart.draw(points),
       }
     },
-    async route(stops: RouteLocation[], mode: 'map' | 'estimate', pins = stops) {
+    async route(stops: RouteLocation[], mode: 'map' | 'estimate') {
       if (!routableCount(stops.length)) throw new Error('Choose pickup, destination and up to eight stops.')
       const sdk = await load(key)
-      const [{ Route }, { Place }] = await Promise.all([
-        sdk.importLibrary('routes'),
-        sdk.importLibrary('places'),
-      ])
-      const points = stops.map((s) =>
-        'placeId' in s ? new Place({ id: s.placeId }) : { lat: s.latitude, lng: s.longitude },
-      )
+      const { Route } = await sdk.importLibrary('routes')
+      const points = await Promise.all(stops.map(async (s) => {
+        if (!('placeId' in s)) return { lat: s.latitude, lng: s.longitude }
+        const { Place } = await sdk.importLibrary('places')
+        return new Place({ id: s.placeId })
+      }))
       const { routes } = await Route.computeRoutes({
         origin: points[0],
         destination: points.at(-1)!,
@@ -108,9 +107,8 @@ export function googleClient(key: string) {
           const legs = route.legs ?? []
           // Keep the selected positions even when directions snap both
           // entrances to one road. Only the line follows the snapped path.
-          chart.draw(stops.map((_, i) => {
-            const pin = pins[i]
-            if (pin && !('placeId' in pin)) return { lat: pin.latitude, lng: pin.longitude }
+          chart.draw(stops.map((pin, i) => {
+            if (!('placeId' in pin)) return { lat: pin.latitude, lng: pin.longitude }
             const point = i === 0 ? path[0] ?? legs[0]?.startLocation
               : i === stops.length - 1 ? path.at(-1) ?? legs.at(-1)?.endLocation
               : legs[i - 1]?.path?.at(-1) ?? legs[i - 1]?.endLocation ?? legs[i]?.startLocation

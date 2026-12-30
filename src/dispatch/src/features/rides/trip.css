@@ -119,15 +119,40 @@
   font: 400 12px/1.4 Roboto, Arial, sans-serif;
   color: #455961;
 }
-.ow-place .ow-driver-address small {
-  display: block;
-  font-size: 12px;
-}
 .ow-book-grid .ow-place .ow-book-field input {
   font: 400 14px/20px Roboto, Arial, sans-serif;
   height: 34px;
   border-radius: 0;
   color: #555;
+}
+/* An input is single-line. Keep the same accessible combobox and let
+   its selected value size the field until the dispatcher edits it. */
+.ow-place-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ow-place .ow-book-field .ow-place-value input {
+  grid-area: 1 / 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 34px;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: transparent;
+}
+.ow-place-value > span {
+  grid-area: 1 / 1;
+  align-self: center;
+  position: relative;
+  pointer-events: none;
+  padding: 6px;
+  color: #555;
+  font: 400 14px/20px var(--res-font, Roboto, Arial, sans-serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ow-res-address .ow-place-value > span {
+  padding-right: 42px;
 }
 .ow-matches.ow-place-results {
   display: flex;
@@ -181,9 +206,10 @@
   border-top: none;
 }
 .ow-place-results button[role='option'] > span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding-block: 5px;
 }
 .ow-place-results button[role='option'] svg {
   color: #b0b0b0;

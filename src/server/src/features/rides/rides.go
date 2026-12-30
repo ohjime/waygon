@@ -107,7 +107,9 @@ type Guest struct {
 type Rates = core.Rates
 
 type Booking struct {
-	LandmarkIDs  []string `json:"landmarkIds,omitempty" nullable:"false" maxItems:"10" doc:"Linked Google place IDs whose current business name and address are resolved when the trip opens."`
+	// An explicit [] means the dispatcher supplied every label, even a
+	// single-line address with no comma. Old trips can omit this field.
+	LandmarkIDs  []string `json:"landmarkIds,omitzero" required:"false" nullable:"false" maxItems:"10" doc:"Linked Google place IDs whose current business name and address are resolved when the trip opens."`
 	EmailConsent bool     `json:"emailConsent,omitempty" doc:"Passenger authorized email notices for this booking."`
 	core.TripOptions
 	Guest             Guest  `json:"guest"`

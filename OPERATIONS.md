@@ -20,7 +20,9 @@ On a phone, select an icon in the collapsed rail to open its submenu on the righ
 
 ## Open a reservation
 
-Enter at least three characters in **Pickup Location**, **Destination** or a stop. Google suggestions start after a 350 ms pause. Choose a suggestion. Matches can appear anywhere in the result. The field fills in the full label and the map uses the selected place ID. Editing the text removes its link until you select another suggestion. Waygon saves the selected street address or the matching public Edmonton name and address. When a location has no reliable match, fill in **Address for the driver** under the selected place. The map pin stays linked. **Book Ride** waits for selected locations to finish loading. If an older trip shows a shortened name, select the place again and review the full address before choosing **Update**. Loading, scrolling and refreshing the table never request places or routes. Use **Driver's Notes** for entrance and pickup instructions. The driver's Google Maps link includes the place ID.
+Type at least three characters in **Pickup Location**, **Destination** or a stop. After a 350 ms pause, choose the matching suggestion. Review the full text in that field before saving. Dispatch and Driver use the same address. Use **Driver’s Notes** for entrance instructions. Editing the address breaks its link until you choose a new suggestion. For an older trip with a shortened address, select the place again and choose **Update**.
+
+The address fills immediately. **Book Ride** waits briefly for any pending map positions and driving estimate. A failed lookup leaves the selected text and place ID intact. The driver’s Google Maps link includes the address and place ID. Loading, scrolling and refreshing the table make no place or route requests.
 
 **Update** is gray until you edit the trip. Undo all edits to turn it gray again. Close, ×, Escape and the shaded area open **Unsaved changes** when there are edits. Choose **Go back**, **Discard changes** or **Update**. If a newer version arrived, review it before reapplying your edits.
 

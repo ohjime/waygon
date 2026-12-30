@@ -1,5 +1,5 @@
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
-import { matchedParts, partialPlace, placeFallback, type CityLookup, type PlaceText } from '../models/places.ts'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { matchedParts, partialPlace, placeFallback, type PlaceText } from '../models/places.ts'
 import logo from './google-maps.svg'
 import type { Stop } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
@@ -11,8 +11,8 @@ type Suggestion = {
   main: PlaceText
   secondary?: PlaceText
   stop: Stop
-  landmark?: boolean
-  choose?: (lookup: CityLookup) => void
+  suffix?: string
+  choose?: () => void
 }
 type Search = ReturnType<Routing['autocomplete']>
 function Highlight({ part, query }: { part: PlaceText; query: string }) {
@@ -49,7 +49,6 @@ export function PlaceInput({
   label,
   stop,
   change,
-  resolved,
   placeholder,
   required,
   compact = false,
@@ -59,8 +58,7 @@ export function PlaceInput({
 }: {
   label: string
   stop: Stop
-  change: (stop: Stop, landmark?: string) => void
-  resolved?: (id: string, address: string) => void
+  change: (stop: Stop) => void
   placeholder?: string
   required?: boolean
   compact?: boolean
@@ -79,20 +77,8 @@ export function PlaceInput({
   const id = stop.placeId && landmarkIds?.includes(stop.placeId) ? stop.placeId : undefined
   const place = usePlaceLabel(maps, id)
   const display = place.label || (id ? placeFallback(stop.address) : stop.address)
-  const pending = id ? maps?.driverAddress(id) : undefined
-  const [unmatched, setUnmatched] = useState<typeof pending>()
-  const checking = !!pending && pending !== unmatched && !stop.address
-  const apply = useEffectEvent((key: string, address: string) => resolved?.(key, address))
-  useEffect(() => {
-    if (!id || !pending || !checking) return
-    let active = true
-    void pending.then(address => {
-      if (!active) return
-      if (address) apply(id, address)
-      else setUnmatched(pending)
-    })
-    return () => { active = false }
-  }, [id, pending, checking])
+  const [editing, edit] = useState(false)
+  const wrapped = compact && !!stop.placeId && !!display && !editing
   useLayoutEffect(() => {
     const field = inputRef.current
     if (stop.placeId && field && field === document.activeElement) {
@@ -154,8 +140,9 @@ export function PlaceInput({
     if (index >= 0) document.getElementById(list + '-' + index)?.scrollIntoView({ block: 'nearest' })
   }, [index, list])
   function choose(s: Suggestion) {
-    s.choose?.(operations.driverAddresses)
-    change(s.stop, s.landmark ? s.stop.placeId : undefined)
+    s.choose?.()
+    edit(false)
+    change(s.stop)
     clear()
   }
   // Discard results from a previous provider or query.
@@ -185,73 +172,63 @@ export function PlaceInput({
             ●
           </span>
         )}
-        <input
-          ref={inputRef}
-          type="text"
-          maxLength={300}
-          value={display}
-          title={stop.placeId ? display : undefined}
-          required={required}
-          aria-label={label}
-          role="combobox"
-          autoComplete="off"
-          aria-expanded={open}
-          aria-controls={open ? list : undefined}
-          aria-activedescendant={places[index] ? list + '-' + index : undefined}
-          aria-autocomplete="list"
-          placeholder={placeholder ?? (maps ? 'Search Google Maps' : 'Start typing a civic address')}
-          onCompositionStart={() => compose(true)}
-          onCompositionEnd={() => compose(false)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
-            if (e.key === 'Enter' && active) {
-              e.preventDefault()
-              if (places[index]) choose(places[index])
-              else if (result && result !== 'searching') clear()
-            } else if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-              e.preventDefault()
-              select(
-                e.key === 'ArrowDown'
-                  ? (index + 1) % places.length
-                  : index <= 0
-                    ? places.length - 1
-                    : index - 1,
-              )
-            }
-          }}
-          onChange={(e) => {
-            select(-1)
-            setLookup(undefined)
-            if (!e.target.value) session.current = null
-            search(e.target.value)
-            change({ address: e.target.value })
-          }}
-        />
+        <span className={wrapped ? 'ow-place-value' : undefined}>
+          <input
+            ref={inputRef}
+            type="text"
+            maxLength={300}
+            value={display}
+            title={stop.placeId ? display : undefined}
+            required={required}
+            aria-label={label}
+            role="combobox"
+            autoComplete="off"
+            aria-expanded={open}
+            aria-controls={open ? list : undefined}
+            aria-activedescendant={places[index] ? list + '-' + index : undefined}
+            aria-autocomplete="list"
+            placeholder={placeholder ?? (maps ? 'Search Google Maps' : 'Start typing a civic address')}
+            onFocus={() => edit(true)}
+            onPointerDown={() => edit(true)}
+            onBlur={() => edit(false)}
+            onCompositionStart={() => compose(true)}
+            onCompositionEnd={() => compose(false)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (wrapped && e.key !== 'Tab') edit(true)
+              if (e.key === 'Enter' && active) {
+                e.preventDefault()
+                if (places[index]) choose(places[index])
+                else if (result && result !== 'searching') clear()
+              } else if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault()
+                select(
+                  e.key === 'ArrowDown'
+                    ? (index + 1) % places.length
+                    : index <= 0
+                      ? places.length - 1
+                      : index - 1,
+                )
+              }
+            }}
+            onChange={(e) => {
+              select(-1)
+              setLookup(undefined)
+              if (!e.target.value) session.current = null
+              search(e.target.value)
+              change({ address: e.target.value })
+            }}
+          />
+          {wrapped && <span aria-hidden="true">{display}</span>}
+        </span>
       </label>
       {place.failed && (
         <button className="desk-link" type="button" onClick={place.retry}>
           Couldn’t load the full address. Retry
         </button>
       )}
-      {checking && <small role="status" className="ow-driver-address" data-address-pending>Checking the address for the driver…</small>}
-      {id && !checking && (
-        plain && !pending && partialPlace(stop.address) ? (
-          <small className="ow-driver-address">Only part of the address was saved. Select the place again or type the full address.</small>
-        ) : (!plain || pending || !stop.address) && (
-          <label className="ow-book-field ow-driver-address">
-            Address for the driver *
-            <input
-              required
-              aria-label={label.replace(' *', '') + ' address for the driver'}
-              maxLength={300}
-              autoComplete="off"
-              placeholder="Enter the full address"
-              value={partialPlace(stop.address) ? '' : stop.address}
-              onChange={e => change({ ...stop, address: e.target.value }, id)}
-            />
-            <small>The map pin stays linked. The driver will see this address.</small>
-          </label>
-        )
+      {id && partialPlace(stop.address) && (
+        <small className="ow-driver-address">Only part of the address was saved. Select the place again or type the full address.</small>
       )}
       <span className="ow-reader" role="status">
         {open ? places.length + ' addresses available. Use arrow keys to select.' : ''}
@@ -306,12 +283,7 @@ export function PlaceInput({
                   <span>
                     <Highlight part={p.main} query={query} />
                     {p.secondary?.text && (
-                      <>
-                        {' '}
-                        <small>
-                          <Highlight part={p.secondary} query={query} />
-                        </small>
-                      </>
+                      <small>{p.suffix}<Highlight part={p.secondary} query={query} /></small>
                     )}
                   </span>
                 </button>

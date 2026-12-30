@@ -1,4 +1,4 @@
-import { bookingAddresses, placeIds } from '../../core/models/places.ts'
+import { currentPlacePoint, placeIds } from '../../core/models/places.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -60,17 +60,22 @@ export function useSave(
         // the body even if late Place Details arrive or the provider changes.
         if (!retry) {
           const ids = placeIds(operation.draft.booking)
+          const [estimate, linked] = await Promise.all([route.forSave(), routing?.points(ids)])
+          const booking = operation.draft.booking
           const points = new Map(
-            operation.draft.placePoints?.filter((p) => ids.includes(p.placeId)).map((p) => [p.placeId, p]),
+            operation.draft.placePoints
+              ?.filter((p) => ids.includes(p.placeId) && currentPlacePoint(p))
+              .map((p) => [p.placeId, p]),
           )
-          const [estimate, linked, booking] = await Promise.all([
-            route.forSave(), routing?.points(ids), bookingAddresses(operation.draft.booking, routing?.driverAddress),
-          ])
-          if (!booking) throw new RideError(422, 'Enter the full address for the driver or select another place.')
-          for (const point of linked ?? []) points.set(point.placeId, point)
+          for (const point of linked ?? []) {
+            const saved = points.get(point.placeId)
+            if (!saved || Date.parse(point.fetchedAt) > Date.parse(saved.fetchedAt)) points.set(point.placeId, point)
+          }
           operation.draft = {
             ...operation.draft,
-            booking,
+            // [] distinguishes selected text without a comma from legacy
+            // search fragments. Keep any still-linked legacy IDs intact.
+            booking: ids.length && !booking.landmarkIds ? { ...booking, landmarkIds: [] } : booking,
             placePoints: Array.from(points.values()),
             routeEstimate: estimate,
             allowPendingFare: !estimate,

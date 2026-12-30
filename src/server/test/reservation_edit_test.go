@@ -132,6 +132,36 @@ func TestSelectedAddressesReachDriver(t *testing.T) {
 	}
 }
 
+func TestSelectedTextDoesNotRequireLiveLookup(t *testing.T) {
+	db := testDatabase(t)
+	admin, driver := account(t, db, "dispatch"), account(t, db, "D1")
+	req := guestBooking(driver.id)
+	req.Booking.Pickup = "Northgate Centre, 137 Avenue Northwest, Edmonton, AB, Canada"
+	req.Booking.Destination = "Southgate Centre, 111 Street Northwest, Edmonton, AB, Canada"
+	req.Booking.PickupPlaceID, req.Booking.DestinationPlaceID = "north_test", "south_test"
+	req.Booking.Stops = []core.Stop{{Address: "Example Hall", PlaceID: "stop_test"}}
+	req.Booking.LandmarkIDs = []string{}
+	id := admin.book(t, req)
+	check := func(b rides.Booking) {
+		t.Helper()
+		saved := admin.details(t, id).Booking
+		row := admin.board(t, map[string]string{"query": id}).Rows[0]
+		job := driver.work(t).Mine[0]
+		if saved.LandmarkIDs == nil || len(saved.LandmarkIDs) != 0 || row.PickupLandmarkID != "" || row.DestinationLandmarkID != "" ||
+			saved.Pickup != b.Pickup || saved.Destination != b.Destination || row.Pickup != b.Pickup || row.Destination != b.Destination ||
+			job.Pickup != b.Pickup || job.Destination != b.Destination || job.PickupPlaceID != b.PickupPlaceID ||
+			job.DestinationPlaceID != b.DestinationPlaceID || !reflect.DeepEqual(job.Stops, b.Stops) {
+			t.Fatal("selected locations changed or required a second lookup")
+		}
+	}
+	check(req.Booking)
+	edit := rides.UpdateRide{Revision: revision(1), Booking: admin.details(t, id).Booking, DriverID: driver.id}
+	edit.Booking.Destination = "Example Airport"
+	edit.Booking.DestinationPlaceID = "airport_test"
+	admin.call(t, "PUT", dispatchPath+"/"+id, edit, 200)
+	check(edit.Booking)
+}
+
 func TestBoardLandmarkReferences(t *testing.T) {
 	db := testDatabase(t)
 	admin := account(t, db, "dispatch")

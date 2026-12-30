@@ -30,7 +30,7 @@ export function fakeMaps() {
       if (window.testCentres && (input === 'Southgate' || input === 'North')) {
         const south = input === 'Southgate'
         const name = south ? 'Southgate Centre' : 'Northgate Centre'
-        const street = (south ? '51' : '137') + ' Avenue NW, Edmonton, AB'
+        const street = (south ? '111 Street' : '9499 137 Avenue') + ' Northwest, Edmonton, AB, Canada'
         return { suggestions: ['Other ' + name, name].map((title, i) => ({
           placePrediction: {
             placeId: (south ? 'POI_south' : 'POI_north') + i,
@@ -116,6 +116,8 @@ export function fakeMaps() {
     }
     async fetchFields({ fields }) {
       calls.pinLookups.push({ id: this.id, fields })
+      if (window.slowPlace === this.id)
+        await new Promise(resolve => { window.releasePlace = resolve })
       if (window.expiredPlace === this.id) throw new Error('Expired place')
       if (this.id === 'POI_0') {
         this.displayName = 'Northgate Centre'
@@ -127,7 +129,8 @@ export function fakeMaps() {
         this.location = { toJSON: () => ({ lat: 53.52, lng: -113.61 }) }
         return
       }
-      this.location = { toJSON: () => ({ lat: 53.55, lng: -113.49 }) }
+      const lat = this.id === 'place_b' ? 53.54 : this.id === 'place_c' ? 53.53 : 53.55
+      this.location = { toJSON: () => ({ lat, lng: -113.49 }) }
     }
   }
   const Route = {
@@ -352,19 +355,12 @@ async function checkTouchPlaces(page, base) {
 
 async function checkSelectedAddresses(page, base) {
   assert.equal(base, 'http://127.0.0.1:18190')
-  const addresses = {
-    'Southgate Centre': 'Southgate Centre, 11100 51 Avenue Northwest, Edmonton, AB, Canada',
-    'Northgate Centre': 'Northgate Centre, 9499 137 Avenue Northwest, Edmonton, AB, Canada',
-  }
-  const release = Promise.withResolvers()
+  const north = 'Northgate Centre, 9499 137 Avenue Northwest, Edmonton, AB, Canada'
+  const south = 'Southgate Centre, 111 Street Northwest, Edmonton, AB, Canada'
   const queries = []
-  await page.route(base + '/api/dispatch/places', async r => {
-    const { query } = r.request().postDataJSON()
-    queries.push(query)
-    if (query === 'Northgate Centre') await release.promise
-    if (process.env.WAYGON_TEST_MAP) return r.fallback()
-    const labels = addresses[query] ? [{name: query, address: addresses[query]}] : []
-    return r.fulfill({json: { indexed: true, places: [], labels }})
+  await page.route(base + '/api/dispatch/places', r => {
+    queries.push(r.request().postDataJSON())
+    return r.abort()
   })
   const writes = []
   await page.route(base + '/api/dispatch/rides', r => {
@@ -375,6 +371,7 @@ async function checkSelectedAddresses(page, base) {
   await page.evaluate(() => {
     window.testCentres = true
     window.expiredPlace = 'POI_south1'
+    window.slowPlace = 'POI_north1'
     window.failRoute = true
   })
   await page.getByRole('button', {name:'New Booking', exact:true}).tap()
@@ -389,26 +386,43 @@ async function checkSelectedAddresses(page, base) {
     await page.waitForFunction(el => el === document.activeElement, await field.elementHandle())
     // A phone keyboard commits text directly to the focused input.
     await page.keyboard.insertText(query)
-    await draft.getByRole('listbox').getByRole('option', { name: new RegExp('^' + query) }).tap()
+    const option = draft.getByRole('listbox').getByRole('option', { name: new RegExp('^' + query) })
+    const shown = await option.getAttribute('aria-label')
+    assert.equal(await option.locator('span').first().textContent(), shown)
+    await option.tap()
+    assert.equal(await field.inputValue(), shown)
   }
-  await select(pickup, 'Southgate')
-  await waitAddress(pickup, addresses['Southgate Centre'])
-  await select(destination, 'North')
-  assert((await destination.inputValue()).startsWith('Northgate Centre,'))
+  await select(pickup, 'North')
+  await waitAddress(pickup, north)
+  await select(destination, 'Southgate')
+  await waitAddress(destination, south)
+  assert.equal(await draft.getByLabel(/address for the driver/i).count(), 0)
+  assert.deepEqual(await draft.locator('.ow-place-value > span').allTextContents(), [north, south])
+  for (const value of await draft.locator('.ow-place-value > span').all())
+    assert(await value.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight))
+  await page.waitForFunction(() => !!window.releasePlace)
   await draft.getByRole('button', {name:'Book Ride',exact:true}).tap()
   await draft.getByText('Saving…', {exact:false}).waitFor()
   assert.equal(writes.length, 0)
-  release.resolve()
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 0, 'Directions must wait for selected coordinates')
+  await page.evaluate(() => window.releasePlace())
   await draft.waitFor({state:'detached'})
-  assert.deepEqual(queries, Object.keys(addresses))
+  assert.deepEqual(queries, [], 'Google selections must not trigger a municipal address comparison')
   assert.equal(writes.length, 1)
-  const { booking } = writes[0]
-  assert.equal(booking.pickup, addresses['Southgate Centre'])
-  assert.equal(booking.destination, addresses['Northgate Centre'])
-  assert.equal(booking.pickupPlaceId, 'POI_south1')
-  assert.equal(booking.destinationPlaceId, 'POI_north1')
-  assert(!booking.landmarkIds && !booking.pickupPoint && !booking.destinationPoint)
-  console.log('Mobile selections survived failed details, delayed address lookup and an immediate save.')
+  const { booking, placePoints } = writes[0]
+  assert.equal(booking.pickup, north)
+  assert.equal(booking.destination, south)
+  assert.equal(booking.pickupPlaceId, 'POI_north1')
+  assert.equal(booking.destinationPlaceId, 'POI_south1')
+  assert.deepEqual(booking.landmarkIds, [])
+  assert(!booking.pickupPoint && !booking.destinationPoint)
+  assert.deepEqual(placePoints.map(p => [p.placeId, p.latitude, p.longitude]), [['POI_north1', 53.55, -113.49]])
+  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups.map(p => p.fields)), [['location'], ['location']])
+  const routes = await page.evaluate(() => window.calls.routes)
+  assert.equal(routes.length, 1)
+  assert.deepEqual(routes[0].origin, { lat: 53.55, lng: -113.49 })
+  assert.deepEqual(routes[0].destination, { id: 'POI_south1' }, 'A missing position falls back to the ID, never a guessed address')
+  console.log('Mobile selection preserved both exact address labels despite failed directions and a delayed or missing coordinate.')
 }
 
 async function waitAddress(field, address) {
@@ -453,7 +467,7 @@ async function checkPlaceRecovery(page, base) {
   await page.evaluate(() => window.finishLookup())
   await pickup.press('ArrowDown')
   await pickup.press('Enter')
-  assert.equal(await pickup.inputValue(), 'Delayed sample street, Edmonton, Canada')
+  assert.equal(await pickup.inputValue(), 'Delayed sample street, Edmonton')
   assert.deepEqual(await page.evaluate(() => window.calls.lookups), ['Edm', 'Delayed', 'Delayed'])
 
   // Model an overlay keyboard that leaves the full two-column form laid out.
@@ -538,7 +552,7 @@ async function checkReservationMap(page, base) {
     id, version: 1, driverId: '', progress: 'scheduled', billing: 'open', booking,
     plannedDrive: {source:'local', distanceMeters:7100, durationMinutes:16},
     placePoints: ['place_a','place_b','place_c'].map((placeId,i) => ({
-      placeId,latitude:53.55+i/100,longitude:-113.49,fetchedAt:new Date().toISOString(),
+      placeId,latitude:[53.55,53.56,53.57][i],longitude:-113.49,fetchedAt:new Date().toISOString(),
     })),
     pickupAt: '2026-12-29T09:00:00-07:00', bookedBy: 'Sample Staff', events: [], deliveries: [],
   }
@@ -663,7 +677,9 @@ async function checkReservationMap(page, base) {
   assert.deepEqual(calls.pinLookups, [])
   assert.deepEqual(calls.routes[0].fields, ['distanceMeters','durationMillis','warnings'])
   assert(!JSON.stringify(calls.routes).includes('sample street'))
-  assert.deepEqual(calls.routes[0].intermediates, [{ location: { id: 'place_b' } }])
+  assert.deepEqual(calls.routes[0].origin, { lat: 53.55, lng: -113.49 })
+  assert.deepEqual(calls.routes[0].intermediates, [{ location: { lat: 53.56, lng: -113.49 } }])
+  assert.deepEqual(calls.routes[0].destination, { lat: 53.57, lng: -113.49 })
 
   // A late directions result cannot redraw an old trip over edited stops.
   await page.evaluate(() => { window.holdRoute = true })
@@ -675,7 +691,7 @@ async function checkReservationMap(page, base) {
   await pins.nth(1).waitFor({ state: 'attached' })
   await page.evaluate(() => window.releaseRoute())
   assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
-  assert.equal(await page.evaluate(() => window.calls.routes.at(-1).origin.id), 'place_c')
+  assert.deepEqual(await page.evaluate(() => window.calls.routes.at(-1).origin), { lat: 53.57, lng: -113.49 })
   assert.equal(await page.evaluate(() => window.calls.maps), 1)
   await actions('Discard edits')
   await pins.nth(2).waitFor({ state: 'attached' })
@@ -705,6 +721,15 @@ async function checkReservationMap(page, base) {
     await draft.waitFor({ state: 'detached' })
   }
 
+  // Even if an old tab still holds the response, an expired pin needs
+  // a fresh position. Leave its label and the other two pins alone.
+  ride.placePoints[1].fetchedAt = new Date(Date.now() - 29 * 86_400_000).toISOString()
+  await open()
+  await pins.nth(2).waitFor({state:'attached'})
+  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups), [{id:'place_b',fields:['location']}])
+  assert.equal(await page.evaluate(() => window.calls.routes.length), 0)
+  assert.equal(await sheet.getByLabel('Stop 1', {exact:true}).inputValue(), booking.stops[0].address)
+  assert(await button('Update').isDisabled())
   // A historical trip may have a linked pickup and a plain-text destination.
   delete booking.destinationPlaceId
   delete booking.stops
@@ -950,15 +975,13 @@ async function checkSavedPlaces(page, base, pickup) {
   assert.equal(base, 'http://127.0.0.1:18190')
   const api = base + '/api/dispatch/rides'
   const draft = page.getByRole('dialog', {name: 'New Booking'})
-  const selected = 'Northgate Centre, 9499 137 Avenue Northwest, Edmonton, AB, Canada'
-  const west = 'West Edmonton Mall, 8882 170 Street Northwest, Edmonton, AB, Canada'
-  if (!process.env.WAYGON_TEST_MAP) {
-    // A fresh test host may have no optional municipal indexes.
-    await page.route(base + '/api/dispatch/places', r => r.fulfill({json:{ indexed:true, places:[
-      { name:'Northgate Centre', address:selected, point:{latitude:53.59,longitude:-113.49} },
-      { name:'West Edmonton Mall', address:west, point:{latitude:53.52,longitude:-113.62} },
-    ] }}))
-  }
+  const selected = 'Northgate Centre, 137 Avenue NorthWest, Edmonton, AB'
+  const west = 'West Edmonton Mall, 170 Street Northwest, Edmonton, AB'
+  let municipalSearches = 0
+  await page.route(base + '/api/dispatch/places', r => {
+    municipalSearches++
+    return r.abort()
+  })
   await pickup.fill('North Ga')
   const matches = draft.getByRole('listbox').getByRole('option')
   await matches.first().waitFor()
@@ -996,12 +1019,15 @@ async function checkSavedPlaces(page, base, pickup) {
   assert.equal(ride.events.length, 1)
   assert.equal(ride.booking.pickupPlaceId, 'POI_0')
   assert.equal(ride.booking.pickup, selected)
-  assert(!ride.booking.landmarkIds)
+  assert.deepEqual(ride.booking.landmarkIds, [])
   assert.equal(ride.booking.destinationPlaceId, 'place_c')
   assert.equal(ride.booking.stops[0].placeId, 'place_b')
-  assert.equal(ride.booking.destination, 'South sample street, Edmonton, Canada')
+  assert.equal(ride.booking.destination, 'South sample street, Edmonton')
   assert.deepEqual(ride.placePoints.map(p => p.placeId).sort(), ['POI_0','place_b','place_c'])
-  assert(ride.placePoints.every(p => p.latitude === 53.55 && p.longitude === -113.49 && Date.parse(p.fetchedAt)))
+  assert(ride.placePoints.every(p => p.longitude === -113.49 && Date.parse(p.fetchedAt)))
+  assert.deepEqual(ride.placePoints.map(p => [p.placeId, p.latitude]).sort(), [
+    ['POI_0',53.55], ['place_b',53.54], ['place_c',53.53],
+  ])
   assert(!ride.booking.pickupPoint && !ride.booking.destinationPoint, 'Places must never set zone pins')
   assert(!JSON.stringify(ride.events).includes('Northgate Centre'))
   await page.reload()
@@ -1033,7 +1059,7 @@ async function checkSavedPlaces(page, base, pickup) {
   await sheet.waitFor({state:'detached'})
   const changed = await read()
   assert.equal(changed.booking.pickup, 'Independent driver entrance')
-  assert(!changed.booking.pickupPlaceId && !changed.booking.landmarkIds)
+  assert(!changed.booking.pickupPlaceId && !changed.booking.landmarkIds?.length)
   assert.deepEqual(changed.placePoints.map(p => p.placeId).sort(), ['place_b','place_c'])
   assert(changed.reviewFare && changed.fare.pendingEstimate && !changed.fare.routePriced)
   await page.getByRole('button', {name:id, exact:true}).click()
@@ -1041,7 +1067,8 @@ async function checkSavedPlaces(page, base, pickup) {
   await page.evaluate(() => { window.failRoute = true })
   await field.fill('North')
   await sheet.getByRole('option', { name: 'North sample street, Edmonton' }).click()
-  await sheet.getByLabel('Pickup Location address for the driver').fill('100 Example Road, Edmonton, AB')
+  assert.equal(await field.inputValue(), 'North sample street, Edmonton')
+  assert.equal(await sheet.getByLabel(/address for the driver/i).count(), 0)
   await sheet.getByRole('button', {name:'Route unavailable · Retry'}).waitFor()
   await update.click()
   await sheet.waitFor({state:'detached'})
@@ -1057,7 +1084,7 @@ async function checkSavedPlaces(page, base, pickup) {
   assert(!recovered.fare.pendingEstimate && !recovered.reviewFare)
   assert.equal(recovered.fare.charges.total, 2888)
   // Pick two businesses, including a prediction without the street number.
-  // Save independently sourced addresses while retaining both linked IDs.
+  // Save both selected labels exactly, even if Place Details returns a different street number.
   await page.getByRole('button', {name:id, exact:true}).click()
   await field.fill('West edmon')
   await sheet.getByRole('option', {name:/West Edmonton Mall/}).first().click()
@@ -1076,9 +1103,10 @@ async function checkSavedPlaces(page, base, pickup) {
   assert.equal(updated.booking.destination, selected)
   assert.equal(updated.booking.pickupPlaceId, 'POI_west')
   assert.equal(updated.booking.destinationPlaceId, 'POI_0')
-  assert(!updated.booking.landmarkIds)
+  assert.deepEqual(updated.booking.landmarkIds, [])
+  assert.equal(municipalSearches, 0)
   assert.deepEqual(updated.placePoints.map(p => [p.placeId,p.latitude,p.longitude]).sort(), [
-    ['POI_0',53.55,-113.49], ['POI_west',53.52,-113.61], ['place_b',53.55,-113.49],
+    ['POI_0',53.55,-113.49], ['POI_west',53.52,-113.61], ['place_b',53.54,-113.49],
   ])
   await page.reload()
   await page.getByLabel('Search rides').fill(id)
@@ -1090,8 +1118,14 @@ async function checkSavedPlaces(page, base, pickup) {
   await sheet.locator('.ow-route-pin').nth(2).waitFor({state:'attached'})
   assert.equal(await field.inputValue(), west)
   assert.equal(await destination.inputValue(), selected)
-  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups), [], 'Known public labels survive a reload without Place Details')
+  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups), [], 'Selected labels and saved pins survive a reload without Place Details')
   assert(await update.isDisabled())
+  await sheet.getByRole('button', {name:'Actions', exact:true}).click()
+  await sheet.getByRole('button', {name:'Pricing & stops', exact:true}).click()
+  await sheet.getByRole('button', {name:'Edit route pins', exact:true}).click()
+  await sheet.locator('.ow-res-map .ow-route-pin').nth(2).waitFor({state:'attached'})
+  assert.deepEqual(await page.evaluate(() => [window.calls.pinLookups, window.calls.routes]), [[], []])
+  await sheet.getByRole('button', {name:'Hide pin editor', exact:true}).click()
   await sheet.getByRole('button', {name:'Close',exact:true}).last().click()
   await sheet.waitFor({state:'detached'})
   console.log('Anonymous quotes, automatic driving estimates, early submit, route edits and pending fare recovery passed.')
@@ -1130,18 +1164,15 @@ export async function checkMaps(context, base) {
   }
   for (const civic of ['112 Centre', '22-84 North']) {
     await choose(pickup, civic)
-    assert.equal(await pickup.inputValue(), civic + ' sample street, Edmonton, Canada')
+    assert.equal(await pickup.inputValue(), civic + ' sample street, Edmonton')
   }
   await choose(pickup, 'North', true)
-  assert.equal(await pickup.inputValue(), 'North sample street, Edmonton, Canada')
-  const driverAddress = page.getByLabel('Pickup Location address for the driver')
-  await driverAddress.waitFor()
-  assert(await driverAddress.evaluate(el => !el.validity.valid))
-  await driverAddress.fill('100 Example Road, Edmonton, AB')
+  assert.equal(await pickup.inputValue(), 'North sample street, Edmonton')
+  assert.equal(await page.getByLabel(/address for the driver/i).count(), 0)
   assert.equal(await page.evaluate(() => window.calls.routes.length), 0)
   await page.evaluate(() => { window.holdRoute = true })
   await choose(destination, 'South')
-  assert.equal(await destination.inputValue(), 'South sample street, Edmonton, Canada')
+  assert.equal(await destination.inputValue(), 'South sample street, Edmonton')
   const draft = page.getByRole('dialog', { name: 'New Booking' })
   const estimate = page.getByRole('dialog', { name: 'Fare estimate' })
   await page.waitForFunction(() => !!window.releaseRoute)
@@ -1189,9 +1220,9 @@ export async function checkMaps(context, base) {
   await button('+ Add stop').click()
   await choose(page.getByLabel('Stop 2', { exact: true }), 'West')
   await button('Move stop 2 up').click()
-  assert.equal(await page.getByLabel('Stop 1', { exact: true }).inputValue(), 'West sample street, Edmonton, Canada')
+  assert.equal(await page.getByLabel('Stop 1', { exact: true }).inputValue(), 'West sample street, Edmonton')
   await button('Remove stop 1').click()
-  assert.equal(await page.getByLabel('Stop 1', { exact: true }).inputValue(), 'Center sample street, Edmonton, Canada')
+  assert.equal(await page.getByLabel('Stop 1', { exact: true }).inputValue(), 'Center sample street, Edmonton')
   await page.getByText('9.75 km · ~14 min · Excludes traffic').waitFor()
   const routeCalls = await page.evaluate(() => window.calls.routes.length)
   assert(routeCalls >= 2)
@@ -1205,9 +1236,9 @@ export async function checkMaps(context, base) {
   assert.equal(calls.routes.length, routeCalls)
   const request = calls.routes.at(-1)
   assert.deepEqual(request.fields,['distanceMeters','durationMillis','warnings'])
-  assert.equal(request.origin.id, 'place_a')
-  assert.deepEqual(request.intermediates, [{ location: { id: 'place_b' } }])
-  assert.equal(request.destination.id, 'place_c')
+  assert.deepEqual(request.origin, { lat: 53.55, lng: -113.49 })
+  assert.deepEqual(request.intermediates, [{ location: { lat: 53.54, lng: -113.49 } }])
+  assert.deepEqual(request.destination, { lat: 53.53, lng: -113.49 })
   assert.equal(request.travelMode, 'DRIVING')
   assert(!JSON.stringify(request).includes('sample street'))
   for (let n = 2; n <= 8; n++) await button('+ Add stop').click()

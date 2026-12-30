@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { routableCount, stopLocation, type MapPin, type RouteLocation } from '../models/map.ts'
+import { tripPosition } from '../models/places.ts'
 import type { Point, Stop, PlacePoint } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
 import { GoogleMap } from './GoogleMap.tsx'
@@ -17,21 +18,16 @@ export function useGoogleRoute(
   mode: 'map' | 'estimate' | 'pins' = 'map',
   cached?: PlacePoint[],
 ) {
-  const positions = JSON.stringify(stops.map(stopLocation))
-  const pins = JSON.stringify(
-    stops.map((stop) => {
-      const point = stop.placeId && cached?.find((p) => p.placeId === stop.placeId)
-      return point ? { latitude: point.latitude, longitude: point.longitude } : stopLocation(stop)
-    }),
-  )
+  const positions = stops.map(stopLocation)
+  const pins = JSON.stringify(positions.map((p) => p && tripPosition(p, cached)))
   const [attempt, retry] = useState(0)
-  const key = [mode, attempt, positions].join(':')
+  const key = JSON.stringify([mode, attempt, positions, pins])
   const [shown, set] = useState<Result>()
   const result = shown?.key === key && shown.maps === maps ? shown : undefined
   useEffect(() => {
     if (!maps) return
     let active = true
-    const locations = JSON.parse(positions) as (RouteLocation | null)[]
+    const locations = JSON.parse(pins) as (RouteLocation | null)[]
     function finish(data: Result) {
       if (!active) return
       active = false
@@ -43,7 +39,12 @@ export function useGoogleRoute(
       const complete = mode !== 'pins' && routableCount(locations.length) && locations.every((p) => p !== null)
       if (complete) {
         try {
-          const route = await maps.route(locations, mode, JSON.parse(pins) as RouteLocation[])
+          // Join the details request already started by the selection. A
+          // changed itinerary must not launch a late directions request.
+          const ids = locations.flatMap((p) => 'placeId' in p ? [p.placeId] : [])
+          const points = await maps.points(ids)
+          if (!active) return
+          const route = await maps.route(locations.map((p) => tripPosition(p, points)), mode)
           finish({ maps, key, drawing: route.draw ? route : undefined, route })
           return
         } catch {
@@ -53,7 +54,7 @@ export function useGoogleRoute(
       }
       if (mode === 'estimate') return finish({ maps, key, failed: true })
       try {
-        const drawing = await maps.pins(JSON.parse(pins) as (RouteLocation | null)[])
+        const drawing = await maps.pins(locations)
         finish({ maps, key, drawing, failed: complete || drawing.incomplete })
       } catch {
         finish({ maps, key, failed: true })
@@ -64,7 +65,7 @@ export function useGoogleRoute(
       clearTimeout(timer)
       clearTimeout(deadline)
     }
-  }, [maps, mode, key, positions, pins])
+  }, [maps, mode, key, pins])
   return { result, retry: () => retry((n) => n + 1) }
 }
 

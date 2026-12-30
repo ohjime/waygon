@@ -67,6 +67,9 @@ function measurement(
 
 export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Reservation, quoteRequested = false) {
   const { routing, localMaps, retryMaps } = useDesk()
+  useLayoutEffect(() => {
+    if (cached) routing?.reusePoints(cached)
+  }, [routing, cached])
   const selected = waypoints(booking)
   const linked = routeLocations(selected)
   const original = saved?.localPins && waypoints(saved.booking)
@@ -81,7 +84,7 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Re
     (!saved || quoteRequested || !sameFareInputs(booking, saved.booking))
   // Display the plan without ever sending these figures as pricing inputs.
   const planned = saved && sameItinerary(booking, saved.booking) ? saved.plannedDrive : undefined
-  const { result, retry } = useGoogleRoute(calculate && routing ? routing : undefined, stops, 'estimate')
+  const { result, retry } = useGoogleRoute(calculate && routing ? routing : undefined, stops, 'estimate', cached)
   const local = useLocalRoute(stops, calculate && localMaps)
   const previewEstimate = result?.route
     ? measurement('google', Math.round(result.route.kilometers * 1000), result.route.minutes)

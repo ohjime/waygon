@@ -1,12 +1,10 @@
 /// <reference types="google.maps" />
-import { driverAddress, type CityLookup, type PlaceText } from '../models/places.ts'
+import { currentPlacePoint, type PlaceText } from '../models/places.ts'
 import type { PlacePoint } from '../models/rides.ts'
 
 type Places = () => Promise<google.maps.PlacesLibrary>
 type Selection = {
   label?: string
-  formatted?: string
-  driver?: Promise<string | undefined>
   point?: PlacePoint
   pending?: Promise<void>
   wantsLabel?: boolean
@@ -14,20 +12,19 @@ type Selection = {
 }
 
 function predictionText(p: google.maps.places.PlacePrediction) {
-  const label = p.text.text.trim()
+  // Use the same complete prediction for the option and the trip. Google's
+  // structured fields are only for highlighting and can omit parts of it.
+  const label = p.text.text
   const main: PlaceText = p.mainText ?? { text: label.split(',')[0] }
-  const secondary: PlaceText = p.secondaryText ?? {
-    text: label.slice(main.text.length).replace(/^,?\s*/, ''),
-  }
-  // The Canadian region bias can suppress the country in Canadian results.
-  const country = /(?:^|,\s*)Canada$/i.test(label) ? '' : ', Canada'
+  if (!main.text || !label.startsWith(main.text)) return { label, main: p.text }
+  const tail = label.slice(main.text.length)
+  const secondary = p.secondaryText
+  if (!secondary?.text || !tail.endsWith(secondary.text)) return { label, main, secondary: { text: tail } }
   return {
-    label: label + country,
+    label,
     main,
-    secondary: {
-      text: secondary.text ? secondary.text + country : country.slice(2),
-      matches: secondary.matches,
-    },
+    suffix: tail.slice(0, -secondary.text.length),
+    secondary,
   }
 }
 
@@ -36,28 +33,29 @@ function predictionText(p: google.maps.places.PlacePrediction) {
 export function googlePlaces(library: Places, center: google.maps.LatLngLiteral) {
   const selected = new Map<string, Selection>()
   const displayed = new Map<string, Selection>()
+  function current(entry: Selection) {
+    if (entry.point && !currentPlacePoint(entry.point)) entry.point = undefined
+    return entry.point
+  }
   function resolve(id: string, landmark: boolean, prediction?: google.maps.places.PlacePrediction, row = false) {
     const entry: Selection = selected.get(id) ?? displayed.get(id) ?? { readers: 0 }
     if (row) displayed.set(id, entry)
     else selected.set(id, entry)
-    if (prediction) entry.label ??= predictionText(prediction).label
     if (landmark) entry.wantsLabel = true
-    if (entry.pending || (entry.point && (!landmark || entry.label))) return entry
+    if (entry.pending || (current(entry) && (!landmark || entry.label))) return entry
     let finished = false
     const fetch = async (): Promise<void> => {
       const place = prediction ? prediction.toPlace() : new (await library()).Place({ id })
-      // An autocomplete business result may only include the street name.
-      // Get the numbered address in the same call as its coordinates.
+      // New selections already have the dispatcher's exact text. Only a
+      // legacy landmark can need a display name and formatted address.
       const withLabel = entry.wantsLabel
-      const fields = !withLabel ? ['location'] : prediction
-        ? ['location', 'formattedAddress']
-        : ['location', 'displayName', 'formattedAddress']
-      await place.fetchFields({ fields })
+      if (withLabel || !place.location) {
+        await place.fetchFields({ fields: withLabel ? ['location', 'displayName', 'formattedAddress'] : ['location'] })
+      }
       if (finished) return
       if (withLabel) {
-        const name = prediction?.mainText?.text.trim() || place.displayName?.trim() || prediction?.text.text.split(',')[0].trim()
+        const name = place.displayName?.trim()
         const address = place.formattedAddress?.trim()
-        entry.formatted = address
         if (address) entry.label = name && !address.startsWith(name) ? name + ', ' + address : address
         else entry.label ??= name
       }
@@ -92,8 +90,18 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
 
   return {
     clearPlaces: () => selected.clear(),
+    // A dispatcher can select the same place again while editing or
+    // copying a ride. Reuse its original timestamp, even on a return trip.
+    reusePoints(points: PlacePoint[]) {
+      for (const point of points) {
+        if (!currentPlacePoint(point)) continue
+        const entry: Selection = selected.get(point.placeId) ?? { readers: 0 }
+        if (entry.point && Date.parse(entry.point.fetchedAt) >= Date.parse(point.fetchedAt)) continue
+        entry.point = point
+        selected.set(point.placeId, entry)
+      }
+    },
     label: (id: string) => selected.get(id)?.label ?? displayed.get(id)?.label,
-    driverAddress: (id: string) => selected.get(id)?.driver,
     // All visible occurrences of an ID share one request, including return
     // trips. Releasing the last cell drops its reference, even after failure.
     showLandmark(id: string, show: (label?: string) => void) {
@@ -117,12 +125,12 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     async point(id: string) {
       const entry = resolve(id, false)
       await entry.pending
-      return entry.point
+      return current(entry)
     },
     async points(ids: string[]) {
       const entries = ids.map((id) => selected.get(id))
       await Promise.all(entries.map((entry) => entry?.pending))
-      return entries.flatMap((entry) => (entry?.point ? [entry.point] : []))
+      return entries.flatMap((entry) => (entry && current(entry)) || [])
     },
     // Each field gets its own token until a choice or a dismissed search.
     autocomplete() {
@@ -138,29 +146,15 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
           language: 'en',
         })
         return suggestions.flatMap(({ placePrediction: p }) => {
-          if (!p?.placeId || !p.text?.text) return []
+          if (!p?.placeId || !p.text?.text.trim()) return []
           const parts = predictionText(p)
-          const civic =
-            p.types.includes('street_address') ||
-            (p.types.some((type) => type === 'premise' || type === 'subpremise') &&
-              /^(?:#|unit\s+|suite\s+)?\d/i.test(parts.label) &&
-              !p.types.includes('establishment'))
-          const landmark = !civic || parts.label.length > 300
-          // The prediction can be shown immediately. A business needs a
-          // separate durable driver address. Never use the search fragment.
-          return [
-            {
-              ...parts,
-              landmark,
-              stop: { placeId: p.placeId, address: landmark ? '' : parts.label },
-              choose: (lookup: CityLookup) => {
-                const entry = resolve(p.placeId, landmark, p)
-                if (!landmark) return
-                const details = Promise.resolve(entry.pending).then(() => entry.formatted)
-                entry.driver = driverAddress(parts.main.text, parts.secondary.text, details, lookup)
-              },
-            },
-          ]
+          // Commit text and ID together. A failed/late coordinate request
+          // must never change a selection or restore an earlier search.
+          return [{
+            ...parts,
+            stop: { placeId: p.placeId, address: parts.label },
+            choose: () => { resolve(p.placeId, false, p) },
+          }]
         })
       }
     },
