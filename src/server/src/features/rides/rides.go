@@ -25,6 +25,7 @@ func current(ctx context.Context) core.Actor { return core.Current(ctx) }
 type Dependencies struct {
 	ValidateCredit func(context.Context, *sql.Tx, string, string) error
 	LocalPoint     func(string) *core.Point
+	MeasureDrive   func(context.Context, []core.Point) (int, int)
 	NotifyBooking  func(context.Context, *sql.Tx, string, bool, bool) error
 	Redeem         func(context.Context, *sql.Tx, core.Fare, core.FareRequest) error
 	Wake           func(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error
@@ -207,13 +208,14 @@ type LocalPin struct {
 }
 
 type Reservation struct {
-	LocalPins   []LocalPin   `json:"localPins,omitempty" nullable:"false"`
-	PlacePoints []PlacePoint `json:"placePoints,omitempty" nullable:"false" doc:"Temporary Google pin positions, separate from operator-selected points."`
-	ReviewFare  bool         `json:"reviewFare"`
-	StopsDone   int          `json:"stopsDone"`
-	Fare        *core.Fare   `json:"fare,omitempty"`
-	Archived    bool         `json:"archived"`
-	Source      string       `json:"source"`
+	PlannedDrive *DrivingEstimate `json:"plannedDrive,omitempty" doc:"Saved Edmonton road estimate for this itinerary. Separate from the fare."`
+	LocalPins    []LocalPin       `json:"localPins,omitempty" nullable:"false"`
+	PlacePoints  []PlacePoint     `json:"placePoints,omitempty" nullable:"false" doc:"Temporary Google pin positions, separate from operator-selected points."`
+	ReviewFare   bool             `json:"reviewFare"`
+	StopsDone    int              `json:"stopsDone"`
+	Fare         *core.Fare       `json:"fare,omitempty"`
+	Archived     bool             `json:"archived"`
+	Source       string           `json:"source"`
 	RideState
 	Booking    Booking     `json:"booking"`
 	BookedBy   string      `json:"bookedBy"`

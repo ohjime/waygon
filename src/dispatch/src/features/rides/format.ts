@@ -212,21 +212,36 @@ export function sameDraft(draft: Draft, saved: Draft) {
   return draft.driverId === saved.driverId && equivalent(draft.booking, saved.booking)
 }
 
+function itinerary(b: Booking) {
+  return [
+    b.pickup, b.pickupPlaceId, b.pickupPoint, b.stops,
+    b.destination, b.destinationPlaceId, b.destinationPoint,
+  ]
+}
+
+export function sameItinerary(a: Booking, b: Booking) {
+  return a === b || equivalent(itinerary(a), itinerary(b))
+}
+
+// Match the fare inputs in rides.Booking.fareRequest. Reading a reservation,
+// moving a driver and editing notes should never trigger a price calculation.
+export function sameFareInputs(a: Booking, b: Booking) {
+  const terms = (r: Booking) => [
+    r.pickupLocal, r.distanceMeters, r.durationMinutes, r.answers, r.hourly, r.customerId, r.accountId,
+    r.serviceId, r.surcharges, r.passengers, r.payment, r.service, r.coupon, r.coupon && r.guest.phone, r.rates,
+  ]
+  return a === b || (sameItinerary(a, b) && equivalent(terms(a), terms(b)))
+}
+
 export function reservationChange(current: Booking, patch: BookingPatch, saved: Booking) {
   const next = patchBooking(current, patch)
-  const route = (b: Booking) => [
-    b.pickup,
-    b.pickupPlaceId,
-    b.pickupPoint,
-    b.stops,
-    b.destination,
-    b.destinationPlaceId,
-    b.destinationPoint,
-  ]
   // Restore the saved measurements only when undoing an itinerary edit.
-  if (!equivalent(route(current), route(saved)) && equivalent(route(next), route(saved))) {
+  if (!sameItinerary(current, saved) && sameItinerary(next, saved)) {
     next.distanceMeters = saved.distanceMeters
     next.durationMinutes = saved.durationMinutes
+  } else if (!sameItinerary(current, next)) {
+    delete next.distanceMeters
+    delete next.durationMinutes
   }
   return next
 }

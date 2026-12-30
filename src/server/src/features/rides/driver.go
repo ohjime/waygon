@@ -199,7 +199,7 @@ func (s *service) work(ctx context.Context, _ *struct{}) (*response[Work], error
    COALESCE(booking->>'driverNotes',''),booking->>'payment',coalesce(booking->>'pickupPlaceId',''),coalesce(booking->>'destinationPlaceId',''),booking->'pickupPoint',booking->'destinationPoint',booking->'stops',stops_done,(review_fare OR fare IS NULL OR fare ? 'pendingEstimate'),
    (SELECT max(occurred_at) FROM ride_events WHERE ride_id=r.id AND action='arrived'),
    (SELECT max(occurred_at) FROM ride_events WHERE ride_id=r.id AND action='in_progress'),
-   coalesce(booking->>'distanceMeters','0'),coalesce(booking->>'durationMinutes','0'),CASE WHEN $2 AND NOT (fare ? 'pendingEstimate') THEN fare->'charges' END,coalesce(fare->>'driverMeter','false'),coalesce(fare->>'confirmPassengers','false'),CASE WHEN $2 AND NOT (fare ? 'pendingEstimate') AND fare ? 'editableFees' THEN fare END,
+   coalesce(booking->>'distanceMeters',planned_meters::text,'0'),coalesce(booking->>'durationMinutes',planned_minutes::text,'0'),CASE WHEN $2 AND NOT (fare ? 'pendingEstimate') THEN fare->'charges' END,coalesce(fare->>'driverMeter','false'),coalesce(fare->>'confirmPassengers','false'),CASE WHEN $2 AND NOT (fare ? 'pendingEstimate') AND fare ? 'editableFees' THEN fare END,
    (SELECT count(*) FROM ride_messages WHERE ride_id=r.id AND driver_id=$1 AND NOT from_driver)
    FROM rides r WHERE driver_id=$1 AND billing='open' AND `+driverVisible+`
    ORDER BY pickup_at,id`, out.DriverID, settings.Permissions.ViewPricing)

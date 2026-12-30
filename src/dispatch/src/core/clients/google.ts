@@ -85,7 +85,7 @@ export function googleClient(key: string) {
         intermediates: points.slice(1, -1).map((location) => ({ location })),
         travelMode: 'DRIVING',
         routingPreference: 'TRAFFIC_UNAWARE',
-        // The booking drawer needs numbers only. Saved maps also draw each leg.
+        // Booking and quotes only need measurements. The settings preview draws the route.
         fields: [
           'distanceMeters', 'durationMillis', 'warnings',
           ...(mode === 'map' ? ['path', 'viewport', 'legs'] : []),

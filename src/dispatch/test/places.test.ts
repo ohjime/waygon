@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { localVenue, matchedParts, placeIds, withLegacyLandmarks } from '../src/core/models/places.ts'
+import {
+  bookingAddresses, driverAddress, fillDriverAddress, localVenue,
+  matchedParts, partialPlace, placeIds, withLegacyLandmarks,
+} from '../src/core/models/places.ts'
 import { googlePlaces } from '../src/core/clients/googlePlaces.ts'
 import {
   newDraft,
@@ -103,15 +106,21 @@ test('only the selected prediction requests details and repeated lookups share w
   assert.equal(tokens.size, 1)
   assert.equal(predictions, 0)
   assert.equal(details, 0)
-  assert.deepEqual(s.stop, { placeId: 'example', address: 'Clin…' })
-  assert.equal((await search('Clinic'))[0].stop.address, 'Clinic')
-  s.choose()
+  assert.deepEqual(s.stop, { placeId: 'example', address: '' })
+  const searches: string[] = []
+  const address = 'Clinic, 123 Cedar Avenue, Edmonton, AB, Canada'
+  s.choose(async name => {
+    searches.push(name)
+    return [{ name: 'Clinic', address }]
+  })
   assert.equal(maps.label('example'), 'Clinic, Cedar Avenue, Edmonton, AB, Canada')
   await Promise.all([maps.point('example'), maps.landmark('example')])
   assert.equal(predictions, 1)
   assert.equal(details, 1)
   assert.deepEqual(requests, [['location', 'formattedAddress']])
   assert.equal(maps.label('example'), 'Clinic, 123 Cedar Avenue, Edmonton, AB, Canada')
+  assert.equal(await maps.driverAddress('example'), address)
+  assert.deepEqual(searches, ['Clinic'])
   assert.deepEqual(
     (await maps.points(['example', 'other'])).map((p) => [p.placeId, p.latitude, p.longitude]),
     [['example', 53.5, -113.5]],
@@ -120,6 +129,7 @@ test('only the selected prediction requests details and repeated lookups share w
   assert.equal(tokens.size, 2)
   maps.clearPlaces()
   assert.equal(maps.label('example'), undefined)
+  assert.equal(maps.driverAddress('example'), undefined)
   assert.deepEqual(await maps.points(['example']), [])
 })
 
@@ -197,6 +207,65 @@ test('public venue labels require the full name, Edmonton and an unambiguous mat
   assert.equal(localVenue('Sample', road, [mall]), undefined)
   assert.equal(localVenue(mall.name, road.replace('Edmonton', 'Calgary'), [mall]), undefined)
   assert.equal(localVenue(mall.name, road.replace('Birch', 'Elm'), [mall]), undefined)
+  assert.equal(localVenue(mall.name, road, [mall, ...Array(15).fill({address:'Unrelated'})]), undefined)
+  assert.equal(localVenue(mall.name, '12 3 Birch Ave NW, Edmonton, AB', [mall]), undefined)
+})
+
+test('the selected name and numbered details resolve the right site even when a prefix cannot', async () => {
+  const name = 'North Sample'
+  const road = 'Birch Ave NW, Edmonton, AB, Canada'
+  const second = { name, address: name + ', 456 Birch Avenue Northwest, Edmonton, AB, Canada' }
+  const venues = [{ ...second, address: second.address.replace('456', '123') }, second]
+  const lookup = async (query: string) => query === name ? venues : []
+  assert.equal(await driverAddress(name, road, Promise.resolve('456 Birch Ave NW, Edmonton, AB T1A 1A1, Canada'), lookup), second.address)
+  assert.equal(await driverAddress(name, road, Promise.resolve(undefined), lookup), undefined)
+  assert.equal(await driverAddress(name, road, Promise.resolve('789 ' + road), lookup), undefined)
+  assert.equal(await driverAddress(name, road, Promise.resolve('456 Birch Ave NW, Calgary, AB'), lookup), undefined)
+  assert.equal(await driverAddress(name, road, Promise.resolve(undefined), async () => [second]), second.address)
+  assert.equal(await driverAddress(name, road, Promise.resolve(undefined), async () => { throw Error('offline') }), undefined)
+})
+
+test('a public civic address can stand on its own without copying provider text or guessing a number', async () => {
+  const address = '123 Cedar Avenue Northwest'
+  const lookup = async () => [{ address }, { address: '1230 Cedar Avenue Northwest' }]
+  const match = (road: string) => driverAddress('Example', '', Promise.resolve(road + ', Edmonton, AB'), lookup)
+  assert.equal(await match('123 Cedar Ave NW'), address + ', Edmonton, AB, Canada')
+  assert.equal(await match('Cedar Ave NW'), undefined)
+  assert.equal(await match('12 Cedar Ave NW'), undefined)
+  assert.equal(await match('123 Cedar Ave SW'), undefined)
+})
+
+test('an immediate save joins both selections and late addresses cannot overwrite a moved or edited stop', async () => {
+  const booking = {
+    ...newDraft('2026-12-31T23:49:59-07:00').booking,
+    pickup: '', pickupPlaceId: 'south', destination: '', destinationPlaceId: 'north',
+    stops: [{ address: '', placeId: 'south' }, { address: 'Manual address', placeId: 'other' }],
+    landmarkIds: ['north', 'other', 'south'],
+  }
+  const first = 'South Example, 123 Birch Ave NW, Edmonton, AB, Canada'
+  const last = 'North Example, 456 Cedar Ave NW, Edmonton, AB, Canada'
+  let finish!: (address: string) => void
+  const pending = new Promise<string>(done => { finish = done })
+  const saved = bookingAddresses(booking, id => id === 'south' ? pending : Promise.resolve(last))
+  const swapped = repeatBooking({ driverId: '', booking }, true).booking
+  const moved = fillDriverAddress(swapped, 'south', first)
+  assert.equal(moved.destination, first)
+  assert.equal(moved.stops?.[1].address, first)
+  assert.equal(moved.pickup, '')
+  const manual = { ...booking, destination: 'My own address' }
+  assert.equal(fillDriverAddress(manual, 'north', last), manual)
+  const removed = { ...booking, destinationPlaceId: undefined }
+  assert.equal(fillDriverAddress(removed, 'north', last), removed)
+  finish(first)
+  const result = await saved
+  assert.equal(result?.pickup, first)
+  assert.equal(result?.destination, last)
+  assert.equal(result?.stops?.[0].address, first)
+  assert.deepEqual(result?.landmarkIds, ['other'])
+  assert.equal(booking.pickup, '')
+  assert.equal(await bookingAddresses(booking, () => Promise.resolve(undefined)), undefined)
+  assert(partialPlace('Southgate…') && partialPlace('North...') && partialPlace('Saved map pin'))
+  assert(!partialPlace(first))
 })
 
 test('a pin lookup does not suppress a later landmark label', async () => {

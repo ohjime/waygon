@@ -113,6 +113,16 @@
 .ow-book-grid .ow-place {
   margin-bottom: 9px;
 }
+.ow-place .ow-driver-address {
+  display: block;
+  margin-top: 5px;
+  font: 400 12px/1.4 Roboto, Arial, sans-serif;
+  color: #455961;
+}
+.ow-place .ow-driver-address small {
+  display: block;
+  font-size: 12px;
+}
 .ow-book-grid .ow-place .ow-book-field input {
   font: 400 14px/20px Roboto, Arial, sans-serif;
   height: 34px;

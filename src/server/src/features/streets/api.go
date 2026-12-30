@@ -37,12 +37,17 @@ type Place struct {
 	Address string `json:"address"`
 	Point   Point  `json:"point"`
 }
+type VenueLabel struct {
+	Name    string `json:"name"`
+	Address string `json:"address"`
+}
 type Lookup struct {
 	Query string `json:"query" minLength:"3" maxLength:"300"`
 }
 type Suggestions struct {
-	Indexed bool    `json:"indexed"`
-	Places  []Place `json:"places" nullable:"false"`
+	Indexed bool         `json:"indexed"`
+	Places  []Place      `json:"places" nullable:"false"`
+	Labels  []VenueLabel `json:"labels,omitempty" doc:"Exact public venue names without a local pin. Verify the street before saving."`
 }
 
 func (idx *Index) places(ctx context.Context, in *struct{ Body Lookup }) (*core.Response[Suggestions], error) {
@@ -67,6 +72,7 @@ func (idx *Index) places(ctx context.Context, in *struct{ Body Lookup }) (*core.
 	}
 	lookup(q)
 	if prefix := venueKey(in.Body.Query); len(prefix) >= 3 {
+		out.Labels = idx.unpinned[prefix]
 		for _, v := range idx.venues[searchStart(idx.venues, prefix):] {
 			if len(out.Places) >= 16 || !strings.HasPrefix(v.key, prefix) {
 				break
@@ -152,6 +158,19 @@ type RouteEstimate struct {
 	Points         []Point `json:"points" nullable:"false"`
 	Meters         int     `json:"meters"`
 	Minutes        int     `json:"minutes"`
+}
+
+// MeasureDrive uses only the municipal street graph. No network request or
+// route geometry is needed by the reservation and driver work records.
+func (idx *Index) MeasureDrive(ctx context.Context, points []Point) (int, int) {
+	if idx == nil {
+		return 0, 0
+	}
+	route, err := idx.route(ctx, &struct{ Body Directions }{Directions{Points: points}})
+	if err != nil {
+		return 0, 0
+	}
+	return route.Body.Meters, route.Body.Minutes
 }
 
 func (idx *Index) route(ctx context.Context, in *struct{ Body Directions }) (*core.Response[RouteEstimate], error) {

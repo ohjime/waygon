@@ -187,7 +187,7 @@ func (s *service) driverEdit(ctx context.Context, in *struct {
 	return s.apply(ctx, command{ID: in.ID, Action: map[string]string{"reject": "released", "cancel": "driver_canceled", "update": "driver_updated", "stop": "stop_completed"}[b.Action], Revision: b.Revision, ExpectedDriverID: b.ExpectedDriverID, Edit: &b})
 }
 
-func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRide, p core.Permissions) (change, error) {
+func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRide, p core.Permissions, deps Dependencies) (change, error) {
 	if l.billing != "open" || l.progress == "completed" {
 		return a, conflict()
 	}
@@ -247,6 +247,9 @@ func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRid
 		changed := dest != before.Destination || !sameStops(before.Stops, b.Stops)
 		if changed && l.fixedPickup == nil {
 			b.DistanceMeters, b.DurationMinutes = 0, 0
+			if err := deps.saveDrive(ctx, tx, c.ID, b); err != nil {
+				return a, err
+			}
 		}
 		a.fields = changedFields(before, b)
 		data, _ = json.Marshal(b)

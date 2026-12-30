@@ -1,5 +1,7 @@
 import { serviceFor } from '../../core/models/customer.ts'
 import { maxStops } from '../../core/models/map.ts'
+import { fillDriverAddress } from '../../core/models/places.ts'
+import type { BookingPatch } from './format.ts'
 import { useRowKeys } from '../../core/ui/useRowKeys.ts'
 import { useState } from 'react'
 import type { Booking, Point, Stop } from '../../core/models/rides.ts'
@@ -13,7 +15,7 @@ import { MapStatus } from '../../core/ui/GoogleMap.tsx'
 import { GoogleCanvas, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 import './trip.css'
 
-type Props = { booking: Booking; change: (patch: Partial<Booking>) => void }
+type Props = { booking: Booking; change: (patch: BookingPatch) => void }
 
 function GooglePins({ maps, stops, pick }: { maps: Routing; stops: Stop[]; pick?: (point: Point) => void }) {
   const { result } = useGoogleRoute(maps, stops, 'pins')
@@ -99,6 +101,9 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
   const { references, routing, localMaps } = useDesk()
   const stops = booking.stops ?? []
   const keys = useRowKeys(stops)
+  function resolved(id: string, address: string) {
+    change(current => fillDriverAddress(current, id, address))
+  }
   function update(patch: Partial<Booking>, landmark?: string) {
     if (landmark) patch.landmarkIds = [...(booking.landmarkIds ?? []), landmark]
     change({ distanceMeters: undefined, durationMinutes: undefined, ...patch })
@@ -122,6 +127,7 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
       <div className={saved ? 'ow-res-address' : undefined}>
         <PlaceInput
           maps={maps}
+          resolved={resolved}
           landmarkIds={booking.landmarkIds}
           compact
           plain={!!saved}
@@ -162,6 +168,7 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
         <div className="ow-waypoint" key={keys[i]}>
           <PlaceInput
             maps={maps}
+            resolved={resolved}
             landmarkIds={booking.landmarkIds}
             compact
             plain={!!saved}
@@ -195,6 +202,7 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
       <div className={saved ? 'ow-res-address ow-res-destination' : undefined}>
         <PlaceInput
           maps={maps}
+          resolved={resolved}
           landmarkIds={booking.landmarkIds}
           compact
           plain={!!saved}

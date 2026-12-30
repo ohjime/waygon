@@ -2632,6 +2632,8 @@ export interface components {
             pickupAt: string;
             /** @description Temporary Google pin positions, separate from operator-selected points. */
             placePoints?: components["schemas"]["PlacePoint"][];
+            /** @description Saved Edmonton road estimate for this itinerary. Separate from the fare. */
+            plannedDrive?: components["schemas"]["DrivingEstimate"];
             /** @enum {string} */
             progress: "scheduled" | "en_route" | "arrived" | "in_progress" | "completed" | "canceled";
             reviewFare: boolean;
@@ -2817,6 +2819,8 @@ export interface components {
         };
         Suggestions: {
             indexed: boolean;
+            /** @description Exact public venue names without a local pin. Verify the street before saving. */
+            labels?: components["schemas"]["VenueLabel"][] | null;
             places: components["schemas"]["Place"][];
         };
         Surcharge: {
@@ -2895,6 +2899,10 @@ export interface components {
         VehicleSelection: {
             changes: components["schemas"]["VehicleLink"][];
             vehicleId: string;
+        };
+        VenueLabel: {
+            address: string;
+            name: string;
         };
         VerifyCheckout: {
             id: string;

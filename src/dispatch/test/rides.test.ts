@@ -12,6 +12,9 @@ import {
   selectedStatuses,
   statusSelection,
   repeatBooking,
+  reservationChange,
+  sameFareInputs,
+  sameItinerary,
   mergeSearch,
   newDraft,
   rideDay,
@@ -30,6 +33,29 @@ test('trip pins rotate around their actual tips with upright labels', () => {
 })
 
 const now = '2026-12-31T23:49:59-07:00'
+
+test('reservation notes keep the plan, pricing edits need a quote, itinerary edits invalidate both measurements', () => {
+  const saved = { ...newDraft(now).booking, pickup: 'A', destination: 'B', pickupPlaceId: 'place_a',
+    destinationPlaceId: 'place_b', stops: [{ address: 'C', placeId: 'place_c' }], distanceMeters: 5420, durationMinutes: 16 }
+  const notes = reservationChange(saved, { internalNotes: 'Sample', guest: { ...saved.guest, phone: '5550100' } }, saved)
+  assert(sameFareInputs(notes, saved))
+  assert.equal(notes.distanceMeters, 5420)
+  assert.equal(notes.durationMinutes, 16)
+  const rates = { ...notes, passengers: 2 }
+  assert(!sameFareInputs(rates, saved))
+  assert(sameItinerary(rates, saved))
+  for (const patch of [{pickupPlaceId:'another'}, {destination:'Changed'}, {stops:[]}, {stops:[{address:'C', placeId:'other'}]}]) {
+    const changed = reservationChange(notes, patch, saved)
+    assert(!sameItinerary(saved, changed))
+    assert(!sameFareInputs(saved, changed))
+    assert.equal(changed.distanceMeters, undefined)
+    assert.equal(changed.durationMinutes, undefined)
+    const undo = reservationChange(changed, {pickupPlaceId:'place_a', destination:'B', stops:saved.stops}, saved)
+    assert(sameFareInputs(undo, saved))
+    assert.equal(undo.distanceMeters, 5420)
+    assert.equal(undo.durationMinutes, 16)
+  }
+})
 
 test('a driver reconnecting before GPS resumes is online at a clearly marked last known point', () => {
   const fix = { latitude: 53.5, longitude: -113.5, sampledAt: now }

@@ -94,6 +94,33 @@ func (b *Booking) validateTrip(fixedPickup *time.Time) (time.Time, error) {
 	return at, nil
 }
 
+// Older Dispatch tabs could send a search fragment plus an ellipsis for a
+// selected business. Keep unrelated edits to old trips possible, but never
+// let those placeholders replace an address or enter a new ride.
+func (b Booking) incompletePlace(old Booking) bool {
+	incomplete := func(id, address, priorID, prior string) bool {
+		if id == "" || (id == priorID && address == prior) {
+			return false
+		}
+		address = strings.TrimSpace(address)
+		return address == "Saved map pin" || strings.HasSuffix(address, "…") || strings.HasSuffix(address, "...")
+	}
+	if incomplete(b.PickupPlaceID, b.Pickup, old.PickupPlaceID, old.Pickup) ||
+		incomplete(b.DestinationPlaceID, b.Destination, old.DestinationPlaceID, old.Destination) {
+		return true
+	}
+	for i, stop := range b.Stops {
+		var previous core.Stop
+		if i < len(old.Stops) {
+			previous = old.Stops[i]
+		}
+		if incomplete(stop.PlaceID, stop.Address, previous.PlaceID, previous.Address) {
+			return true
+		}
+	}
+	return false
+}
+
 func (b Booking) checkPhone(ctx context.Context, tx *sql.Tx) error {
 	if b.Guest.Phone != "" {
 		return nil
@@ -262,6 +289,7 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	var fare core.Fare
 	var old Booking
 	var previous core.Fare
+	var hasDrive bool
 	fresh := true
 	if c.Action == "updated" {
 		missingFromExport := lock.fixedPickup != nil && lock.billing == "closed" && lock.driver == ""
@@ -272,7 +300,7 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		a.historical = lock.billing != "open"
 		var raw []byte
 		var done int
-		if tx.QueryRowContext(ctx, `SELECT booking,fare,stops_done FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior, &done) != nil || json.Unmarshal(raw, &old) != nil {
+		if tx.QueryRowContext(ctx, `SELECT booking,fare,stops_done,planned_meters IS NOT NULL FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior, &done, &hasDrive) != nil || json.Unmarshal(raw, &old) != nil {
 			return a, unavailable()
 		}
 		if len(prior) > 0 && json.Unmarshal(prior, &previous) != nil {
@@ -302,6 +330,9 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		return a, err
 	}
 	b := c.Booking
+	if b.incompletePlace(old) {
+		return a, invalid("Choose the place again or enter the full address for the driver.")
+	}
 	if (b.Payment == "Credit") != (b.CardAuthorization != "") {
 		return a, invalid("Select a saved card for Credit, or change the payment method.")
 	}
@@ -405,6 +436,12 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	}
 	if len(c.PlacePoints) > 0 || len(old.placeIDs()) > 0 {
 		if err := savePlacePoints(ctx, tx, a.ID, *c.Booking, c.PlacePoints); err != nil {
+			return a, err
+		}
+	}
+	if !sameItinerary(old, *b) || old.DistanceMeters != b.DistanceMeters || old.DurationMinutes != b.DurationMinutes ||
+		(!hasDrive && (c.RouteEstimate != nil || len(c.PlacePoints) > 0)) {
+		if err := deps.saveDrive(ctx, tx, a.ID, *b); err != nil {
 			return a, err
 		}
 	}

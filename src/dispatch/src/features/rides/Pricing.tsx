@@ -186,6 +186,11 @@ export function Surcharges({
 // a caller who has not yet supplied passenger details or instructions.
 export function validForQuote(form: HTMLFormElement | null) {
   if (!form) return false
+  const pending = form.querySelector('[data-address-pending]')
+  if (pending) {
+    pending.scrollIntoView({ block: 'nearest' })
+    return false
+  }
   const invalid = form.querySelectorAll<HTMLInputElement>('input:invalid,select:invalid,textarea:invalid')
   for (const field of invalid) {
     if (!field.closest('[data-booking-only]')) return field.reportValidity()

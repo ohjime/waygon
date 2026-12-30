@@ -20,7 +20,8 @@ export function DrivingSummary({
   route: TripRouteData
   metered?: boolean
 }) {
-  const { previewEstimate: estimate, pending, mapped, retryDirections: retry } = route
+  const { planned, pending, mapped, retryDirections: retry } = route
+  const estimate = planned ?? route.previewEstimate
   if ((booking.stops?.length ?? 0) > maxStops)
     return <div className="ow-drive-summary" role="status">Routes support up to {maxStops} intermediate stops.</div>
   const { distanceMeters, durationMinutes } = measurements(booking, estimate)
@@ -47,7 +48,7 @@ export function DrivingSummary({
               .join(' · ')}
           </strong>
           {automatic && estimate.source === 'google' && <img src={logo} alt="Google Maps" />}
-          {automatic && estimate.source === 'local' && <span>Edmonton streets</span>}
+          {automatic && estimate.source === 'local' && <span>{planned ? 'Saved estimate · Edmonton streets' : 'Edmonton streets'}</span>}
         </>
       )}
       {(!booking.distanceMeters || !booking.durationMinutes) && pending && <span>Calculating drive…</span>}

@@ -141,6 +141,7 @@ export type Board = {
 }
 export type Reservation = Ride &
   Draft & {
+    plannedDrive?: DrivingEstimate
     localPins?: { index: number; point: Point }[]
     fare?: Fare
     archived: boolean

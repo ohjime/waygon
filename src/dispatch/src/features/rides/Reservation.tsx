@@ -53,7 +53,15 @@ function Editor({
   }, [edit, ride, form])
   const { booking, driverId, version } = edit ?? ride
   const { references, book } = useDesk()
-  const route = useTripRoute(booking, ride.placePoints, ride)
+  // Keep an explicitly requested estimate available for the same draft after closing the quote.
+  const [estimateVersion, setEstimateVersion] = useState<number>()
+  const [quoteOpen, setQuoteOpen] = useState(false)
+  const quoteVersion = quoteOpen ? estimateVersion : undefined
+  const route = useTripRoute(booking, ride.placePoints, ride, estimateVersion === ride.version && !readFailed)
+  function openQuote() {
+    setEstimateVersion(version)
+    setQuoteOpen(true)
+  }
   const { save, cancel, uncertain, error, clearError } = useSave(
     props,
     !!edit,
@@ -88,7 +96,6 @@ function Editor({
   const [action, show] = useState<Action | undefined>(() =>
     initialMessages ? { type: 'messages', ride } : undefined,
   )
-  const [quoteVersion, setQuoteVersion] = useState<number>()
   const stage = nextStage(ride)
   const billing = references?.settings.billing
   const act = (type: Action['type']) => {
@@ -125,7 +132,7 @@ function Editor({
   }
   function openPricing() {
     setActions(false)
-    setQuoteVersion(undefined)
+    setQuoteOpen(false)
     const panel = pricing.current!
     panel.open = true
     requestAnimationFrame(() => {
@@ -211,7 +218,7 @@ function Editor({
             {ride.billing === 'open' && ride.fare?.pendingEstimate ? (
               <p className="ow-assignment-status">
                 Fare pending.{' '}
-                {route.estimate ? (
+                {route.estimate || (!edit && route.linked) ? (
                   edit ? (
                     'Update this trip to use the driving estimate.'
                   ) : (
@@ -221,7 +228,7 @@ function Editor({
                       disabled={locked}
                       onClick={() => {
                         setActions(false)
-                        setQuoteVersion(version)
+                        openQuote()
                       }}
                     >
                       Review estimate
@@ -285,7 +292,7 @@ function Editor({
             type="button"
             onClick={() => {
               setActions(false)
-              if (validForQuote(form.current)) setQuoteVersion(version)
+              if (validForQuote(form.current)) openQuote()
             }}
           >
             Get Quote
@@ -308,7 +315,7 @@ function Editor({
           {!edit && service?.data.roundTrip && ride.booking.destination && (
             <button
               type="button"
-              onClick={() => book(repeatBooking({ ...ride, booking: quote, routeEstimate: route.estimate }, true))}
+              onClick={() => book(repeatBooking({ ...ride, booking: quote, routeEstimate: route.planned ?? route.estimate }, true))}
             >
               Book Return Trip
             </button>
@@ -427,14 +434,14 @@ function Editor({
       {audit && <AuditLog ride={ride} history={history} close={() => showAudit(false)} />}
       {quoteVersion != null &&
         (quoteVersion !== ride.version || readFailed ? (
-          <Popup title="Fare estimate" close={() => setQuoteVersion(undefined)}>
+          <Popup title="Fare estimate" close={() => setQuoteOpen(false)}>
             <p role="alert">
               {readFailed
                 ? 'Cannot verify this reservation. Reload the ride before getting a quote.'
                 : 'This ride changed. Review the latest reservation before getting a new quote.'}
             </p>
             <div className="ow-popup-actions">
-              <button type="button" onClick={() => setQuoteVersion(undefined)}>
+              <button type="button" onClick={() => setQuoteOpen(false)}>
                 Done
               </button>
             </div>
@@ -449,13 +456,13 @@ function Editor({
             apply={
               ride.billing === 'open' && ride.fare?.pendingEstimate && route.estimate && !edit && !locked
                 ? () => {
-                    setQuoteVersion(undefined)
+                    setQuoteOpen(false)
                     void save({ booking, driverId }, { id: ride.id, version })
                   }
                 : undefined
             }
             pricing={openPricing}
-            close={() => setQuoteVersion(undefined)}
+            close={() => setQuoteOpen(false)}
           />
         ))}
       {action && (

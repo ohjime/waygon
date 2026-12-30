@@ -1,5 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { localVenue, matchedParts, placeFallback, type PlaceText } from '../models/places.ts'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
+import { matchedParts, partialPlace, placeFallback, type CityLookup, type PlaceText } from '../models/places.ts'
 import logo from './google-maps.svg'
 import type { Stop } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
@@ -12,7 +12,7 @@ type Suggestion = {
   secondary?: PlaceText
   stop: Stop
   landmark?: boolean
-  choose?: () => void
+  choose?: (lookup: CityLookup) => void
 }
 type Search = ReturnType<Routing['autocomplete']>
 function Highlight({ part, query }: { part: PlaceText; query: string }) {
@@ -49,6 +49,7 @@ export function PlaceInput({
   label,
   stop,
   change,
+  resolved,
   placeholder,
   required,
   compact = false,
@@ -59,6 +60,7 @@ export function PlaceInput({
   label: string
   stop: Stop
   change: (stop: Stop, landmark?: string) => void
+  resolved?: (id: string, address: string) => void
   placeholder?: string
   required?: boolean
   compact?: boolean
@@ -77,6 +79,20 @@ export function PlaceInput({
   const id = stop.placeId && landmarkIds?.includes(stop.placeId) ? stop.placeId : undefined
   const place = usePlaceLabel(maps, id)
   const display = place.label || (id ? placeFallback(stop.address) : stop.address)
+  const pending = id ? maps?.driverAddress(id) : undefined
+  const [unmatched, setUnmatched] = useState<typeof pending>()
+  const checking = !!pending && pending !== unmatched && !stop.address
+  const apply = useEffectEvent((key: string, address: string) => resolved?.(key, address))
+  useEffect(() => {
+    if (!id || !pending || !checking) return
+    let active = true
+    void pending.then(address => {
+      if (!active) return
+      if (address) apply(id, address)
+      else setUnmatched(pending)
+    })
+    return () => { active = false }
+  }, [id, pending, checking])
   useLayoutEffect(() => {
     const field = inputRef.current
     if (stop.placeId && field && field === document.activeElement) {
@@ -113,20 +129,7 @@ export function PlaceInput({
           let rows: Suggestion[]
           if (maps) {
             if (session.current?.maps !== maps) session.current = { maps, run: maps.autocomplete() }
-            // The city lookup only receives the operator's query, under the
-            // same pause as Places. Don't block autocomplete on a slow index.
-            const venues = /^\d/.test(input) ? undefined : operations.places(input).catch(() => [])
             rows = await session.current.run(input)
-            if (valid && venues && rows.some((row) => row.landmark)) {
-              let timer: ReturnType<typeof setTimeout>
-              const limit = new Promise<[]>(done => { timer = setTimeout(() => done([]), 250) })
-              const local = await Promise.race([venues, limit])
-              clearTimeout(timer!)
-              rows = rows.map(row => {
-                const address = row.landmark && localVenue(row.main.text, row.secondary?.text ?? '', local)
-                return address ? { ...row, landmark: false, stop: { ...row.stop, address } } : row
-              })
-            }
           } else {
             rows = (await operations.places(input)).map((stop) => ({
               label: stop.address,
@@ -151,7 +154,7 @@ export function PlaceInput({
     if (index >= 0) document.getElementById(list + '-' + index)?.scrollIntoView({ block: 'nearest' })
   }, [index, list])
   function choose(s: Suggestion) {
-    s.choose?.()
+    s.choose?.(operations.driverAddresses)
     change(s.stop, s.landmark ? s.stop.placeId : undefined)
     clear()
   }
@@ -187,6 +190,7 @@ export function PlaceInput({
           type="text"
           maxLength={300}
           value={display}
+          title={stop.placeId ? display : undefined}
           required={required}
           aria-label={label}
           role="combobox"
@@ -228,6 +232,26 @@ export function PlaceInput({
         <button className="desk-link" type="button" onClick={place.retry}>
           Couldn’t load the full address. Retry
         </button>
+      )}
+      {checking && <small role="status" className="ow-driver-address" data-address-pending>Checking the address for the driver…</small>}
+      {id && !checking && (
+        plain && !pending && partialPlace(stop.address) ? (
+          <small className="ow-driver-address">Only part of the address was saved. Select the place again or type the full address.</small>
+        ) : (!plain || pending || !stop.address) && (
+          <label className="ow-book-field ow-driver-address">
+            Address for the driver *
+            <input
+              required
+              aria-label={label.replace(' *', '') + ' address for the driver'}
+              maxLength={300}
+              autoComplete="off"
+              placeholder="Enter the full address"
+              value={partialPlace(stop.address) ? '' : stop.address}
+              onChange={e => change({ ...stop, address: e.target.value }, id)}
+            />
+            <small>The map pin stays linked. The driver will see this address.</small>
+          </label>
+        )
       )}
       <span className="ow-reader" role="status">
         {open ? places.length + ' addresses available. Use arrow keys to select.' : ''}

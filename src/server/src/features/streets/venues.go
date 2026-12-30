@@ -49,9 +49,12 @@ func (idx *Index) readVenues(r io.Reader) error {
 		return invalid
 	}
 	var found []address
+	unpinned := make(map[string][]VenueLabel)
+	count := 0
 	for lines.Scan() {
 		name, street, ok := strings.Cut(lines.Text(), "\t")
-		if !ok || !utf8.Valid(lines.Bytes()) || len(found) >= 75_000 || len(lines.Bytes()) > 1200 {
+		count++
+		if !ok || !utf8.Valid(lines.Bytes()) || count > 75_000 || len(lines.Bytes()) > 1200 {
 			return invalid
 		}
 		street, position, _ := strings.Cut(street, "\t")
@@ -79,6 +82,10 @@ func (idx *Index) readVenues(r io.Reader) error {
 		}
 		if p != nil {
 			found = append(found, address{prefix, Place{Name: name, Address: full, Point: *p}})
+		} else if len(unpinned[prefix]) < 16 {
+			// A public landmark can have a valid civic address without a
+			// matching parcel. It can supply a label, never a guessed pin.
+			unpinned[prefix] = append(unpinned[prefix], VenueLabel{Name: name, Address: full})
 		}
 	}
 	if lines.Err() != nil || limited.N <= 0 {
@@ -86,6 +93,7 @@ func (idx *Index) readVenues(r io.Reader) error {
 	}
 	slices.SortFunc(found, func(a, b address) int { return cmp.Or(cmp.Compare(a.key, b.key), cmp.Compare(a.Address, b.Address)) })
 	idx.venues = found
+	idx.unpinned = unpinned
 	return nil
 }
 

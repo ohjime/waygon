@@ -80,6 +80,58 @@ func TestTripPlacesRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSelectedAddressesReachDriver(t *testing.T) {
+	db := testDatabase(t)
+	admin, driver := account(t, db, "dispatch"), account(t, db, "D1")
+	req := guestBooking(driver.id)
+	req.Booking.Pickup = "Southgate Sample, 111 Example Avenue NW, Edmonton, AB, Canada"
+	req.Booking.Destination = "North Sample Clinic, 222 Example Road NW, Edmonton, AB, Canada"
+	req.Booking.PickupPlaceID = "south_test"
+	req.Booking.DestinationPlaceID = "north_test"
+	req.Booking.Stops = []core.Stop{{PlaceID: "via_test", Address: "333 Example Street NW, Edmonton, AB, Canada"}}
+	for _, field := range []string{"pickup", "destination", "stop"} {
+		bad := req
+		bad.RequestID = create().RequestID
+		switch field {
+		case "pickup":
+			bad.Booking.Pickup = "Southgate…"
+		case "destination":
+			bad.Booking.Destination = "North..."
+		case "stop":
+			bad.Booking.Stops = []core.Stop{{PlaceID: "via_test", Address: "Saved map pin"}}
+		}
+		admin.call(t, "POST", dispatchPath, bad, 422)
+	}
+	id := admin.book(t, req)
+	edit := rides.UpdateRide{Revision: revision(1), Booking: req.Booking, DriverID: driver.id}
+	edit.Booking.Destination = "North…"
+	admin.call(t, "PUT", dispatchPath+"/"+id, edit, 422)
+	saved := admin.details(t, id).Booking
+	row := admin.board(t, map[string]string{"query": id}).Rows[0]
+	work := driver.work(t).Mine
+	if saved.Pickup != req.Booking.Pickup || saved.Destination != req.Booking.Destination ||
+		row.Pickup != saved.Pickup || row.Destination != saved.Destination ||
+		len(work) != 1 || work[0].Pickup != saved.Pickup || work[0].Destination != saved.Destination ||
+		work[0].PickupPlaceID != req.Booking.PickupPlaceID || work[0].DestinationPlaceID != req.Booking.DestinationPlaceID ||
+		len(work[0].Stops) != 1 || work[0].Stops[0].Address != req.Booking.Stops[0].Address {
+		t.Fatal("Dispatch and Driver must receive the complete selected addresses and navigation links")
+	}
+	// Simulate a trip created before fragments were blocked. A notes change
+	// must remain possible without inventing a replacement address.
+	if _, err := db.Exec(`UPDATE rides SET booking=jsonb_set(booking, '{pickup}', '"Southgate…"') WHERE id=$1`, id); err != nil {
+		t.Fatal(err)
+	}
+	edit = rides.UpdateRide{Revision: revision(1), Booking: admin.details(t, id).Booking, DriverID: driver.id}
+	edit.Booking.DriverNotes = "Wait by the door"
+	admin.call(t, "PUT", dispatchPath+"/"+id, edit, 200)
+	edit.Revision = revision(2)
+	edit.Booking.Pickup = req.Booking.Pickup
+	admin.call(t, "PUT", dispatchPath+"/"+id, edit, 200)
+	if driver.work(t).Mine[0].Pickup != req.Booking.Pickup {
+		t.Fatal("driver did not receive the corrected pickup")
+	}
+}
+
 func TestBoardLandmarkReferences(t *testing.T) {
 	db := testDatabase(t)
 	admin := account(t, db, "dispatch")

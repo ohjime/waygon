@@ -1,4 +1,4 @@
-import { placeIds } from '../../core/models/places.ts'
+import { bookingAddresses, placeIds } from '../../core/models/places.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -63,10 +63,14 @@ export function useSave(
           const points = new Map(
             operation.draft.placePoints?.filter((p) => ids.includes(p.placeId)).map((p) => [p.placeId, p]),
           )
-          const [estimate, linked] = await Promise.all([route.forSave(), routing?.points(ids)])
+          const [estimate, linked, booking] = await Promise.all([
+            route.forSave(), routing?.points(ids), bookingAddresses(operation.draft.booking, routing?.driverAddress),
+          ])
+          if (!booking) throw new RideError(422, 'Enter the full address for the driver or select another place.')
           for (const point of linked ?? []) points.set(point.placeId, point)
           operation.draft = {
             ...operation.draft,
+            booking,
             placePoints: Array.from(points.values()),
             routeEstimate: estimate,
             allowPendingFare: !estimate,

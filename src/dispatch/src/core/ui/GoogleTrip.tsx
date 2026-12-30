@@ -73,8 +73,10 @@ export function GoogleCanvas({
   data,
   vehicle,
   pick,
+  label = 'Google driving route',
 }: {
   maps: Routing
+  label?: string
   data?: Drawing
   vehicle?: MapPin
   pick?: (point: Point) => void
@@ -101,7 +103,7 @@ export function GoogleCanvas({
   )
   return (
     <GoogleMap
-      label="Google driving route"
+      label={label}
       className="ow-google-map"
       load={maps.tripMap}
       draw={draw}

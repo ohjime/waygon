@@ -4,7 +4,7 @@ import type { Booking, Driver, Progress } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { MapStatus } from '../../core/ui/GoogleMap.tsx'
 import { StreetMap } from '../../core/ui/StreetMap.tsx'
-import { GoogleCanvas } from '../../core/ui/GoogleTrip.tsx'
+import { GoogleCanvas, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 import type { TripRouteData } from './useTripRoute.ts'
 import { DrivingSummary } from './DrivingSummary.tsx'
 
@@ -16,6 +16,7 @@ export function ReservationMap({ route, booking, driver, progress }: {
 }) {
   const { routing, localMaps } = useDesk()
   const { result, stops, local } = route
+  const markers = useGoogleRoute(routing ?? undefined, stops, 'pins', route.cached)
   const missing = stops.flatMap((s, i) =>
     s.point || s.placeId ? [] : [i === 0 ? 'pickup' : i === stops.length - 1 ? 'destination' : 'stop ' + i],
   )
@@ -38,16 +39,14 @@ export function ReservationMap({ route, booking, driver, progress }: {
     <div className="ow-res-route">
       <div className="ow-res-canvas">
         {routing ? (
-          <GoogleCanvas maps={routing} data={result?.drawing} vehicle={vehicle} />
+          <GoogleCanvas maps={routing} data={markers.result?.drawing} vehicle={vehicle} label="Reservation map" />
         ) : localMaps ? (
           <StreetMap
             compact
             trip
             label="Reservation map"
             pins={pins}
-            route={local.route}
             reset={local.key + (vehicle?.key ?? '')}
-            caption={local.error ? 'Route unavailable' : undefined}
           />
         ) : (
           <MapStatus label="Reservation map" />
@@ -62,6 +61,9 @@ export function ReservationMap({ route, booking, driver, progress }: {
         </small>
       )}
       {route.approximate && <small>Approximate pin from a matching address. Confirm the entrance before pickup.</small>}
+      {markers.result?.failed && (
+        <button type="button" className="desk-link" onClick={markers.retry}>Retry missing pins</button>
+      )}
       {!!missing.length && (
         <small>Missing {missing.join(' and ')} pin. Select an address or use Pricing &amp; stops → Edit route pins.</small>
       )}

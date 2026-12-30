@@ -40,6 +40,7 @@ type Index struct {
 	date      string
 	addresses []address
 	venues    []address
+	unpinned  map[string][]VenueLabel
 	roads     []road
 	edges     [][]edge
 }

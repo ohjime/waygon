@@ -5131,6 +5131,10 @@
             },
             "type": "array"
           },
+          "plannedDrive": {
+            "$ref": "#/components/schemas/DrivingEstimate",
+            "description": "Saved Edmonton road estimate for this itinerary. Separate from the fare."
+          },
           "progress": {
             "enum": [
               "scheduled",
@@ -5856,6 +5860,16 @@
           "indexed": {
             "type": "boolean"
           },
+          "labels": {
+            "description": "Exact public venue names without a local pin. Verify the street before saving.",
+            "items": {
+              "$ref": "#/components/schemas/VenueLabel"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "places": {
             "items": {
               "$ref": "#/components/schemas/Place"
@@ -6192,6 +6206,22 @@
         "required": [
           "vehicleId",
           "changes"
+        ],
+        "type": "object"
+      },
+      "VenueLabel": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "address"
         ],
         "type": "object"
       },

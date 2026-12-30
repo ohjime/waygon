@@ -1,10 +1,12 @@
 /// <reference types="google.maps" />
-import type { PlaceText } from '../models/places.ts'
+import { driverAddress, type CityLookup, type PlaceText } from '../models/places.ts'
 import type { PlacePoint } from '../models/rides.ts'
 
 type Places = () => Promise<google.maps.PlacesLibrary>
 type Selection = {
   label?: string
+  formatted?: string
+  driver?: Promise<string | undefined>
   point?: PlacePoint
   pending?: Promise<void>
   wantsLabel?: boolean
@@ -55,6 +57,7 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
       if (withLabel) {
         const name = prediction?.mainText?.text.trim() || place.displayName?.trim() || prediction?.text.text.split(',')[0].trim()
         const address = place.formattedAddress?.trim()
+        entry.formatted = address
         if (address) entry.label = name && !address.startsWith(name) ? name + ', ' + address : address
         else entry.label ??= name
       }
@@ -90,6 +93,7 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
   return {
     clearPlaces: () => selected.clear(),
     label: (id: string) => selected.get(id)?.label ?? displayed.get(id)?.label,
+    driverAddress: (id: string) => selected.get(id)?.driver,
     // All visible occurrences of an ID share one request, including return
     // trips. Releasing the last cell drops its reference, even after failure.
     showLandmark(id: string, show: (label?: string) => void) {
@@ -142,16 +146,19 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
               /^(?:#|unit\s+|suite\s+)?\d/i.test(parts.label) &&
               !p.types.includes('establishment'))
           const landmark = !civic || parts.label.length > 300
-          // Retain only the dispatcher's text for an unmatched business. Mark
-          // a fragment explicitly. Resolve the complete live label by ID.
-          const typed = input.trim()
-          const ownName = typed.localeCompare(parts.main.text.trim(), 'en', { sensitivity: 'accent' }) === 0
+          // The prediction can be shown immediately. A business needs a
+          // separate durable driver address. Never use the search fragment.
           return [
             {
               ...parts,
               landmark,
-              stop: { placeId: p.placeId, address: !landmark ? parts.label : ownName || typed.length >= 300 ? typed : typed + '…' },
-              choose: () => resolve(p.placeId, landmark, p),
+              stop: { placeId: p.placeId, address: landmark ? '' : parts.label },
+              choose: (lookup: CityLookup) => {
+                const entry = resolve(p.placeId, landmark, p)
+                if (!landmark) return
+                const details = Promise.resolve(entry.pending).then(() => entry.formatted)
+                entry.driver = driverAddress(parts.main.text, parts.secondary.text, details, lookup)
+              },
             },
           ]
         })

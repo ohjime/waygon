@@ -5,6 +5,7 @@ import type { Booking, DrivingEstimate, PlacePoint, Point, Reservation, Stop } f
 import type { Directions } from '../../core/repositories/operations.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
+import { sameFareInputs, sameItinerary } from './format.ts'
 
 function waypoints(b: Booking): Stop[] {
   return [
@@ -64,10 +65,7 @@ function measurement(
   return { source, distanceMeters, durationMinutes }
 }
 
-// One request per linked itinerary serves the map, the quote and the save.
-// Text, contact and pricing edits never go to directions. A saved trip may
-// also display individual pins while its itinerary is incomplete.
-export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Reservation) {
+export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Reservation, quoteRequested = false) {
   const { routing, localMaps, retryMaps } = useDesk()
   const selected = waypoints(booking)
   const linked = routeLocations(selected)
@@ -79,13 +77,12 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Re
   })
   const approximate = stops.some((stop, i) => stop !== selected[i])
   const mapped = !!linked || (approximate && !!routeLocations(stops))
-  const { result, retry } = useGoogleRoute(
-    routing && (saved || linked) ? routing : undefined,
-    stops,
-    saved ? 'map' : 'estimate',
-    cached,
-  )
-  const local = useLocalRoute(stops, localMaps)
+  const calculate = mapped && (!booking.distanceMeters || !booking.durationMinutes) &&
+    (!saved || quoteRequested || !sameFareInputs(booking, saved.booking))
+  // Display the plan without ever sending these figures as pricing inputs.
+  const planned = saved && sameItinerary(booking, saved.booking) ? saved.plannedDrive : undefined
+  const { result, retry } = useGoogleRoute(calculate && routing ? routing : undefined, stops, 'estimate')
+  const local = useLocalRoute(stops, calculate && localMaps)
   const previewEstimate = result?.route
     ? measurement('google', Math.round(result.route.kilometers * 1000), result.route.minutes)
     : local.route && measurement('local', local.route.meters, local.route.minutes)
@@ -93,7 +90,7 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Re
   // zone pricing must never silently adopt those approximate pins.
   const estimate = approximate ? undefined : previewEstimate
   const pending =
-    mapped && (routing ? !result : localMaps ? local.ready && !local.route && !local.error : !retryMaps)
+    calculate && (routing ? !result : localMaps ? local.ready && !local.route && !local.error : !retryMaps)
   const retryDirections =
     result?.failed || (result?.route && !previewEstimate)
       ? retry
@@ -138,6 +135,6 @@ export function useTripRoute(booking: Booking, cached?: PlacePoint[], saved?: Re
       }
     })
   }
-  return { result, retryDirections, stops, local, estimate, previewEstimate, approximate, mapped, pending, linked, forSave }
+  return { result, retryDirections, stops, cached, local, estimate, previewEstimate, planned, approximate, mapped, pending, linked, forSave }
 }
 export type TripRouteData = ReturnType<typeof useTripRoute>

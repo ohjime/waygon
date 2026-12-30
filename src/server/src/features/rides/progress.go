@@ -84,7 +84,7 @@ func (c *command) tripAction(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	}
 	a.assigned = l.driver
 	if c.Edit != nil {
-		return c.editRide(ctx, tx, a, l, p)
+		return c.editRide(ctx, tx, a, l, p, deps)
 	}
 	if c.Action == "close" {
 		if l.progress != "completed" || l.billing != "open" {
