@@ -4,8 +4,10 @@ set -eu
 cd "$(dirname "$0")/../src/server"
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)
 export POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)
-db=$(docker run -d --rm --memory=600000000 --memory-swap=600000000 \
-    --tmpfs /var/lib/postgresql/data:rw,size=320m -p 127.0.0.1::5432 \
+# Leave room for every isolated test schema and the PostgreSQL write-ahead log.
+# This limit applies only to the disposable test container.
+db=$(docker run -d --rm --memory=800m --memory-swap=800m \
+    --tmpfs /var/lib/postgresql/data:rw,size=512m -p 127.0.0.1::5432 \
     -e POSTGRES_DB=wagon_tests -e POSTGRES_PASSWORD -e POSTGRES_APP_PASSWORD waygon-postgis:16)
 trap 'docker stop -t 2 "$db" >/dev/null' EXIT
 tries=0
