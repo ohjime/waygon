@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useDesk } from '../../core/ui/desk.tsx'
-import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { GoogleMap, MapStatus } from '../../core/ui/GoogleMap.tsx'
 import type { Rule } from '../../core/repositories/operations.ts'
 import type { Area, Drawing } from '../../core/models/map.ts'
@@ -12,7 +11,6 @@ type Props = {
   zones: Rule['data'][]
   drawing?: Drawing
   reset?: string
-  compact?: boolean
   editing?: number
   moveCenter?: (p: Point) => void
 }
@@ -27,8 +25,8 @@ function circle(c: Point, meters: number) {
 }
 
 const colors = ['#2679ba', '#18895c', '#8257a2', '#ba5f2c', '#1495a4']
-export function ZoneMap({ zones, drawing, reset = '', compact = false, editing, moveCenter }: Props) {
-  const { operations, describe, routing, localMaps } = useDesk()
+export function ZoneMap({ zones, drawing, reset = '', editing, moveCenter }: Props) {
+  const { operations, describe, routing } = useDesk()
   const [loaded, set] = useState<Record<string, Point[][]>>({})
   const [error, fail] = useState('')
   const [attempt, retry] = useState(0)
@@ -89,15 +87,6 @@ export function ZoneMap({ zones, drawing, reset = '', compact = false, editing, 
           load={routing.zones}
           draw={(chart) => chart.render(areas, drawing, focus, moveCenter)}
           caption={moveCenter ? 'Click to move the centre' : undefined}
-        />
-      ) : localMaps ? (
-        <StreetMap
-          areas={areas}
-          drawing={drawing}
-          pins={[]}
-          reset={focus}
-          compact={compact}
-          label="Zone boundaries"
         />
       ) : (
         <MapStatus label="Zone boundaries" />

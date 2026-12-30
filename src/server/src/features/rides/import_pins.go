@@ -13,22 +13,13 @@ import (
 // Some legacy exports recorded the pickup selection but never a drop-off
 // position for scheduled trips. A return journey can supply a display hint.
 // Batch assigned trips together. The Dispatch board never runs this query.
-type destinationHints map[string]hintTarget
-type hintTarget struct {
-	index int
-	pins  *[]LocalPin
-}
+type destinationHints map[string]**core.Point
 
-func (h destinationHints) add(id string, index int, address, placeID string, point *core.Point, pins *[]LocalPin) {
+func (h destinationHints) add(id, address, placeID string, point *core.Point, hint **core.Point) {
 	if point != nil || placeID != "" || !strings.Contains(address, ",") || len(strings.TrimSpace(address)) < 12 {
 		return
 	}
-	for _, pin := range *pins {
-		if pin.Index == index {
-			return // a local civic match takes precedence
-		}
-	}
-	h[id] = hintTarget{index, pins}
+	h[id] = hint
 }
 
 func (h destinationHints) resolve(ctx context.Context, tx *sql.Tx) error {
@@ -73,8 +64,7 @@ func (h destinationHints) resolve(ctx context.Context, tx *sql.Tx) error {
 	}
 	for id, candidates := range points {
 		if p := matchingPickup(candidates); p != nil {
-			target := h[id]
-			*target.pins = append(*target.pins, LocalPin{Index: target.index, Point: *p})
+			*h[id] = p
 		}
 	}
 	return nil

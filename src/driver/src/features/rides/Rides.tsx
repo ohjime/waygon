@@ -72,8 +72,7 @@ export function Rides({ shift, mock, onExpired, repository, profile, settings, u
       : undefined
   if (selected && !item && state.saving !== selected.id) view(undefined)
   const target = assigned && nextStop(assigned)
-  const preview = target?.station?.point ?? target?.localPoint
-  const location = usePosition(shift, active && !state.ending, foreground, !!preview)
+  const location = usePosition(shift, active && !state.ending, foreground, !!target?.previewPoint)
   const now = state.updatedAt ?? 0
   const current = canView ? tab : 'My Rides'
 

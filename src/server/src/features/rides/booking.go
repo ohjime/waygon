@@ -242,9 +242,9 @@ func (c command) price(ctx context.Context, tx *sql.Tx, deps Dependencies, at ti
 	q.RideID, q.AllowPendingFare = c.ID, c.AllowPendingFare
 	if r := c.RouteEstimate; r != nil {
 		linked := func(id string, point *core.Point) bool {
-			return point != nil || r.Source == "google" && id != ""
+			return point != nil || id != ""
 		}
-		if b.Destination == "" || !linked(b.PickupPlaceID, b.PickupPoint) ||
+		if r.Source != "google" || b.Destination == "" || !linked(b.PickupPlaceID, b.PickupPoint) ||
 			!linked(b.DestinationPlaceID, b.DestinationPoint) ||
 			slices.ContainsFunc(b.Stops, func(s core.Stop) bool { return !linked(s.PlaceID, s.Point) }) {
 			return core.Fare{}, invalid("Select all locations before using a driving estimate.")
@@ -255,16 +255,13 @@ func (c command) price(ctx context.Context, tx *sql.Tx, deps Dependencies, at ti
 		if q.DurationMinutes == 0 {
 			q.DurationMinutes = r.DurationMinutes
 		}
-		if r.Source == "local" {
-			b.DistanceMeters, b.DurationMinutes = q.DistanceMeters, q.DurationMinutes
-		}
 	}
 	fare, err := deps.Estimate(ctx, tx, q)
 	if err != nil {
 		return fare, err
 	}
 	// Retain our charges and rate terms, not Google's route response.
-	// Local and dispatcher-entered measurements belong to the booking.
+	// Only explicit measurements belong to the booking.
 	fare.RoutePriced = fare.Rates.Mode == "custom" &&
 		(fare.Rates.Distance > 0 && q.DistanceMeters != b.DistanceMeters || fare.Rates.Duration > 0 && q.DurationMinutes != b.DurationMinutes)
 	fare.DistanceMeters, fare.DurationMinutes = b.DistanceMeters, b.DurationMinutes
@@ -289,7 +286,6 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	var fare core.Fare
 	var old Booking
 	var previous core.Fare
-	var hasDrive bool
 	fresh := true
 	if c.Action == "updated" {
 		missingFromExport := lock.fixedPickup != nil && lock.billing == "closed" && lock.driver == ""
@@ -300,7 +296,7 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 		a.historical = lock.billing != "open"
 		var raw []byte
 		var done int
-		if tx.QueryRowContext(ctx, `SELECT booking,fare,stops_done,planned_meters IS NOT NULL FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior, &done, &hasDrive) != nil || json.Unmarshal(raw, &old) != nil {
+		if tx.QueryRowContext(ctx, `SELECT booking,fare,stops_done FROM rides WHERE id=$1`, c.ID).Scan(&raw, &prior, &done) != nil || json.Unmarshal(raw, &old) != nil {
 			return a, unavailable()
 		}
 		if len(prior) > 0 && json.Unmarshal(prior, &previous) != nil {
@@ -436,12 +432,6 @@ func (c command) saveBooking(ctx context.Context, tx *sql.Tx, deps Dependencies)
 	}
 	if len(c.PlacePoints) > 0 || len(old.placeIDs()) > 0 {
 		if err := savePlacePoints(ctx, tx, a.ID, *c.Booking, c.PlacePoints); err != nil {
-			return a, err
-		}
-	}
-	if !sameItinerary(old, *b) || old.DistanceMeters != b.DistanceMeters || old.DurationMinutes != b.DurationMinutes ||
-		(!hasDrive && (c.RouteEstimate != nil || len(c.PlacePoints) > 0)) {
-		if err := deps.saveDrive(ctx, tx, a.ID, *b); err != nil {
 			return a, err
 		}
 	}

@@ -89,9 +89,6 @@ export function Booking(props: DrawerProps & { initial: Draft; prefilled: boolea
           <div className="ow-book-pickup">
             <Pickup {...fields} />
             <DrivingSummary booking={booking} route={route} metered={metered} />
-            {route.result?.route?.warnings.map((message, i) => (
-              <small key={i}>{message}</small>
-            ))}
             {retryMaps && (
               <button type="button" className="desk-link" onClick={retryMaps}>
                 Address search unavailable · Retry

@@ -30,7 +30,7 @@
 /env/.deploy.lock
 /env/.accounts-ready
 
-# Public, replaceable Edmonton street index
+# Replaceable public postal boundaries and legacy map files
 /env/map/
 /env/providers/
 **/GoogleService-Info.plist

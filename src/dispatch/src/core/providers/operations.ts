@@ -1,7 +1,6 @@
 import type { googleClient } from '../clients/google.ts'
 import type { createRideClient } from '../clients/rides.ts'
 import type { components } from '../generated/examples.d.ts'
-import type { Point } from '../models/rides.ts'
 import { decode } from './rides.ts'
 
 type Schema = components['schemas']
@@ -49,9 +48,6 @@ export function createOperationsProvider(
     catalog: () => decode(api.GET('/api/dispatch/pricing')),
     order: (body: Schema['ServiceOrder']) => decode(api.PUT('/api/dispatch/pricing/order', { body })),
     saveRule: (body: Schema['PriceChange']) => decode(api.PUT('/api/dispatch/pricing', { body })),
-    places: (query: string) => decode(api.POST('/api/dispatch/places', { body: { query } })),
-    streets: (body: Schema['Viewport']) => decode(api.POST('/api/dispatch/streets', { body })),
-    route: (points: Point[]) => decode(api.POST('/api/dispatch/route', { body: { points } })),
     quote: (body: Schema['QuoteRequest'], rideId?: string) =>
       decode(api.POST('/api/dispatch/quote', { body, params: { query: { rideId } } })),
     processor: (view: 'cards' | 'banking' | 'disputes', customer?: string, cursor?: string) =>

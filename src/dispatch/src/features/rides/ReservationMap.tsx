@@ -1,53 +1,31 @@
-import { driverPin, type MapPin } from '../../core/models/map.ts'
+import { driverPin } from '../../core/models/map.ts'
 import { when } from '../../core/models/display.ts'
 import type { Booking, Driver, Progress } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { MapStatus } from '../../core/ui/GoogleMap.tsx'
-import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { GoogleCanvas, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 import type { TripRouteData } from './useTripRoute.ts'
 import { DrivingSummary } from './DrivingSummary.tsx'
 
-export function ReservationMap({ route, booking, driver, progress }: {
+export function ReservationMap({ route, booking, driver, progress, requestEstimate }: {
   route: TripRouteData
   booking: Booking
   driver?: Driver
   progress: Progress
+  requestEstimate?: () => void
 }) {
-  const { routing, localMaps } = useDesk()
-  const { result, stops, local } = route
+  const { routing } = useDesk()
+  const { stops } = route
   const markers = useGoogleRoute(routing ?? undefined, stops, 'pins', route.cached)
   const missing = stops.flatMap((s, i) =>
     s.point || s.placeId ? [] : [i === 0 ? 'pickup' : i === stops.length - 1 ? 'destination' : 'stop ' + i],
   )
   const vehicle = driver && driverPin(driver, progress)
-  const pins: MapPin[] = stops.flatMap((s, i) =>
-    !s.point
-      ? []
-      : [
-          {
-            key: String(i),
-            stop: true,
-            title: s.address,
-            point: s.point,
-            text: i === 0 ? 'A' : i === stops.length - 1 ? 'B' : String(i),
-          },
-        ],
-  )
-  if (vehicle) pins.push(vehicle)
   return (
     <div className="ow-res-route">
       <div className="ow-res-canvas">
         {routing ? (
           <GoogleCanvas maps={routing} data={markers.result?.drawing} vehicle={vehicle} label="Reservation map" />
-        ) : localMaps ? (
-          <StreetMap
-            compact
-            trip
-            label="Reservation map"
-            pins={pins}
-            reset={local.key + (vehicle?.key ?? '')}
-          />
         ) : (
           <MapStatus label="Reservation map" />
         )}
@@ -68,9 +46,12 @@ export function ReservationMap({ route, booking, driver, progress }: {
         <small>Missing {missing.join(' and ')} pin. Select an address or use Pricing &amp; stops → Edit route pins.</small>
       )}
       <DrivingSummary booking={booking} route={route} />
-      {result?.route?.warnings.map((message, i) => (
-        <small key={i}>{message}</small>
-      ))}
+      {routing && requestEstimate && route.mapped && !route.previewEstimate && !route.pending && !route.retryDirections &&
+        (!booking.distanceMeters || !booking.durationMinutes) && (
+          <button type="button" className="desk-link" onClick={requestEstimate}>
+            Estimate distance and duration
+          </button>
+        )}
     </div>
   )
 }

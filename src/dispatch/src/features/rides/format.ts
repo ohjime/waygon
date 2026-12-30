@@ -7,6 +7,7 @@ import type {
   RideRow,
   RideStatus,
   RideWrite,
+  Reservation,
   Search,
 } from '../../core/models/rides.ts'
 
@@ -158,9 +159,10 @@ export function newDraft(now: string): Draft {
   }
 }
 
-export function repeatBooking(draft: RideWrite, roundTrip: boolean): Draft {
+export function repeatBooking(draft: Draft & { routeEstimate?: RideWrite['routeEstimate'] }, roundTrip: boolean): Draft {
   const b = draft.booking
-  const booking = { ...b, externalTripId: undefined, bookingAgent: undefined, emailConsent: undefined, cardAuthorization: undefined }
+  // A copy starts a new trip. Keep explicit measurements on the original only.
+  const booking = { ...b, distanceMeters: undefined, durationMinutes: undefined, externalTripId: undefined, bookingAgent: undefined, emailConsent: undefined, cardAuthorization: undefined }
   const coords = draft.placePoints?.length ? { placePoints: draft.placePoints } : {}
   if (!roundTrip) return { driverId: draft.driverId, booking, ...coords }
   const at = new Date(b.pickupLocal + ':00Z')
@@ -178,8 +180,6 @@ export function repeatBooking(draft: RideWrite, roundTrip: boolean): Draft {
       destination: b.pickup,
       destinationPoint: b.pickupPoint,
       stops: b.stops?.slice().reverse(),
-      distanceMeters: undefined,
-      durationMinutes: undefined,
       coupon: undefined,
       surcharges: undefined,
       rates: undefined,

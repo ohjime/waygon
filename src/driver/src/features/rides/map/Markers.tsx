@@ -1,11 +1,11 @@
 import { View } from 'react-native'
-import Svg, { Circle, G, Path, Rect, Text } from 'react-native-svg'
+import Svg, { Circle, G, Path, Text } from 'react-native-svg'
 import type { Stage } from '../../../core/models/rides'
 
-export const pinHeight = 64
+export const pinHeight = 44
 type Location = { x: number; y: number }
 
-// When a car approaches from above, keep the name clear of it by turning
+// When a car approaches from above, keep the letter clear of it by turning
 // the marker over. Both orientations end on the same geographic point.
 export function pinUp(dx: number, dy: number) {
   return Math.abs(dx) < 42 && dy < 0 && dy > -(pinHeight + 21)
@@ -13,14 +13,12 @@ export function pinUp(dx: number, dy: number) {
 
 export function LocationPin({ x, y, up, target }: Location & { up: boolean; target: string }) {
   const color = '#006853'
-  const width = target === 'Drop-off' ? 60 : 52
   const letter = target === 'Pickup' ? 'A' : target === 'Drop-off' ? 'B' : target.replace('Stop ', '')
   const tip = up ? 5 : pinHeight
-  const head = up ? 35 : 34
-  const labelY = up ? 50 : 1
+  const head = up ? 32 : 17
   const shape = up
-    ? 'M32 5 C33.5 23 44 23 44 35 a12 12 0 1 1 -24 0 C20 23 30.5 23 32 5Z'
-    : 'M32 64 C30.5 46 20 46 20 34 a12 12 0 1 1 24 0 C44 46 33.5 46 32 64Z'
+    ? 'M32 5 C32 14 17 18 17 32 a15 15 0 1 0 30 0 C47 18 32 14 32 5Z'
+    : 'M32 44 C32 35 17 31 17 17 a15 15 0 1 1 30 0 C47 31 32 35 32 44Z'
   return (
     <View
       accessible
@@ -35,19 +33,6 @@ export function LocationPin({ x, y, up, target }: Location & { up: boolean; targ
         <Circle cx={32} cy={tip} r={4} fill={color} stroke="#fff" strokeWidth={1.5} />
         <Text x={32} y={head + 5} fontSize={14} fontWeight="bold" textAnchor="middle" fill="#fff">
           {letter}
-        </Text>
-        <Rect
-          x={32 - width / 2}
-          y={labelY}
-          width={width}
-          height={18}
-          rx={5}
-          fill={color}
-          stroke="#fff"
-          strokeWidth={1.4}
-        />
-        <Text x={32} y={labelY + 13} fontSize={12} fontWeight="bold" textAnchor="middle" fill="#fff">
-          {target}
         </Text>
       </Svg>
     </View>

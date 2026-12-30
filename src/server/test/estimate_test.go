@@ -174,9 +174,12 @@ func TestPendingRecoveryAndManualMeasurements(t *testing.T) {
 	b.Booking.PickupPlaceID, b.Booking.DestinationPlaceID = "", ""
 	b.Booking.PickupPoint = &core.Point{Latitude: 53.54, Longitude: -113.49}
 	b.Booking.DestinationPoint = &core.Point{Latitude: 53.55, Longitude: -113.5}
+	web.call(t, "POST", dispatchPath, b, 422)
+	b.RouteEstimate = nil
+	b.Booking.DistanceMeters, b.Booking.DurationMinutes = 8250, 12
 	id = web.book(t, b)
 	if r = web.details(t, id); r.Fare.RoutePriced || r.Booking.DistanceMeters != 8250 || r.Booking.DurationMinutes != 12 || r.Fare.Charges.Subtotal != 2750 {
-		t.Fatal("local estimate not saved")
+		t.Fatal("explicit measurements were not preserved")
 	}
 	b = estimatedTrip("")
 	b.RouteEstimate = nil

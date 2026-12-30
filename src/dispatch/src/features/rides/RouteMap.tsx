@@ -7,7 +7,6 @@ import type { Booking, Point } from '../../core/models/rides.ts'
 import type { Routing } from '../../core/repositories/operations.ts'
 import type { TripRouteData } from './useTripRoute.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
-import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { PlaceInput } from '../../core/ui/PlaceInput.tsx'
 import { Icon } from './Icons.tsx'
 import { MapStatus } from '../../core/ui/GoogleMap.tsx'
@@ -22,23 +21,9 @@ function GooglePins({ maps, trip, pick }: { maps: Routing; trip: TripRouteData; 
 }
 
 export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteData }) {
-  const { stops, local } = trip
-  const { routing, localMaps } = useDesk()
-  const { key, ready, route, error } = local
+  const { stops } = trip
+  const { routing } = useDesk()
   const [choose, select] = useState(-1)
-  const pins = stops.flatMap((stop, i) =>
-    !stop.point
-      ? []
-      : [
-          {
-            key: String(i),
-            title: stop.address,
-            point: stop.point,
-            stop: true,
-            text: !i ? 'A' : i === stops.length - 1 ? 'B' : String(i),
-          },
-        ],
-  )
   const pin = stops[choose]?.address ? choose : -1
   function place(point: Point) {
     const update = (patch: Partial<Booking>) =>
@@ -53,7 +38,7 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
   }
   return (
     <>
-      {stops.some((s) => s.address.trim()) && (
+      {routing && stops.some((s) => s.address.trim()) && (
         <select aria-label="Set a pin on map" value={pin} onChange={(e) => select(Number(e.target.value))}>
           <option value={-1}>Set a pin…</option>
           {stops.map(
@@ -69,25 +54,6 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
       <div className="ow-res-map">
         {routing ? (
           <GooglePins maps={routing} trip={trip} pick={pin >= 0 ? place : undefined} />
-        ) : localMaps ? (
-          <StreetMap
-            compact
-            trip
-            label="Reservation map"
-            route={route}
-            pins={pins}
-            reset={key}
-            caption={
-              pin >= 0
-                ? 'Click to place this pin'
-                : !pins.length
-                  ? 'No pins selected'
-                  : ready && !route && !error
-                    ? 'Estimating…'
-                    : undefined
-            }
-            onMapClick={pin >= 0 ? place : undefined}
-          />
         ) : (
           <MapStatus label="Trip pins" />
         )}
@@ -97,7 +63,7 @@ export function RoutePins({ booking, change, trip }: Props & { trip: TripRouteDa
 }
 
 export function TripRoute({ booking, change, saved }: Props & { saved?: Booking }) {
-  const { references, routing, localMaps } = useDesk()
+  const { references, routing } = useDesk()
   const stops = booking.stops ?? []
   const keys = useRowKeys(stops)
   function update(patch: Partial<Booking>, { selected, restore }: { selected?: string; restore?: string } = {}) {
@@ -131,7 +97,7 @@ export function TripRoute({ booking, change, saved }: Props & { saved?: Booking 
           label="Pickup Location *"
           required
           stop={{ address: booking.pickup, point: booking.pickupPoint, placeId: booking.pickupPlaceId }}
-          placeholder={!saved && !localMaps ? 'Search Google Maps for pickup' : 'Enter a start address'}
+          placeholder={!saved && maps ? 'Search Google Maps for pickup' : 'Enter a start address'}
           change={(s) =>
             update({ pickup: s.address, pickupPoint: s.point, pickupPlaceId: s.placeId }, { selected: s.placeId })
           }

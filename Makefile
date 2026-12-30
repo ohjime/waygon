@@ -119,10 +119,6 @@ postal-stage:
 postal-index:
 	uv run --no-project --with pyshp==2.3.1 --with shapely==2.1.2 python bin/postal.py
 
-.PHONY: map-index
-map-index:
-	python3 -B bin/edmonton.py
-
 # Keycloak and Go use separate databases in the same cluster.
 keycloak-build: docker-db
 	docker build --target provision -t waygon-identity-db:local docker/keycloak

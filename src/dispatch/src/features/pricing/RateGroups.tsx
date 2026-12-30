@@ -49,7 +49,7 @@ export function ZoneSelect({
         </select>
       </Field>
       <div className="pricing-map">
-        <ZoneMap zones={selected ? [selected.data] : []} reset={selected?.id ?? ''} compact />
+        <ZoneMap zones={selected ? [selected.data] : []} reset={selected?.id ?? ''} />
       </div>
     </div>
   )

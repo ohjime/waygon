@@ -1,10 +1,7 @@
 package server_test
 
 import (
-	"compress/gzip"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -218,21 +215,6 @@ func TestImportedServicesPricePersonalAndPayerTripsIndependently(t *testing.T) {
 }
 
 func TestImportedPinAndDriverMapProjection(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "edmonton-v2.gz")
-	write := func(path, body string) {
-		f, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		z := gzip.NewWriter(f)
-		if _, err := z.Write([]byte(body)); err != nil || z.Close() != nil || f.Close() != nil {
-			t.Fatal("could not prepare city fixture")
-		}
-	}
-	write(path, "Waygon-Edmonton-2\t2026-12-03\nA\t53540000,-113500000\t1 SAMPLE STREET NW\nA\t53560000,-113510000\t2 SAMPLE AVENUE NW\n")
-	write(filepath.Join(dir, "edmonton-venues-v1.gz"), "Waygon-Edmonton-Venues-1\nSample Mall\t1 Sample Street NW\n")
-	t.Setenv("WAYGON_MAP_FILE", path)
 	db := testDatabase(t)
 	web, driver := account(t, db, "dispatch"), account(t, db, "D1")
 	file := strings.NewReplacer("South Gate", "2 Sample Ave NW", `"[53.567891,-113.412345]"`, "[]").Replace(withPins(tripHeader + tripRow))
@@ -241,8 +223,8 @@ func TestImportedPinAndDriverMapProjection(t *testing.T) {
 	}
 	row := web.board(t, map[string]string{"status": "completed", "query": "ext-A", "date": "2026-02-03"}).Rows[0]
 	r := web.details(t, row.ID)
-	if r.Booking.PickupPoint == nil || r.Booking.DestinationPoint != nil || len(r.LocalPins) != 1 || r.LocalPins[0].Index != 1 || r.LocalPins[0].Point.Latitude != 53.56 {
-		t.Fatal("missing imported preview or changed original booking", r.LocalPins)
+	if r.Booking.PickupPoint == nil || r.Booking.DestinationPoint != nil || r.ImportedDestinationHint != nil {
+		t.Fatal("missing original import or guessed a destination")
 	}
 	b := guestBooking(driver.id)
 	b.Booking.Pickup = "Sample Mall, 1 Sample Street Northwest, Edmonton, AB, Canada"
@@ -252,13 +234,17 @@ func TestImportedPinAndDriverMapProjection(t *testing.T) {
 	b.Booking.DestinationPoint = &core.Point{Latitude: 53.59, Longitude: -113.55}
 	b.PlacePoints = []rides.PlacePoint{{PlaceID: b.Booking.PickupPlaceID, Point: core.Point{Latitude: 53.45, Longitude: -113.45}, FetchedAt: time.Now().UTC()}}
 	id := web.book(t, b)
-	work := driver.work(t)
+	raw := driver.call(t, "GET", workPath, nil, 200)
+	if strings.Contains(string(raw), "localPins") || strings.Contains(string(raw), "placePoints") {
+		t.Fatal("unexpected preview data sent to Driver")
+	}
+	work := read[rides.Work](t, raw)
 	if len(work.Mine) != 1 {
 		t.Fatal("missing assigned ride")
 	}
 	job := work.Mine[0]
-	if job.ID != id || job.PickupPoint != nil || job.PickupPlaceID != b.Booking.PickupPlaceID || len(job.LocalPins) != 2 || job.LocalPins[0].Index != 0 || job.LocalPins[0].Point.Latitude != 53.54 || job.LocalPins[1].Index != 1 || job.LocalPins[1].Point.Latitude != 53.56 || job.DestinationPoint == nil || *job.DestinationPoint != *b.Booking.DestinationPoint {
-		t.Fatal("driver should have local city points and original dispatch pin only", job.LocalPins)
+	if job.ID != id || job.PickupPoint != nil || job.PickupPlaceID != b.Booking.PickupPlaceID || job.ImportedDestinationHint != nil || len(job.Stops) != 1 || job.Stops[0].Point != nil || job.DestinationPoint == nil || *job.DestinationPoint != *b.Booking.DestinationPoint {
+		t.Fatal("Driver should have the selected ID and original Dispatch pin only")
 	}
 	checkImportCount(t, db, "rides WHERE booking ? 'localPins' OR booking ? 'destinationPoint' AND import_data IS NOT NULL", 0)
 }
@@ -336,10 +322,10 @@ func TestReturnTripHintForOneRiderOnly(t *testing.T) {
 		}
 		if r.Booking.Guest.FirstName == "Alex" {
 			seen++
-			if len(job.LocalPins) != 1 || len(r.LocalPins) != 1 || r.LocalPins[0] != job.LocalPins[0] || r.LocalPins[0].Point.Latitude != 53.512345 || r.LocalPins[0].Index != 1 {
+			if job.ImportedDestinationHint == nil || r.ImportedDestinationHint == nil || *r.ImportedDestinationHint != *job.ImportedDestinationHint || r.ImportedDestinationHint.Latitude != 53.512345 {
 				t.Fatal("expected the return trip pickup on both maps")
 			}
-		} else if len(job.LocalPins)+len(r.LocalPins) != 0 {
+		} else if job.ImportedDestinationHint != nil || r.ImportedDestinationHint != nil {
 			t.Fatal("reused another rider's history")
 		}
 	}

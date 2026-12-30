@@ -177,17 +177,12 @@ export function Rides({
     const draft = input ?? newBooking()
     if (draft) setPanel({ kind: 'booking', draft, prefilled: !!input })
   }
-  // Loading or failing to load Google must never opt the fleet into the
-  // development provider. Wait for the fleet preference before loading an SDK.
-  const localMaps = references?.settings.useLocalMaps === true
-  // The just-saved selection can display immediately, before the next board read.
-  useLayoutEffect(() => setAddresses(new Map()), [route, localMaps, routing])
+  useLayoutEffect(() => setAddresses(new Map()), [route, routing])
   const desk: Desk = {
     page,
-    localMaps,
-    routing: references && !localMaps ? routing : null,
+    routing: references ? routing : null,
     retryMaps:
-      !references && refError ? reload : !routing && !checkingMaps && !localMaps ? retryMaps : undefined,
+      !references && refError ? reload : !routing && !checkingMaps ? retryMaps : undefined,
     detail,
     operations,
     references,
@@ -250,7 +245,7 @@ export function Rides({
     setGuard,
     saved(ride: Revision, action: Success['action'], next?: NextStep, draft?: Draft) {
       const booking = draft?.booking
-      if (!localMaps && routing && booking?.landmarkIds?.length) {
+      if (routing && booking?.landmarkIds?.length) {
         const label = (id?: string) =>
           id && booking.landmarkIds?.includes(id) ? routing.label(id) : undefined
         const visible = new Map<string, RowAddresses>()

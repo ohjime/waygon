@@ -21,7 +21,7 @@ type Revision struct {
 // DrivingEstimate is a measurement for this write, never a client-supplied
 // price. The server still selects the tariff and computes all charges.
 type DrivingEstimate struct {
-	Source          string `json:"source" enum:"google,local"`
+	Source          string `json:"source" enum:"google"`
 	DistanceMeters  int    `json:"distanceMeters" minimum:"1" maximum:"9999999"`
 	DurationMinutes int    `json:"durationMinutes" minimum:"1" maximum:"10080"`
 }

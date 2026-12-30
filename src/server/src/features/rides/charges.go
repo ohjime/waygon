@@ -247,9 +247,6 @@ func (c command) editRide(ctx context.Context, tx *sql.Tx, a change, l lockedRid
 		changed := dest != before.Destination || !sameStops(before.Stops, b.Stops)
 		if changed && l.fixedPickup == nil {
 			b.DistanceMeters, b.DurationMinutes = 0, 0
-			if err := deps.saveDrive(ctx, tx, c.ID, b); err != nil {
-				return a, err
-			}
 		}
 		a.fields = changedFields(before, b)
 		data, _ = json.Marshal(b)

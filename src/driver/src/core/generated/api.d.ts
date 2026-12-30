@@ -432,23 +432,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/dispatch/places": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post API dispatch places */
-        post: operations["post-api-dispatch-places"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/dispatch/pricing": {
         parameters: {
             query?: never;
@@ -843,23 +826,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/dispatch/route": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post API dispatch route */
-        post: operations["post-api-dispatch-route"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/dispatch/settings": {
         parameters: {
             query?: never;
@@ -872,23 +838,6 @@ export interface paths {
         /** Put API dispatch settings */
         put: operations["put-api-dispatch-settings"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/dispatch/streets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Post API dispatch streets */
-        post: operations["post-api-dispatch-streets"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1654,9 +1603,6 @@ export interface components {
             /** @description An empty token unregisters only this mobile session. */
             token: string;
         };
-        Directions: {
-            points: components["schemas"]["Point"][] | null;
-        };
         Directory: {
             records: components["schemas"]["Record"][];
         };
@@ -1794,7 +1740,7 @@ export interface components {
             /** Format: int64 */
             durationMinutes: number;
             /** @enum {string} */
-            source: "google" | "local";
+            source: "google";
         };
         EditableFee: {
             /** Format: int64 */
@@ -1930,8 +1876,6 @@ export interface components {
             phone: string;
             phoneOptional?: boolean;
             reportZone?: string;
-            /** @description Opt into the Edmonton development maps and address index across Dispatch. Google Maps is the default. */
-            useLocalMaps?: boolean;
             /** Format: int64 */
             version: number;
         };
@@ -2118,11 +2062,6 @@ export interface components {
             /** Format: int64 */
             low?: number;
         };
-        LocalPin: {
-            /** Format: int64 */
-            index: number;
-            point: components["schemas"]["Point"];
-        };
         Location: {
             /** Format: double */
             latitude: number;
@@ -2130,9 +2069,6 @@ export interface components {
             longitude: number;
             /** Format: date-time */
             sampledAt: string;
-        };
-        Lookup: {
-            query: string;
         };
         MapsSetup: {
             browserKey: string;
@@ -2210,7 +2146,8 @@ export interface components {
             editableFees?: components["schemas"]["EditableFee"][];
             extension: string;
             id: string;
-            localPins?: components["schemas"]["LocalPin"][];
+            /** @description Display only. A matching independent pickup from the same rider’s imported records. */
+            importedDestinationHint?: components["schemas"]["Point"];
             /** Format: int64 */
             messages: number;
             passenger: string;
@@ -2321,11 +2258,6 @@ export interface components {
              * @description Zero disables the advance limit.
              */
             windowHours: number;
-        };
-        Place: {
-            address: string;
-            name?: string;
-            point: components["schemas"]["Point"];
         };
         PlacePoint: {
             /**
@@ -2627,13 +2559,12 @@ export interface components {
             events: components["schemas"]["RideEvent"][];
             fare?: components["schemas"]["Fare"];
             id: string;
-            localPins?: components["schemas"]["LocalPin"][];
+            /** @description Display only. A matching independent pickup from the same rider’s imported records. */
+            importedDestinationHint?: components["schemas"]["Point"];
             /** Format: date-time */
             pickupAt: string;
             /** @description Temporary Google pin positions, separate from operator-selected points. */
             placePoints?: components["schemas"]["PlacePoint"][];
-            /** @description Saved Edmonton road estimate for this itinerary. Separate from the fare. */
-            plannedDrive?: components["schemas"]["DrivingEstimate"];
             /** @enum {string} */
             progress: "scheduled" | "en_route" | "arrived" | "in_progress" | "completed" | "canceled";
             reviewFare: boolean;
@@ -2698,15 +2629,6 @@ export interface components {
             total: number;
             /** Format: int64 */
             version: number;
-        };
-        RouteEstimate: {
-            /** @description Indices of line segments from a selected coordinate to the road. Excluded from driving distance and time. */
-            accessSegments?: number[] | null;
-            /** Format: int64 */
-            meters: number;
-            /** Format: int64 */
-            minutes: number;
-            points: components["schemas"]["Point"][];
         };
         Rule: {
             accountId?: string;
@@ -2806,23 +2728,6 @@ export interface components {
             presenceVersion: number;
             requestId: string;
         };
-        Street: {
-            /** @description Alternating latitude and longitude in millionths of a degree. */
-            coordinates: number[];
-            /** Format: int64 */
-            level: number;
-            name: string;
-        };
-        StreetMap: {
-            date: string;
-            streets: components["schemas"]["Street"][];
-        };
-        Suggestions: {
-            indexed: boolean;
-            /** @description Exact public venue names without a local pin. Verify the street before saving. */
-            labels?: components["schemas"]["VenueLabel"][] | null;
-            places: components["schemas"]["Place"][];
-        };
         Surcharge: {
             /** Format: int64 */
             amount: number;
@@ -2900,25 +2805,11 @@ export interface components {
             changes: components["schemas"]["VehicleLink"][];
             vehicleId: string;
         };
-        VenueLabel: {
-            address: string;
-            name: string;
-        };
         VerifyCheckout: {
             id: string;
             live: boolean;
             /** Format: int64 */
             version: number;
-        };
-        Viewport: {
-            center: components["schemas"]["Point"];
-            /** Format: int64 */
-            height: number;
-            /**
-             * Format: int64
-             * @description Metres across.
-             */
-            width: number;
         };
         Week: {
             /** Format: int64 */
@@ -3871,39 +3762,6 @@ export interface operations {
             };
         };
     };
-    "post-api-dispatch-places": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Lookup"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Suggestions"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     "get-api-dispatch-pricing": {
         parameters: {
             query?: never;
@@ -4759,39 +4617,6 @@ export interface operations {
             };
         };
     };
-    "post-api-dispatch-route": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Directions"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RouteEstimate"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
     "get-api-dispatch-settings": {
         parameters: {
             query?: never;
@@ -4841,39 +4666,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
-                };
-            };
-            /** @description Error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["ErrorModel"];
-                };
-            };
-        };
-    };
-    "post-api-dispatch-streets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["Viewport"];
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StreetMap"];
                 };
             };
             /** @description Error */

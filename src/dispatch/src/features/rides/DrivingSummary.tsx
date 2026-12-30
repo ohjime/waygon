@@ -1,10 +1,10 @@
-import type { Booking, DrivingEstimate } from '../../core/models/rides.ts'
+import type { Booking, DriveMeasurements } from '../../core/models/rides.ts'
 import { maxStops } from '../../core/models/map.ts'
 import logo from '../../core/ui/google-maps.svg'
 import { RouteRetry } from '../../core/ui/GoogleTrip.tsx'
 import type { TripRouteData } from './useTripRoute.ts'
 
-export function measurements(b: Booking, estimate?: DrivingEstimate) {
+export function measurements(b: Booking, estimate?: DriveMeasurements) {
   return {
     distanceMeters: b.distanceMeters || estimate?.distanceMeters,
     durationMinutes: b.durationMinutes || estimate?.durationMinutes,
@@ -20,8 +20,7 @@ export function DrivingSummary({
   route: TripRouteData
   metered?: boolean
 }) {
-  const { planned, pending, mapped, retryDirections: retry } = route
-  const estimate = planned ?? route.previewEstimate
+  const { previewEstimate: estimate, pending, mapped, retryDirections: retry } = route
   if ((booking.stops?.length ?? 0) > maxStops)
     return <div className="ow-drive-summary" role="status">Routes support up to {maxStops} intermediate stops.</div>
   const { distanceMeters, durationMinutes } = measurements(booking, estimate)
@@ -47,8 +46,7 @@ export function DrivingSummary({
               .filter(Boolean)
               .join(' · ')}
           </strong>
-          {automatic && estimate.source === 'google' && <img src={logo} alt="Google Maps" />}
-          {automatic && estimate.source === 'local' && <span>{planned ? 'Saved estimate · Edmonton streets' : 'Edmonton streets'}</span>}
+          {automatic && <img src={logo} alt="Google Maps" />}
         </>
       )}
       {(!booking.distanceMeters || !booking.durationMinutes) && pending && <span>Calculating drive…</span>}

@@ -94,6 +94,9 @@ export function TripInfo({
           press={target === 'Drop-off' ? navigate : undefined}
         />
       )}
+      {ride?.importedDestinationHint && !ride.destinationPoint && !ride.destinationPlaceId && (
+        <Info icon="pin" title="Approximate drop-off" detail="Based on an earlier imported pickup. Confirm the entrance." />
+      )}
       <Info icon="car" title="Service" detail={item.service} />
       <Info icon="people" title="Passengers" detail={String(item.passengers)} />
       {!!ride && ride.distanceMeters > 0 && (
@@ -105,6 +108,9 @@ export function TripInfo({
       )}
       {!!ride && ride.durationMinutes > 0 && (
         <Info icon="clock" title="Estimated duration" detail={ride.durationMinutes + ' min'} />
+      )}
+      {!!ride && !!ride.destination && !ride.distanceMeters && !ride.durationMinutes && (
+        <Info icon="route" title="Travel estimate" detail="No saved distance or duration" />
       )}
       <Info icon="number" title="Reservation number" detail={item.id} />
       {ride && (

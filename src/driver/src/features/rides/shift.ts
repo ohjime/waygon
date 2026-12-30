@@ -86,12 +86,11 @@ function afterChange(ride: Ride, change?: ChangeTrip): Ride[] {
       destination,
       driverNotes: change.notes,
       stops: change.stops,
-      localPins: itineraryChanged ? ride.localPins?.filter(p => p.index === 0) : ride.localPins,
       reviewFare: ride.reviewFare || itineraryChanged,
       // A confirmed edit can outlive its follow-up read on a weak connection.
       // Do not display the previous itinerary's estimates during that gap.
       ...(itineraryChanged ? { distanceMeters: 0, durationMinutes: 0 } : {}),
-      ...(moved ? { destinationPoint: undefined, destinationPlaceId: undefined } : {}),
+      ...(moved ? { destinationPoint: undefined, destinationPlaceId: undefined, importedDestinationHint: undefined } : {}),
     },
   ]
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/ohjime/waygon/src/server/src/features/fleet"
 	"github.com/ohjime/waygon/src/server/src/features/pricing"
 	"github.com/ohjime/waygon/src/server/src/features/rides"
-	"github.com/ohjime/waygon/src/server/src/features/streets"
 )
 
 // Use exactly the same registrations for generation and the running app.
@@ -37,10 +36,9 @@ func registerAPI(mux *http.ServeMux, db *sql.DB, sessions *auth.Service, demo bo
 	}
 	config.Security = []map[string][]string{{"session": {}}}
 	api := humago.New(routes, config)
-	index := streets.Register(api, db != nil)
 	publish := rides.Register(api, routes, db, sessions.Active, rides.Dependencies{
-		ValidateCredit: finance.ValidateCredit(providers.Payment), LocalPoint: index.LocalPoint, MeasureDrive: index.MeasureDrive,
-		NotifyBooking: notifications.Booking, Wake: notifications.Wake, Estimate: pricing.Estimate, Redeem: pricing.Redeem,
+		ValidateCredit: finance.ValidateCredit(providers.Payment),
+		NotifyBooking:  notifications.Booking, Wake: notifications.Wake, Estimate: pricing.Estimate, Redeem: pricing.Redeem,
 		Calculate: pricing.Calculate, Record: finance.Record,
 	})
 	store := core.Store{DB: db, Publish: publish}
@@ -51,9 +49,6 @@ func registerAPI(mux *http.ServeMux, db *sql.DB, sessions *auth.Service, demo bo
 
 	// Keep auth decisions here. The Rides feature knows only the authenticated
 	// actor. Neither a request field nor a display name grants access.
-	// Bound the simultaneous search scratch space and large map responses
-	// through serialization, including clients that read a response slowly.
-	mapSlots := make(chan struct{}, 3)
 	guard := func(role string) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			user, err := sessions.Current(r)
@@ -83,18 +78,6 @@ func registerAPI(mux *http.ServeMux, db *sql.DB, sessions *auth.Service, demo bo
 					limit = 2 << 20
 				}
 				if !jsonBody(w, r, limit) {
-					return
-				}
-			}
-			if r.URL.Path == "/api/dispatch/streets" || r.URL.Path == "/api/dispatch/route" {
-				select {
-				case mapSlots <- struct{}{}:
-					defer func() { <-mapSlots }()
-				case <-r.Context().Done():
-					return
-				default:
-					w.Header().Set("Retry-After", "1")
-					http.Error(w, "Map busy. Try again.", http.StatusTooManyRequests)
 					return
 				}
 			}

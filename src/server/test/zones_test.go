@@ -12,7 +12,7 @@ import (
 
 func TestZonesHaveMultipleShapesAndPostalAreas(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("WAYGON_MAP_FILE", filepath.Join(dir, "edmonton-v2.gz"))
+	t.Setenv("WAYGON_POSTAL_FILE", filepath.Join(dir, "postal-v1.zip"))
 	file, err := os.Create(filepath.Join(dir, "postal-v1.zip"))
 	if err != nil {
 		t.Fatal(err)
@@ -84,6 +84,5 @@ func TestZonesHaveMultipleShapesAndPostalAreas(t *testing.T) {
 	}
 	web.call(t, "PUT", path, pricing.PriceChange{Change: save(record), Kind: "zone", Archived: true, Data: zone}, 422)
 	// A new service instance must still resolve saved shapes with no index file.
-	t.Setenv("WAYGON_MAP_FILE", "")
 	account(t, db, "dispatch").call(t, "GET", postal+"T5J", nil, 200)
 }

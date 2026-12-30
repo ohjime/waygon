@@ -69,7 +69,7 @@ export function googleClient(key: string) {
         draw: (chart: TripChart) => chart.draw(points),
       }
     },
-    async route(stops: RouteLocation[], mode: 'map' | 'estimate') {
+    async route(stops: RouteLocation[]) {
       if (!routableCount(stops.length)) throw new Error('Choose pickup, destination and up to eight stops.')
       const sdk = await load(key)
       const { Route } = await sdk.importLibrary('routes')
@@ -84,37 +84,14 @@ export function googleClient(key: string) {
         intermediates: points.slice(1, -1).map((location) => ({ location })),
         travelMode: 'DRIVING',
         routingPreference: 'TRAFFIC_UNAWARE',
-        // Booking and quotes only need measurements. The settings preview draws the route.
-        fields: [
-          'distanceMeters', 'durationMillis', 'warnings',
-          ...(mode === 'map' ? ['path', 'viewport', 'legs'] : []),
-        ],
+        fields: ['distanceMeters', 'durationMillis'],
       })
       const route = routes?.[0]
       if (route?.distanceMeters == null || route.durationMillis == null)
         throw new Error('No route available')
-      const estimate = {
-        kilometers: route.distanceMeters / 1000,
-        minutes: Math.ceil(route.durationMillis / 60000),
-        warnings: route.warnings ?? [],
-      }
-      if (mode === 'estimate') return { ...estimate, draw: undefined }
-      const path = route.path
-      if (!path?.length || !route.viewport) throw new Error('No route map available')
       return {
-        ...estimate,
-        draw(chart: TripChart) {
-          const legs = route.legs ?? []
-          // Keep the selected positions even when directions snap both
-          // entrances to one road. Only the line follows the snapped path.
-          chart.draw(stops.map((pin, i) => {
-            if (!('placeId' in pin)) return { lat: pin.latitude, lng: pin.longitude }
-            const point = i === 0 ? path[0] ?? legs[0]?.startLocation
-              : i === stops.length - 1 ? path.at(-1) ?? legs.at(-1)?.endLocation
-              : legs[i - 1]?.path?.at(-1) ?? legs[i - 1]?.endLocation ?? legs[i]?.startLocation
-            return point ? { lat: point.lat, lng: point.lng } : null
-          }), route)
-        },
+        distanceMeters: route.distanceMeters,
+        durationMinutes: Math.ceil(route.durationMillis / 60000),
       }
     },
   }

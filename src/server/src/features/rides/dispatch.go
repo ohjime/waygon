@@ -240,26 +240,19 @@ func (s *service) reservation(ctx context.Context, in *ridePath) (*response[Rese
 	defer tx.Rollback()
 	out := Reservation{Events: []RideEvent{}, Deliveries: []Delivery{}}
 	var booking, quote []byte
-	drive := DrivingEstimate{Source: "local"}
 	err = tx.QueryRowContext(ctx, `SELECT id,version,pickup_at,progress,billing,booking,booked_by,
- COALESCE(driver_id::text,''),fare,archived,source,stops_done,(review_fare OR fare IS NULL OR fare ? 'pendingEstimate'),
- COALESCE(planned_meters,0), COALESCE(planned_minutes,0) FROM rides WHERE id=$1`, in.ID).Scan(
-		&out.ID, &out.Version, &out.PickupAt, &out.Progress, &out.Billing, &booking, &out.BookedBy, &out.DriverID, &quote, &out.Archived, &out.Source, &out.StopsDone, &out.ReviewFare,
-		&drive.DistanceMeters, &drive.DurationMinutes)
+ COALESCE(driver_id::text,''),fare,archived,source,stops_done,(review_fare OR fare IS NULL OR fare ? 'pendingEstimate') FROM rides WHERE id=$1`, in.ID).Scan(
+		&out.ID, &out.Version, &out.PickupAt, &out.Progress, &out.Billing, &booking, &out.BookedBy, &out.DriverID, &quote, &out.Archived, &out.Source, &out.StopsDone, &out.ReviewFare)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, notFound()
 	}
 	if err != nil || json.Unmarshal(booking, &out.Booking) != nil {
 		return nil, unavailable()
 	}
-	if drive.DistanceMeters > 0 && drive.DurationMinutes > 0 {
-		out.PlannedDrive = &drive
-	}
 	if out.Source == "Trip CSV" || out.Source == "Trip CSV (Dispatch only)" {
 		b := out.Booking
-		out.LocalPins = s.localPins(b.Pickup, b.PickupPoint, b.Stops, b.Destination, b.DestinationPoint)
 		hints := destinationHints{}
-		hints.add(out.ID, len(b.Stops)+1, b.Destination, b.DestinationPlaceID, b.DestinationPoint, &out.LocalPins)
+		hints.add(out.ID, b.Destination, b.DestinationPlaceID, b.DestinationPoint, &out.ImportedDestinationHint)
 		if hints.resolve(ctx, tx) != nil {
 			return nil, unavailable()
 		}

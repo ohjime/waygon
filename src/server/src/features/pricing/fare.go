@@ -138,7 +138,7 @@ func (c Catalog) zoneRate(q core.FareRequest, matches map[string]zoneMatch, ids 
 				weight := 0
 				if z.PickupZone != "" {
 					if q.PickupPoint == nil {
-						return nil, core.Invalid("Set a pickup pin on the local map to check zone rates.")
+						return nil, core.Invalid("Set a pickup pin to check zone rates.")
 					}
 					if !matches[z.PickupZone].pickup {
 						continue
@@ -150,7 +150,7 @@ func (c Catalog) zoneRate(q core.FareRequest, matches map[string]zoneMatch, ids 
 						continue
 					}
 					if q.DestinationPoint == nil {
-						return nil, core.Invalid("Set a destination pin on the local map to check zone rates.")
+						return nil, core.Invalid("Set a destination pin to check zone rates.")
 					}
 					if !matches[z.DestinationZone].destination {
 						continue

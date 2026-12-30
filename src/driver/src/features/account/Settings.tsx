@@ -207,13 +207,6 @@ export function Settings({
             Edmonton time.
           </Text>
           {!!profile && <Text style={styles.small}>{profile.company}</Text>}
-          <Text style={styles.small}>
-            Local map contains information licensed under the Open Government Licence – City of Edmonton.
-          </Text>
-          <Text style={styles.small}>
-            Adapted from Statistics Canada, National Road Network, Alberta, edition 17.0 (2024). This does not
-            constitute an endorsement by Statistics Canada of this product.
-          </Text>
         </Sheet>
       )}
       {(panel === 'support' || panel === 'delete') && profile && (

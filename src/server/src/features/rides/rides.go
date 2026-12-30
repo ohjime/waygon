@@ -24,8 +24,6 @@ func current(ctx context.Context) core.Actor { return core.Current(ctx) }
 
 type Dependencies struct {
 	ValidateCredit func(context.Context, *sql.Tx, string, string) error
-	LocalPoint     func(string) *core.Point
-	MeasureDrive   func(context.Context, []core.Point) (int, int)
 	NotifyBooking  func(context.Context, *sql.Tx, string, bool, bool) error
 	Redeem         func(context.Context, *sql.Tx, core.Fare, core.FareRequest) error
 	Wake           func(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error
@@ -202,22 +200,14 @@ type RideEvent struct {
 	RecordedAt time.Time `json:"recordedAt"`
 }
 
-// LocalPin is a display-only local address match. Never send it back to booking,
-// zone pricing or the driver's editing form as an exact map selection.
-type LocalPin struct {
-	Index int        `json:"index" minimum:"0"`
-	Point core.Point `json:"point"`
-}
-
 type Reservation struct {
-	PlannedDrive *DrivingEstimate `json:"plannedDrive,omitempty" doc:"Saved Edmonton road estimate for this itinerary. Separate from the fare."`
-	LocalPins    []LocalPin       `json:"localPins,omitempty" nullable:"false"`
-	PlacePoints  []PlacePoint     `json:"placePoints,omitempty" nullable:"false" doc:"Temporary Google pin positions, separate from operator-selected points."`
-	ReviewFare   bool             `json:"reviewFare"`
-	StopsDone    int              `json:"stopsDone"`
-	Fare         *core.Fare       `json:"fare,omitempty"`
-	Archived     bool             `json:"archived"`
-	Source       string           `json:"source"`
+	ImportedDestinationHint *core.Point  `json:"importedDestinationHint,omitempty" doc:"Display only. A matching independent pickup from the same rider’s imported records."`
+	PlacePoints             []PlacePoint `json:"placePoints,omitempty" nullable:"false" doc:"Temporary Google pin positions, separate from operator-selected points."`
+	ReviewFare              bool         `json:"reviewFare"`
+	StopsDone               int          `json:"stopsDone"`
+	Fare                    *core.Fare   `json:"fare,omitempty"`
+	Archived                bool         `json:"archived"`
+	Source                  string       `json:"source"`
 	RideState
 	Booking    Booking     `json:"booking"`
 	BookedBy   string      `json:"bookedBy"`
@@ -243,24 +233,24 @@ type EditableFee struct {
 	Amount int    `json:"amount"`
 }
 type MyRide struct {
-	LocalPins          []LocalPin    `json:"localPins,omitempty" nullable:"false"`
-	DriverMeter        bool          `json:"driverMeter,omitempty"`
-	ConfirmPassengers  bool          `json:"confirmPassengers,omitempty"`
-	EditableFees       []EditableFee `json:"editableFees,omitempty" nullable:"false"`
-	ReviewFare         bool          `json:"reviewFare"`
-	PickupPlaceID      string        `json:"pickupPlaceId,omitempty"`
-	DestinationPlaceID string        `json:"destinationPlaceId,omitempty"`
-	PickupPoint        *core.Point   `json:"pickupPoint,omitempty"`
-	DestinationPoint   *core.Point   `json:"destinationPoint,omitempty"`
-	Stops              []core.Stop   `json:"stops,omitempty" nullable:"false"`
-	StopsDone          int           `json:"stopsDone"`
-	ArrivedAt          *time.Time    `json:"arrivedAt,omitempty"`
-	StartedAt          *time.Time    `json:"startedAt,omitempty"`
-	Charges            *core.Charges `json:"charges,omitempty"`
-	Commission         *int          `json:"commission,omitempty"`
-	DistanceMeters     int           `json:"distanceMeters"`
-	DurationMinutes    int           `json:"durationMinutes"`
-	Messages           int           `json:"messages"`
+	ImportedDestinationHint *core.Point   `json:"importedDestinationHint,omitempty" doc:"Display only. A matching independent pickup from the same rider’s imported records."`
+	DriverMeter             bool          `json:"driverMeter,omitempty"`
+	ConfirmPassengers       bool          `json:"confirmPassengers,omitempty"`
+	EditableFees            []EditableFee `json:"editableFees,omitempty" nullable:"false"`
+	ReviewFare              bool          `json:"reviewFare"`
+	PickupPlaceID           string        `json:"pickupPlaceId,omitempty"`
+	DestinationPlaceID      string        `json:"destinationPlaceId,omitempty"`
+	PickupPoint             *core.Point   `json:"pickupPoint,omitempty"`
+	DestinationPoint        *core.Point   `json:"destinationPoint,omitempty"`
+	Stops                   []core.Stop   `json:"stops,omitempty" nullable:"false"`
+	StopsDone               int           `json:"stopsDone"`
+	ArrivedAt               *time.Time    `json:"arrivedAt,omitempty"`
+	StartedAt               *time.Time    `json:"startedAt,omitempty"`
+	Charges                 *core.Charges `json:"charges,omitempty"`
+	Commission              *int          `json:"commission,omitempty"`
+	DistanceMeters          int           `json:"distanceMeters"`
+	DurationMinutes         int           `json:"durationMinutes"`
+	Messages                int           `json:"messages"`
 	RideState
 	Pickup        string `json:"pickup"`
 	Service       string `json:"service"`

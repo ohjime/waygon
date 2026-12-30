@@ -14,12 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"compress/gzip"
 	"github.com/ohjime/waygon/src/server/src/core"
 	"github.com/ohjime/waygon/src/server/src/features/delivery"
 	"github.com/ohjime/waygon/src/server/src/features/finance"
 	"github.com/ohjime/waygon/src/server/src/features/rides"
-	"github.com/ohjime/waygon/src/server/src/features/streets"
 )
 
 type testMessenger struct {
@@ -505,41 +503,12 @@ func TestGuestReceiptAndSMSRequireActiveProviderAndSettlement(t *testing.T) {
 	web.call(t, "POST", path, n, 422)
 }
 
-func TestStreetAccessAndBoundedBodies(t *testing.T) {
+func TestNoMunicipalServices(t *testing.T) {
 	db := testDatabase(t)
-	path := filepath.Join(t.TempDir(), "network.gz")
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	g := gzip.NewWriter(f)
-	_, err = g.Write([]byte("Waygon-Edmonton-2\t2026-12-25\nR\t0\t2\tRoad\t53540000,-113500000,53540000,-113495000\nA\t53540000,-113500000\t1 SAMPLE STREET\n"))
-	if err != nil || g.Close() != nil || f.Close() != nil {
-		t.Fatal("street fixture")
-	}
-	t.Setenv("WAYGON_MAP_FILE", path)
-	web, d := account(t, db, "dispatch"), account(t, db, "D1")
+	web, driver := account(t, db, "dispatch"), account(t, db, "D1")
 	for _, name := range []string{"places", "route", "streets"} {
-		d.call(t, "POST", webAPI+name, struct{}{}, 403)
-		web.call(t, "POST", webAPI+name, nil, 415)
+		driver.call(t, "POST", webAPI+name, struct{}{}, 403)
+		web.call(t, "POST", webAPI+name, struct{}{}, 404)
 	}
-	web.call(t, "POST", webAPI+"places", streets.Lookup{Query: strings.Repeat("x", 65536)}, 413)
-	web.call(t, "POST", webAPI+"places", streets.Lookup{Query: "a"}, 422)
-	found := read[streets.Suggestions](t, web.call(t, "POST", webAPI+"places", streets.Lookup{Query: "1 Sam"}, 200))
-	if !found.Indexed || len(found.Places) != 1 {
-		t.Fatal("no match")
-	}
-	start := found.Places[0].Point
-	box := streets.Viewport{Center: start, Width: 500, Height: 500}
-	if view := read[streets.StreetMap](t, web.call(t, "POST", webAPI+"streets", box, 200)); len(view.Streets) != 1 {
-		t.Fatal("street map")
-	}
-	box.Width = 400000
-	web.call(t, "POST", webAPI+"streets", box, 422)
-	query := streets.Directions{Points: []core.Point{start, {Latitude: 53.54, Longitude: -113.496}}}
-	if result := read[streets.RouteEstimate](t, web.call(t, "POST", webAPI+"route", query, 200)); result.Meters != 265 {
-		t.Fatal("distance")
-	}
-	query.Points = make([]core.Point, 15)
-	web.call(t, "POST", webAPI+"route", query, 422)
+	web.call(t, "POST", webAPI+"quote", map[string]string{"pickup": strings.Repeat("x", 65536)}, 413)
 }

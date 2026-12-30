@@ -15,7 +15,7 @@ type Chart = ReturnType<Awaited<ReturnType<Routing['tripMap']>>>
 export function useGoogleRoute(
   maps: Routing | undefined,
   stops: Stop[],
-  mode: 'map' | 'estimate' | 'pins' = 'map',
+  mode: 'estimate' | 'pins',
   cached?: PlacePoint[],
 ) {
   const positions = stops.map(stopLocation)
@@ -39,26 +39,24 @@ export function useGoogleRoute(
     }
     const deadline = setTimeout(() => finish({ maps, key, failed: true }), 10_000)
     const timer = setTimeout(async () => {
-      const complete = mode !== 'pins' && routableCount(locations.length) && locations.every((p) => p !== null)
-      if (complete) {
-        try {
-          // Join the details request already started by the selection. A
-          // changed itinerary must not launch a late directions request.
-          const ids = locations.flatMap((p) => 'placeId' in p ? [p.placeId] : [])
-          const points = await maps.points(ids)
-          if (!active) return
-          const route = await maps.route(locations.map((p) => tripPosition(p, points)), mode)
-          finish({ maps, key, drawing: route.draw ? route : undefined, route })
-          return
-        } catch {
-          // A directions outage should leave the linked stops visible.
-          if (!active) return
+      if (mode === 'estimate') {
+        if (routableCount(locations.length) && locations.every((p) => p !== null)) {
+          try {
+            // Join the active place selections. Never route a superseded itinerary.
+            const ids = locations.flatMap((p) => 'placeId' in p ? [p.placeId] : [])
+            const points = await maps.points(ids)
+            if (!active) return
+            const route = await maps.route(locations.map((p) => tripPosition(p, points)))
+            return finish({ maps, key, route })
+          } catch {
+            // A directions outage must leave the independently loaded pins visible.
+          }
         }
+        return finish({ maps, key, failed: true })
       }
-      if (mode === 'estimate') return finish({ maps, key, failed: true })
       try {
         const drawing = await maps.pins(locations)
-        finish({ maps, key, drawing, failed: complete || drawing.incomplete })
+        finish({ maps, key, drawing, failed: drawing.incomplete })
       } catch {
         finish({ maps, key, failed: true })
       }
@@ -83,7 +81,7 @@ export function GoogleCanvas({
   data,
   vehicle,
   pick,
-  label = 'Google driving route',
+  label = 'Google trip pins',
 }: {
   maps: Routing
   label?: string

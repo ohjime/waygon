@@ -124,6 +124,8 @@ function Editor({
   const assign = (id: string) => setEdit((previous) => ({ booking, version, ...previous, driverId: id }))
   const driver = drivers.find((d) => d.id === ride.driverId)
   function discard() {
+    setEstimateVersion(undefined)
+    setQuoteOpen(false)
     setActions(false)
     setEdit(null)
     setConfirm(null)
@@ -184,6 +186,7 @@ function Editor({
             <Pickup {...fields} saved={ride.booking} />
           </fieldset>
           <ReservationMap
+            requestEstimate={!readFailed && version === ride.version ? () => setEstimateVersion(version) : undefined}
             progress={ride.progress}
             route={route}
             booking={booking}
@@ -315,7 +318,7 @@ function Editor({
           {!edit && service?.data.roundTrip && ride.booking.destination && (
             <button
               type="button"
-              onClick={() => book(repeatBooking({ ...ride, booking: quote, routeEstimate: route.planned ?? route.estimate }, true))}
+              onClick={() => book(repeatBooking({ ...ride, booking: quote, routeEstimate: route.estimate }, true))}
             >
               Book Return Trip
             </button>

@@ -29,11 +29,10 @@ function sample(i) {
   }
 }
 
-// The screenshot environment opts into the offline map so no credentials or
-// Google requests are needed. Other checks supply the simulated Google SDK.
-function previewSettings(useLocalMaps) {
+// Every preview uses the simulated Google client. No keys or vendor calls.
+function previewSettings() {
   const widget = { enabled: false, height: 600, width: 480, theme: 'default' }
-  return { useLocalMaps,
+  return {
     version: 1, company: 'Waygon', permissions: {}, alerts: {}, billing: {
       invoiceDays: 30, cancellationFee: 0, cancellationMinutes: 0,
       reviewMethods: [], subtotal: {}, surcharges: {}, tolls: {}, distanceKm: {}, commission: { enabled: false },
@@ -45,6 +44,7 @@ function previewSettings(useLocalMaps) {
 // Preview never reads or writes local reservations. Only the browser receives
 // these synthetic responses. The disposable integration run uses real endpoints.
 export async function previewFixtures(context) {
+  await context.addInitScript(fakeMaps, true)
   const samples = [
     [53.5446, -113.4905], [53.552, -113.509], [53.539, -113.511], [53.549, -113.478],
   ]
@@ -62,7 +62,7 @@ export async function previewFixtures(context) {
   directory.push({ ...van, id: 'V12', data: {
     ...van.data, name: 'Van 12', plate: 'TEST-12', reference: 'Unit 112', driverId: undefined,
   } })
-  const settings = previewSettings(true)
+  const settings = previewSettings()
   settings.billing.commission = { enabled: true, subtotal: 4200, waiting: 3000, tolls: 0, tips: 10000, adjustment: 0 }
   const members = [
     { id: 'D12', role: 'driver', version: 1, pending: true, username: 'sample-D12',
@@ -116,9 +116,9 @@ export async function previewFixtures(context) {
   await context.route('**/api/dispatch/**', async route => {
     const req = route.request()
     const path = new URL(req.url()).pathname
-    if (['events','streets','route'].some(p=>path==='/api/dispatch/'+p))return route.continue()
+    if (path === '/api/dispatch/events') return route.continue()
     if(path==='/api/dispatch/activity')return route.fulfill({json:{unconfirmed:0,unassigned:0,incoming:0,needsReply:0,latestMessage:0,threads:[]}})
-    if(path==='/api/dispatch/maps')return route.fulfill({json:{browserKey:''}})
+    if(path==='/api/dispatch/maps')return route.fulfill({json:{browserKey:'fixture-local-only'}})
     if(path.endsWith('/deliveries'))return route.fulfill({json:{items:[]}})
     if(path.endsWith('/notification-preview'))return route.fulfill({json:{
       subject:'Trip confirmation',to:'lena@example.test',body:'Waygon · Your ride on December 29 at 9:00 AM is scheduled.',
@@ -156,7 +156,8 @@ export async function previewFixtures(context) {
     if (path === '/api/dispatch/connections') {
       const off = { enabled: false, configured: false, credential: false, provider: 'Off' }
       return route.fulfill({ json: {
-        payment: off, sms: off, email: off, push: off, maps: off,
+        payment: off, sms: off, email: off, push: off,
+        maps: { enabled: true, configured: true, credential: true, provider: 'Google Maps' },
         livePayments: false, devices: 0, pending: 0, attention: 0,
       } })
     }
@@ -360,21 +361,20 @@ export async function captureRides(page, capture) {
     await button(draft, 'Cancel').click()
     await button(discard, 'Discard draft').click()
     await draft.waitFor({ state: 'detached' })
-    const assignedRoute = page.waitForResponse(r => r.url().endsWith('/api/dispatch/route') && r.ok())
+    const estimatesBeforeOpen = await page.evaluate(() => window.calls.routes.length)
     await button(page, 'RES-OW1001').click()
     const assigned = dialog(page)
-    await assignedRoute
     await assigned.locator('.street-map[aria-busy="false"]').waitFor()
     await assigned.locator('.street-pin[data-vehicle="available"]').waitFor()
-    assert.deepEqual(await assigned.locator('.street-pin[data-stop]').allTextContents(), ['A','B'])
-    assert.equal(await assigned.locator('.street-pin').count(), 3)
+    await assigned.locator('.ow-route-pin').nth(1).waitFor()
+    assert.deepEqual(await assigned.locator('.ow-route-pin').allTextContents(), ['A','B'])
+    assert.equal(await assigned.locator('.street-pin').count(), 1)
     await assigned.locator('.ow-res-canvas').scrollIntoViewIfNeeded()
     assert.deepEqual(await assigned.locator('.ow-res-canvas [data-facing]').evaluateAll(items => items.map(el => {
       const pin = el.getBoundingClientRect()
       const area = el.closest('.ow-res-canvas').getBoundingClientRect()
-      const credit = el.closest('.street-map').querySelector('.street-credit').getBoundingClientRect()
       const dir = el.dataset.facing
-      if (dir === 'down' && pin.top - 26 < area.top || dir === 'up' && pin.bottom + 26 > credit.top) return 'clipped'
+      if (dir === 'down' && pin.top - 26 < area.top || dir === 'up' && pin.bottom + 26 > area.bottom) return 'clipped'
       return el.dataset.tag
     })), ['Pickup','Drop-off'])
     const vehicle = assigned.locator('.street-pin[data-vehicle]')
@@ -384,14 +384,13 @@ export async function captureRides(page, capture) {
     await capture(page, 'assigned-trip' + suffix, width, height)
     await button(assigned,'Close reservation').click()
     await assigned.waitFor({state:'detached'})
-    const reading = page.waitForResponse(r => r.url().endsWith('/api/dispatch/route') && r.ok())
     await button(page, 'RES-OW1002').click()
     const sheet = dialog(page)
     await sheet.getByText('Lena Sample').waitFor()
-    await reading
     await sheet.locator('.street-map[aria-busy="false"]').waitFor()
     await sheet.getByText('No ride notification logs found.').waitFor()
-    await sheet.locator('.street-pin').nth(1).waitFor()
+    await sheet.locator('.ow-route-pin').nth(1).waitFor()
+    assert.equal(await page.evaluate(() => window.calls.routes.length), estimatesBeforeOpen)
     await capture(page, 'reservation' + suffix, width, height)
     await button(sheet, 'Actions').click()
     await button(sheet, 'Get Quote').waitFor()
@@ -419,26 +418,13 @@ export async function captureRides(page, capture) {
     await button(prompt, 'Discard changes').click()
   }
   const places = await page.context().newPage()
-  await places.addInitScript(fakeMaps)
-  await places.route('**/api/dispatch/settings', (r) => r.fulfill({ json: previewSettings(false) }))
-  await places.route('**/api/dispatch/maps', (route) =>
-    route.fulfill({ json: { browserKey: 'fixture-local-only' } }),
-  )
   await places.emulateMedia({ reducedMotion: 'reduce' })
   await places.setViewportSize({ width: 1316, height: 915 })
-  await places.route('**/api/dispatch/connections', r => {
-    const off = { enabled: false, configured: false, credential: false, provider: 'Off' }
-    return r.fulfill({ json: {
-      payment: off, sms: off, email: off, push: off,
-      maps: { enabled: true, configured: true, credential: true, provider: 'Google Maps' },
-      livePayments: false, devices: 0, pending: 0, attention: 0,
-    } })
-  })
-  // Capture the normal provider choice separately from the offline street fixtures.
   await places.goto(new URL('/#/settings/integrations', page.url()).href)
   await button(places, 'Preview Google Maps').waitFor()
   await places.locator('.desk-connections').waitFor()
-  assert.equal(await places.getByRole('combobox', { name: /Map and address search/ }).inputValue(), 'google')
+  assert.equal(await places.getByRole('combobox', { name: /Map and address search/ }).count(), 0)
+  await places.getByRole('heading', { name: 'Dispatch maps', exact: true }).waitFor()
   await capture(places, 'integrations', 1316, 915)
   await places.goto(page.url())
   await button(places, 'New Booking').click()
@@ -449,7 +435,7 @@ export async function captureRides(page, capture) {
   await capture(places, 'typeahead', 1316, 915)
   await pickup.press('ArrowDown')
   await pickup.press('Enter')
-  assert.equal(await pickup.inputValue(), 'Northgate Centre, 137 Avenue NorthWest, Edmonton, AB, Canada')
+  assert.equal(await pickup.inputValue(), 'Northgate Centre, 137 Avenue NorthWest, Edmonton, AB')
   await capture(places, 'typeahead-selected', 1316, 915)
   await places.setViewportSize({ width: 390, height: 740 })
   const destination = places.getByLabel('Destination', { exact: true })
@@ -458,8 +444,8 @@ export async function captureRides(page, capture) {
   await places.getByRole('listbox').waitFor()
   await capture(places, 'typeahead-phone', 390, 740)
   await places.getByRole('listbox').getByRole('option').nth(2).tap()
-  assert.equal(await destination.inputValue(), 'Suite 7027, 137 Avenue NorthWest, Edmonton, AB, Canada')
-  assert.equal(await pickup.inputValue(), 'Northgate Centre, 137 Avenue NorthWest, Edmonton, AB, Canada')
+  assert.equal(await destination.inputValue(), 'Suite 7027, 137 Avenue NorthWest, Edmonton, AB')
+  assert.equal(await pickup.inputValue(), 'Northgate Centre, 137 Avenue NorthWest, Edmonton, AB')
   await places.getByText('8.25 km · ~12 min · Excludes traffic').waitFor()
   await capture(places, 'typeahead-selected-phone', 390, 740)
   const quickQuote = places.getByRole('dialog', { name: 'Fare estimate' })
@@ -481,7 +467,7 @@ export async function captureRides(page, capture) {
   const companyLogo = await staff.evaluate(() => document.createElement('canvas').toDataURL())
   await staff.route('**/api/dispatch/branding', r => r.fulfill({ json: { logo: companyLogo } }))
   await staff.route('**/api/dispatch/settings', r =>
-    r.fulfill({ json: { ...previewSettings(true), dispatchOnly: true, brandVersion: 1 } }),
+    r.fulfill({ json: { ...previewSettings(), dispatchOnly: true, brandVersion: 1 } }),
   )
   await staff.setViewportSize({ width: 1316, height: 915 })
   await staff.goto(new URL('/#/drivers', page.url()).href)
@@ -501,12 +487,9 @@ export async function captureRides(page, capture) {
   await capture(staff, 'dispatcher-customer-phone', 390, 844)
   await staff.close()
   await page.setViewportSize({width:832,height:760})
-  const roads=()=>page.waitForResponse(r=>r.url().includes('/api/dispatch/streets')&&r.ok())
-  const first=roads()
   await page.goto(new URL('/#/pricing/zones',page.url()).href)
   await button(page,'Central District').waitFor()
-  await first
-  await page.getByText('Loading roads…').waitFor({state:'hidden'})
+  await page.locator('.zone-google [data-rendered=true]').first().waitFor()
   await capture(page,'zones',832,760)
   await button(page, 'Add Zone').click()
   await button(page, 'Draw New Shape').waitFor()
@@ -514,10 +497,8 @@ export async function captureRides(page, capture) {
   await button(page, 'Back').click()
   await button(page,'Hide Central District on map').click()
   await button(page,'Show Central District on map').click()
-  const next=roads()
   await button(page,'Central District').click()
-  await next
-  await page.getByText('Loading roads…').waitFor({state:'hidden'})
+  await page.locator('.zone-google [data-rendered=true]').first().waitFor()
   await capture(page,'zone-editor',832,760)
   await button(page,'Enter Postal Code').click()
   await page.getByLabel('Postal Code',{exact:true}).fill('T5J 0N3')
@@ -552,7 +533,7 @@ export async function captureRides(page, capture) {
   await page.mouse.move(1, 1)
   for (const [name, width, height] of [['service-wide', 1920, 968], ['service-level', 1280, 820], ['service-level-phone', 390, 844]]) {
     // Resizing changes the map bounds. Wait for the new roads before capture.
-    await Promise.all([roads(), page.setViewportSize({ width, height })])
+    await page.setViewportSize({ width, height })
     await editor.locator('.street-map[aria-busy="false"]').waitFor()
     await capture(page, name, width, height)
   }
@@ -592,7 +573,7 @@ export async function captureRides(page, capture) {
   await page.getByRole('dialog',{name:'Edit Custom Rate'}).waitFor()
   const activeMaps=page.locator('.price-rate-drawer .street-map[aria-busy="false"]')
   await activeMaps.nth(1).waitFor()
-  assert.equal(await activeMaps.getByText(/Map unavailable|Street data unavailable/).count(),0)
+  assert.equal(await activeMaps.getByText(/Map unavailable/).count(),0)
   await assertSheet(page.getByRole('dialog', { name: 'Edit Custom Rate' }))
   await capture(page,'rate-editor',1280,820)
   await capture(page,'rate-editor-phone',390,844)

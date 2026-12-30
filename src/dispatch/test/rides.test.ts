@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { routeLocations, frame, project, driverPin, tripDirections } from '../src/core/models/map.ts'
+import { routeLocations, driverPin, tripDirections } from '../src/core/models/map.ts'
 import { importedQuote, matchesCustomer, serviceFor } from '../src/core/models/customer.ts'
 import { createRideClient } from '../src/core/clients/rides.ts'
 import type { Board, RideRow } from '../src/core/models/rides.ts'
@@ -203,6 +203,7 @@ test('a return draft reverses locations and drops external IDs, assignment, fare
       stops: [{ address: 'via 1' }, { address: 'via 2' }],
       externalTripId: 'X',
       coupon: 'PROMO',
+      distanceMeters: 12500,
       durationMinutes: 30,
     },
   }
@@ -210,6 +211,10 @@ test('a return draft reverses locations and drops external IDs, assignment, fare
   assert.equal(copy.intakeId, undefined)
   assert.equal(copy.booking.externalTripId, undefined)
   assert.equal(copy.booking.pickup, 'A')
+  assert.equal(copy.booking.durationMinutes, undefined)
+  assert.equal(copy.booking.distanceMeters, undefined)
+  assert.equal(draft.booking.durationMinutes, 30)
+  assert.equal(draft.booking.distanceMeters, 12500)
   assert.equal(copy.booking.pickupPlaceId, 'place_a')
   assert.equal(repeatBooking(draft, true).booking.pickupPlaceId, 'place_b')
   assert.equal(repeatBooking(draft, true).booking.destinationPlaceId, 'place_a')
@@ -356,18 +361,4 @@ test('Google route requests preserve stop order and omit free-form passenger dat
   assert.equal(routeLocations([stops[0]]), null)
   assert.equal(routeLocations(Array(10).fill(stops[0]))?.length, 10)
   assert.equal(routeLocations(Array(11).fill(stops[0])), null)
-})
-
-test('a local road detour fits the compact reservation map', () => {
-  const route = [
-    { latitude: 53.5, longitude: -113.48 },
-    { latitude: 53.51, longitude: -113.53 },
-    { latitude: 53.51, longitude: -113.47 },
-  ]
-  const size = { width: 270, height: 230 }
-  const view = frame(route, size)
-  for (const point of route) {
-    const { x, y } = project(view, size, point)
-    assert.ok(x >= 0 && x <= size.width && y >= 0 && y <= size.height)
-  }
 })

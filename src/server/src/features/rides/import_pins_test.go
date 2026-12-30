@@ -20,10 +20,10 @@ func TestMatchingPickup(t *testing.T) {
 		t.Fatal("an exact return journey should have a preview")
 	}
 	h := destinationHints{}
-	h.add("already", 1, "58 Example Blvd, Town", "", nil, &[]LocalPin{{Index: 1, Point: west}})
-	h.add("linked", 1, "58 Example Blvd, Town", "fictional", nil, &[]LocalPin{})
-	h.add("short", 1, "Home", "", nil, &[]LocalPin{})
-	h.add("real", 1, "58 Example Blvd, Town", "", &east, &[]LocalPin{})
+	var hint *core.Point
+	h.add("linked", "58 Example Blvd, Town", "fictional", nil, &hint)
+	h.add("short", "Home", "", nil, &hint)
+	h.add("real", "58 Example Blvd, Town", "", &east, &hint)
 	if len(h) > 0 {
 		t.Fatal("unexpected address match")
 	}

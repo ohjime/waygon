@@ -62,7 +62,7 @@ export function RideDrawer({ ride, messages, call, connected, background, childr
   })
   const toggle = () => snap(down ? 0 : 1)
   return (
-    <View style={s.viewport} onLayout={(e) => measure(e.nativeEvent.layout.height)}>
+    <View testID="ride-viewport" style={s.viewport} onLayout={(e) => measure(e.nativeEvent.layout.height)}>
       <View
         style={[s.canvas, { bottom: Math.max(0, head - 20) }]}
         accessibilityElementsHidden={position === 0}

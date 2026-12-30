@@ -46,7 +46,7 @@ services:
       DISPATCH_ORIGIN: ${DISPATCH_ORIGIN:-http://127.0.0.1:${PORT}}
       AUTH_ORIGIN: ${AUTH_ORIGIN:-http://127.0.0.1:${KEYCLOAK_PORT}}
       SESSION_KEY: ${SESSION_KEY:?run make docker-env}
-      WAYGON_MAP_FILE: /map/edmonton-v2.gz
+      WAYGON_POSTAL_FILE: /map/postal-v1.zip
     depends_on:
       keycloak: { condition: service_healthy }
       db: { condition: service_healthy }

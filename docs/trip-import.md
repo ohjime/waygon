@@ -68,7 +68,7 @@ Refresh Dispatch after a successful commit. Running the preview again should sho
 
 ### Missing destination pins
 
-The reservation and assigned Driver map mark a local address match as approximate. When the Edmonton civic and venue indexes cannot place an imported destination, Waygon can use the same rider's imported pickup at that exact full address. It checks up to 32 recent selections. At least three quarters must agree within 75 metres. An ambiguous result stays unpinned. These hints never become booking coordinates, zone selections or payment data. Neither the importer nor the trip table sends addresses to a geocoder.
+An imported trip with a missing drop-off and no linked place can use the same rider's imported pickup at that exact full address as an approximate preview. It checks up to 32 recent selections. At least three quarters must agree within 75 metres. An ambiguous result stays unpinned. These hints never become booking coordinates, zone selections or payment data. Neither the importer nor the trip table sends addresses to a geocoder.
 
 ## Legacy exports
 
@@ -120,7 +120,7 @@ Ordinary retries leave earlier imports unchanged. The coordinate repair can rest
 bin/import-trips --ssh --legacy --coordinates-only "$file"
 ```
 
-This mode never creates trips or contacts. It matches the original source ID and every previously imported field. It skips unmatched, open, archived or subsequently edited rides and never overwrites an existing map link. Omit the open-trip flags. After reviewing the counts, add `--apply` to record the pins and one audit entry per matching closed or void ride. It leaves fares, times, assignments and notifications alone. A second pass skips those same pins. A matching Edmonton civic address may also provide an approximate display pin. That preview leaves pricing, addresses and saved coordinates unchanged.
+This mode never creates trips or contacts. It matches the original source ID and every previously imported field. It skips unmatched, open, archived or subsequently edited rides and never overwrites an existing map link. Omit the open-trip flags. After reviewing the counts, add `--apply` to record the pins and one audit entry per matching closed or void ride. It leaves fares, times, assignments and notifications alone. A second pass skips those same pins.
 
 ## Errors and retries
 

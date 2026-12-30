@@ -74,7 +74,7 @@ func WithProviders(db *sql.DB, staticDir string, sessions *auth.Service, include
 const dispatchPolicy = "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
 // Only the optional Maps JavaScript SDK needs to load additional scripts,
-// styles and tiles. Keep public intake and the local civic map self-contained.
+// styles and tiles. Keep public intake self-contained.
 // https://developers.google.com/maps/documentation/javascript/content-security-policy
 func mapsPage(w http.ResponseWriter, dir string) {
 	data, err := os.ReadFile(filepath.Join(dir, "index.html"))

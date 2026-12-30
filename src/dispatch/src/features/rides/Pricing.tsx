@@ -281,11 +281,7 @@ export function Quote({
               {needsRoute && estimate && (
                 <>
                   <span>Excludes traffic</span>
-                  {estimate.source === 'google' ? (
-                    <img src={logo} alt="Google Maps" />
-                  ) : (
-                    <span>Edmonton streets</span>
-                  )}
+                  <img src={logo} alt="Google Maps" />
                 </>
               )}
             </div>

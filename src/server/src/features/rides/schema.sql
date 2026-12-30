@@ -140,9 +140,6 @@ ALTER TABLE ride_requests ADD COLUMN IF NOT EXISTS booker jsonb;
 CREATE INDEX IF NOT EXISTS request_queue ON ride_requests(decision,requested_at);
 
 ALTER TABLE rides ADD COLUMN IF NOT EXISTS review_fare boolean NOT NULL DEFAULT false;
--- Planned travel is independent of the agreed fare and the temporary Places pins.
-ALTER TABLE rides ADD COLUMN IF NOT EXISTS planned_meters integer;
-ALTER TABLE rides ADD COLUMN IF NOT EXISTS planned_minutes integer;
 
 -- Short-lived Google Places positions are not part of booking JSON, the
 -- audit trail, driver exports, or the points used to evaluate price zones.

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
-import { dial, navigate } from '../../core/clients/actions'
+import { dial, navigate, viewGooglePin } from '../../core/clients/actions'
 import { allowedToClose, telephone, type Permissions, type Profile } from '../../core/models/driver'
 import { locationLabel, nextStop, type Job, type Ride, type Stage } from '../../core/models/rides'
 import type { DriverRepository } from '../../core/repositories/driver'
@@ -147,6 +147,10 @@ function Assigned({
     const station = target.station
     if (station) open(() => navigate(station, 'google'))
   }
+  const viewPin = () => {
+    const station = target.station
+    if (station?.placeId) open(() => viewGooglePin(station))
+  }
   const dispatchPhone = profile?.companyPhone
   const label =
     ride.progress === 'completed'
@@ -186,7 +190,7 @@ function Assigned({
         connected={connected}
         messages={() => show('messages')}
         call={!completed && telephone(ride.phone) ? () => open(() => dial(ride.phone)) : undefined}
-        background={<TripMap position={position} ride={ride} {...target} navigate={goTo} />}
+        background={<TripMap position={position} ride={ride} {...target} navigate={goTo} viewPin={viewPin} />}
       >
         {info}
       </RideDrawer>

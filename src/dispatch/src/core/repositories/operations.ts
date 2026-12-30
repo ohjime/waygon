@@ -32,9 +32,6 @@ export type AccountingAction = Parameters<Provider['reconcile']>[0]['action']
 export type Adjustment = NonNullable<Parameters<Provider['close']>[1]['adjustments']>
 export type ReportType = Parameters<Provider['generate']>[0]['kind']
 export type Report = Data<'report'>
-export type Place = Data<'places'>['places'][number]
-export type StreetMap = Data<'streets'>
-export type Directions = Data<'route'>
 export type Conversation = Data<'thread'>
 export type Schedule = Data<'schedule'>
 export type RequestForm = Omit<Parameters<Provider['request']>[1], 'requestId'>
@@ -193,10 +190,6 @@ export function createOperationsRepository(provider: Provider) {
         version: r.version,
         id: r.id || undefined,
       }),
-    places: async (query: string) =>
-      query.trim().length < 3 ? [] : (await provider.places(query.trim())).places,
-    streets: provider.streets,
-    route: provider.route,
     // Quote just the itinerary and tariff. Passenger limits are the only
     // reason to send an existing customer reference or a guest phone.
     quote: (b: Booking, rideId?: string) =>

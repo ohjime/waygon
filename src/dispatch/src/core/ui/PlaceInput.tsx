@@ -3,7 +3,6 @@ import { matchedParts, partialPlace, placeFallback, type PlaceText } from '../mo
 import logo from './google-maps.svg'
 import type { Stop } from '../models/rides.ts'
 import type { Routing } from '../repositories/operations.ts'
-import { useDesk } from './desk.tsx'
 import { useSuggestionMenu } from './useSuggestionMenu.ts'
 
 type Suggestion = {
@@ -66,7 +65,6 @@ export function PlaceInput({
   landmarkIds?: string[]
   maps?: Routing
 }) {
-  const { operations, localMaps } = useDesk()
   const list = useId()
   const [query, search] = useState('')
   const [index, select] = useState(-1)
@@ -91,7 +89,7 @@ export function PlaceInput({
     session.current?.abandon()
     session.current = null
   }
-  // A drawer close or a change of provider can unmount the search without blur.
+  // A drawer close or connection refresh can end the search without blur.
   useLayoutEffect(() => abandon, [maps])
   function clear() {
     abandon()
@@ -100,9 +98,9 @@ export function PlaceInput({
     setLookup(undefined)
   }
   // Only typing starts a search. Loading landmark details uses just the ID.
-  const active = (!!maps || localMaps) && !composing && query.trim().length >= 3 && query === stop.address
+  const active = !!maps && !composing && query.trim().length >= 3 && query === stop.address
   useEffect(() => {
-    if (!active) return
+    if (!active || !maps) return
     const pending = new AbortController()
     let deadline: ReturnType<typeof setTimeout>
     function finish(result: Suggestion[] | 'failed') {
@@ -118,30 +116,20 @@ export function PlaceInput({
         deadline = setTimeout(() => finish('failed'), 10_000)
         try {
           const input = query.trim()
-          let rows: Suggestion[]
-          if (maps) {
-            session.current ??= maps.autocomplete()
-            rows = await session.current.search(input, pending.signal)
-          } else {
-            rows = (await operations.places(input)).map((stop) => ({
-              label: stop.address,
-              main: { text: stop.address },
-              stop,
-            }))
-          }
-          finish(rows)
+          session.current ??= maps.autocomplete()
+          finish(await session.current.search(input, pending.signal))
         } catch {
           finish('failed')
         }
       },
-      maps ? 350 : 220,
+      350,
     )
     return () => {
       pending.abort()
       clearTimeout(timer)
       clearTimeout(deadline)
     }
-  }, [active, query, maps, operations, attempt])
+  }, [active, query, maps, attempt])
   useEffect(() => {
     if (index >= 0) document.getElementById(list + '-' + index)?.scrollIntoView({ block: 'nearest' })
   }, [index, list])
@@ -151,7 +139,7 @@ export function PlaceInput({
     change(s.stop)
     clear()
   }
-  // Discard results from a previous provider or query.
+  // Discard results from a previous client or query.
   const result = active && lookup?.query === query && lookup.maps === maps ? lookup.result : undefined
   const menu = useSuggestionMenu(compact, result)
   const places = Array.isArray(result) ? result : []
@@ -193,9 +181,14 @@ export function PlaceInput({
             aria-controls={open ? list : undefined}
             aria-activedescendant={places[index] ? list + '-' + index : undefined}
             aria-autocomplete="list"
-            placeholder={placeholder ?? (maps ? 'Search Google Maps' : 'Start typing a civic address')}
+            placeholder={placeholder ?? (maps ? 'Search Google Maps' : 'Enter the full address')}
             onFocus={() => edit(true)}
             onPointerDown={() => edit(true)}
+            onClick={(e) => {
+              // After a wrapped selection, mobile Chrome can focus the next
+              // empty input without a caret. Leave existing selections alone.
+              if (!e.currentTarget.value) e.currentTarget.setSelectionRange(0, 0)
+            }}
             onBlur={() => edit(false)}
             onCompositionStart={() => compose(true)}
             onCompositionEnd={() => compose(false)}
@@ -242,7 +235,7 @@ export function PlaceInput({
       {result && (
         <div ref={menu} className="ow-matches ow-place-results">
           {result === 'searching' ? (
-            <p role="status">{maps ? 'Searching Google Maps…' : 'Searching local addresses…'}</p>
+            <p role="status">Searching Google Maps…</p>
           ) : result === 'failed' ? (
             <>
               <p role="status">

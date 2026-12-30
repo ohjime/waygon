@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -52,8 +51,8 @@ type postalIndex struct {
 
 func (idx *postalIndex) source(key string) ([]byte, error) {
 	idx.open.Do(func() {
-		if path := os.Getenv("WAYGON_MAP_FILE"); path != "" {
-			idx.files, _ = zip.OpenReader(filepath.Join(filepath.Dir(path), "postal-v1.zip"))
+		if path := os.Getenv("WAYGON_POSTAL_FILE"); path != "" {
+			idx.files, _ = zip.OpenReader(path)
 		}
 	})
 	if idx.files == nil {

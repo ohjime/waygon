@@ -1614,26 +1614,6 @@
         ],
         "type": "object"
       },
-      "Directions": {
-        "additionalProperties": false,
-        "properties": {
-          "points": {
-            "items": {
-              "$ref": "#/components/schemas/Point"
-            },
-            "maxItems": 10,
-            "minItems": 2,
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "points"
-        ],
-        "type": "object"
-      },
       "Directory": {
         "additionalProperties": false,
         "properties": {
@@ -2145,8 +2125,7 @@
           },
           "source": {
             "enum": [
-              "google",
-              "local"
+              "google"
             ],
             "type": "string"
           }
@@ -2557,10 +2536,6 @@
           "reportZone": {
             "maxLength": 64,
             "type": "string"
-          },
-          "useLocalMaps": {
-            "description": "Opt into the Edmonton development maps and address index across Dispatch. Google Maps is the default.",
-            "type": "boolean"
           },
           "version": {
             "format": "int64",
@@ -3269,24 +3244,6 @@
         },
         "type": "object"
       },
-      "LocalPin": {
-        "additionalProperties": false,
-        "properties": {
-          "index": {
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "point": {
-            "$ref": "#/components/schemas/Point"
-          }
-        },
-        "required": [
-          "index",
-          "point"
-        ],
-        "type": "object"
-      },
       "Location": {
         "additionalProperties": false,
         "properties": {
@@ -3311,20 +3268,6 @@
           "latitude",
           "longitude",
           "sampledAt"
-        ],
-        "type": "object"
-      },
-      "Lookup": {
-        "additionalProperties": false,
-        "properties": {
-          "query": {
-            "maxLength": 300,
-            "minLength": 3,
-            "type": "string"
-          }
-        },
-        "required": [
-          "query"
         ],
         "type": "object"
       },
@@ -3602,11 +3545,9 @@
           "id": {
             "type": "string"
           },
-          "localPins": {
-            "items": {
-              "$ref": "#/components/schemas/LocalPin"
-            },
-            "type": "array"
+          "importedDestinationHint": {
+            "$ref": "#/components/schemas/Point",
+            "description": "Display only. A matching independent pickup from the same rider’s imported records."
           },
           "messages": {
             "format": "int64",
@@ -3990,25 +3931,6 @@
           "invoice",
           "anyVehicle",
           "requireVehicle"
-        ],
-        "type": "object"
-      },
-      "Place": {
-        "additionalProperties": false,
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "point": {
-            "$ref": "#/components/schemas/Point"
-          }
-        },
-        "required": [
-          "address",
-          "point"
         ],
         "type": "object"
       },
@@ -5114,11 +5036,9 @@
           "id": {
             "type": "string"
           },
-          "localPins": {
-            "items": {
-              "$ref": "#/components/schemas/LocalPin"
-            },
-            "type": "array"
+          "importedDestinationHint": {
+            "$ref": "#/components/schemas/Point",
+            "description": "Display only. A matching independent pickup from the same rider’s imported records."
           },
           "pickupAt": {
             "format": "date-time",
@@ -5130,10 +5050,6 @@
               "$ref": "#/components/schemas/PlacePoint"
             },
             "type": "array"
-          },
-          "plannedDrive": {
-            "$ref": "#/components/schemas/DrivingEstimate",
-            "description": "Saved Edmonton road estimate for this itinerary. Separate from the fare."
           },
           "progress": {
             "enum": [
@@ -5371,42 +5287,6 @@
           "pickupAt",
           "progress",
           "billing"
-        ],
-        "type": "object"
-      },
-      "RouteEstimate": {
-        "additionalProperties": false,
-        "properties": {
-          "accessSegments": {
-            "description": "Indices of line segments from a selected coordinate to the road. Excluded from driving distance and time.",
-            "items": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "meters": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "minutes": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "points": {
-            "items": {
-              "$ref": "#/components/schemas/Point"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "points",
-          "meters",
-          "minutes"
         ],
         "type": "object"
       },
@@ -5809,80 +5689,6 @@
         ],
         "type": "object"
       },
-      "Street": {
-        "additionalProperties": false,
-        "properties": {
-          "coordinates": {
-            "description": "Alternating latitude and longitude in millionths of a degree.",
-            "items": {
-              "format": "int64",
-              "type": "integer"
-            },
-            "type": "array"
-          },
-          "level": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "level",
-          "coordinates"
-        ],
-        "type": "object"
-      },
-      "StreetMap": {
-        "additionalProperties": false,
-        "properties": {
-          "date": {
-            "type": "string"
-          },
-          "streets": {
-            "items": {
-              "$ref": "#/components/schemas/Street"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "date",
-          "streets"
-        ],
-        "type": "object"
-      },
-      "Suggestions": {
-        "additionalProperties": false,
-        "properties": {
-          "indexed": {
-            "type": "boolean"
-          },
-          "labels": {
-            "description": "Exact public venue names without a local pin. Verify the street before saving.",
-            "items": {
-              "$ref": "#/components/schemas/VenueLabel"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "places": {
-            "items": {
-              "$ref": "#/components/schemas/Place"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "indexed",
-          "places"
-        ],
-        "type": "object"
-      },
       "Surcharge": {
         "additionalProperties": false,
         "properties": {
@@ -6209,22 +6015,6 @@
         ],
         "type": "object"
       },
-      "VenueLabel": {
-        "additionalProperties": false,
-        "properties": {
-          "address": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "address"
-        ],
-        "type": "object"
-      },
       "VerifyCheckout": {
         "additionalProperties": false,
         "properties": {
@@ -6246,33 +6036,6 @@
           "id",
           "version",
           "live"
-        ],
-        "type": "object"
-      },
-      "Viewport": {
-        "additionalProperties": false,
-        "properties": {
-          "center": {
-            "$ref": "#/components/schemas/Point"
-          },
-          "height": {
-            "format": "int64",
-            "maximum": 300000,
-            "minimum": 50,
-            "type": "integer"
-          },
-          "width": {
-            "description": "Metres across.",
-            "format": "int64",
-            "maximum": 300000,
-            "minimum": 50,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "center",
-          "width",
-          "height"
         ],
         "type": "object"
       },
@@ -7571,44 +7334,6 @@
         "summary": "Post API dispatch members offline"
       }
     },
-    "/api/dispatch/places": {
-      "post": {
-        "operationId": "post-api-dispatch-places",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Lookup"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Suggestions"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Post API dispatch places"
-      }
-    },
     "/api/dispatch/pricing": {
       "get": {
         "operationId": "get-api-dispatch-pricing",
@@ -8705,44 +8430,6 @@
         "summary": "Get API dispatch rides by ID thread"
       }
     },
-    "/api/dispatch/route": {
-      "post": {
-        "operationId": "post-api-dispatch-route",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Directions"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RouteEstimate"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Post API dispatch route"
-      }
-    },
     "/api/dispatch/settings": {
       "get": {
         "operationId": "get-api-dispatch-settings",
@@ -8805,44 +8492,6 @@
           }
         },
         "summary": "Put API dispatch settings"
-      }
-    },
-    "/api/dispatch/streets": {
-      "post": {
-        "operationId": "post-api-dispatch-streets",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Viewport"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StreetMap"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorModel"
-                }
-              }
-            },
-            "description": "Error"
-          }
-        },
-        "summary": "Post API dispatch streets"
       }
     },
     "/api/dispatch/uploads": {

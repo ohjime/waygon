@@ -1,5 +1,5 @@
 #!/bin/sh
-# Send only the executable, compiled assets and optional public street index.
+# Send only the executable, compiled assets and optional postal boundaries.
 set -eu
 cd "$(dirname "$0")/.."
 mkdir -p tmp
@@ -12,14 +12,6 @@ done
 test -s "$context/ca-certificates.crt" || { echo "Install a system CA certificate bundle" >&2; exit 1; }
 # Colima can run with all host directory mounts disabled.
 mkdir "$context/map"
-if [ -f env/map/edmonton-v2.gz ] && [ ! -L env/map/edmonton-v2.gz ]; then
-    cp env/map/edmonton-v2.gz "$context/map/"
-    chmod 644 "$context/map/edmonton-v2.gz"
-fi
-if [ -f env/map/edmonton-venues-v1.gz ] && [ ! -L env/map/edmonton-venues-v1.gz ]; then
-    cp env/map/edmonton-venues-v1.gz "$context/map/"
-    chmod 644 "$context/map/edmonton-venues-v1.gz"
-fi
 if [ -f env/map/postal-v1.zip ] && [ ! -L env/map/postal-v1.zip ]; then
     cp env/map/postal-v1.zip "$context/map/"
     chmod 644 "$context/map/postal-v1.zip"

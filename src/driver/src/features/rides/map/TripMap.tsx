@@ -16,7 +16,7 @@ import { useTheme } from '../../../core/ui/Appearance'
 import { Floating, Icon, IconButton } from '../../../core/ui/Navigation'
 import { Sheet } from '../../../core/ui/controls'
 import { useStyles } from '../../../core/ui/styles'
-import { LocalMap, covered } from './LocalMap'
+import { LocalMap } from './LocalMap'
 import type { MapPosition } from './usePosition'
 
 function MyLocation({ position, compact }: { position: MapPosition; compact: boolean }) {
@@ -52,18 +52,18 @@ type Props = {
   position: MapPosition
   station?: Stop
   target: string
-  localPoint?: Point
+  previewPoint?: Point
+  viewPin: () => void
   navigate: () => void
 }
 
-export function TripMap({ ride, station, target, localPoint, navigate, position }: Props) {
+export function TripMap({ ride, station, target, previewPoint: point, navigate, viewPin, position }: Props) {
   const { palette: c } = useTheme()
   const styles = useStyles()
   const { width, height, fontScale } = useWindowDimensions()
   const [dismissed, dismiss] = useState('')
   const [reading, read] = useState(false)
   const [inset, measure] = useState(76)
-  const point = station?.point ?? localPoint
   const mapped = !!point
   const short = height / fontScale < 500
   const compact = width / fontScale < 365
@@ -99,7 +99,7 @@ export function TripMap({ ride, station, target, localPoint, navigate, position 
                 style={s.button}
               >
                 <Icon name="directions" size={21} color={c.primary} />
-                {!short && <Text style={styles.tag}>Go to</Text>}
+                {!short && <Text style={styles.tag}>Start route</Text>}
               </Pressable>
             </Floating>
             {short && !!notes && (
@@ -113,11 +113,6 @@ export function TripMap({ ride, station, target, localPoint, navigate, position 
               </Floating>
             )}
             {!position.fix && <MyLocation position={position} compact={short} />}
-            {(!covered(point) || (!!position.fix && !covered(position.fix))) && (
-              <Text style={[s.outside, { backgroundColor: c.field, color: c.muted }]}>
-                Outside local street coverage
-              </Text>
-            )}
           </View>
         </View>
       ) : (
@@ -127,7 +122,17 @@ export function TripMap({ ride, station, target, localPoint, navigate, position 
           <Text style={[styles.title, { textAlign: 'center' }]} selectable>
             {locationLabel(station?.address || ride.destination || 'Check with Dispatch', target)}
           </Text>
-          {station && <Text style={styles.small}>Local pin unavailable</Text>}
+          {station?.placeId && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="View pin in Google Maps"
+              onPress={viewPin}
+              style={s.button}
+            >
+              <Icon name="pin" size={18} color={c.primary} />
+              <Text style={styles.tag}>View pin in Google Maps</Text>
+            </Pressable>
+          )}
           {station && (
             <Floating interactive>
               <Pressable
@@ -137,7 +142,7 @@ export function TripMap({ ride, station, target, localPoint, navigate, position 
                 onPress={navigate}
               >
                 <Icon name="directions" size={22} color={c.primary} />
-                <Text style={styles.tag}>Go to</Text>
+                <Text style={styles.tag}>Start route</Text>
               </Pressable>
             </Floating>
           )}
@@ -148,11 +153,6 @@ export function TripMap({ ride, station, target, localPoint, navigate, position 
         style={[mapped && s.overlay, { paddingBottom: 30 }]}
         onLayout={(event) => measure(Math.ceil(event.nativeEvent.layout.height) + 5)}
       >
-        {mapped && (
-          <Text maxFontSizeMultiplier={1.15} style={[s.credit, { color: c.muted, backgroundColor: c.field }]}>
-            {localPoint && !station?.point ? 'Approximate pin · ' : ''}City of Edmonton · Statistics Canada
-          </Text>
-        )}
         <View style={s.chips}>
           <Floating>
             <View style={[s.metric, short && { paddingVertical: 6, paddingHorizontal: 10 }]}>
@@ -194,7 +194,6 @@ const s = StyleSheet.create({
     borderBottomLeftRadius: 18,
     borderBottomRightRadius: 18,
   },
-  outside: { maxWidth: 180, borderRadius: 12, padding: 10, fontSize: 13 },
   address: {
     flexGrow: 1,
     alignItems: 'center',
@@ -213,15 +212,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 15,
   },
   overlay: { position: 'absolute', bottom: 0, left: 0, right: 0 },
-  credit: {
-    alignSelf: 'flex-start',
-    marginLeft: 12,
-    marginBottom: 6,
-    borderRadius: 4,
-    fontSize: 10,
-    paddingHorizontal: 5,
-    paddingVertical: 2,
-  },
   chips: {
     flexDirection: 'row',
     gap: 8,

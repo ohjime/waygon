@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Connections, Routing, Settings } from '../../core/repositories/operations.ts'
-import { GoogleCanvas, RouteRetry, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
+import { GoogleCanvas, useGoogleRoute } from '../../core/ui/GoogleTrip.tsx'
 import { Field, Numeric, Toggle } from '../../core/ui/Forms.tsx'
 import { useData, useDesk } from '../../core/ui/desk.tsx'
 import { LoadError, State } from '../../core/ui/Status.tsx'
@@ -54,25 +54,22 @@ function ConnectionsPanel({ v }: { v: Connections }) {
     </>
   )
 }
-// Deliberately independent of fleet data. This exercises the exact route
+// Deliberately independent of fleet data. This exercises the same pin
 // renderer used for reservations, even in an empty fleet.
 const sampleStops = [
   { address: 'Central Edmonton', point: { latitude: 53.5446, longitude: -113.4909 } },
   { address: 'West Edmonton', point: { latitude: 53.523, longitude: -113.6244 } },
 ]
 
-function SampleRoute({ maps }: { maps: Routing }) {
-  const { result, retry } = useGoogleRoute(maps, sampleStops)
+function SamplePins({ maps }: { maps: Routing }) {
+  const { result, retry } = useGoogleRoute(maps, sampleStops, 'pins')
   return (
     <figure className="settings-map">
-      <figcaption>Sample route · Central Edmonton to West Edmonton</figcaption>
+      <figcaption>Sample pins · Central Edmonton and West Edmonton</figcaption>
       <div>
         <GoogleCanvas maps={maps} data={result?.drawing} />
       </div>
-      {result?.failed && <RouteRetry retry={retry} />}
-      {result?.route?.warnings.map((text, i) => (
-        <p key={i}>{text}</p>
-      ))}
+      {result?.failed && <button className="desk-link" type="button" onClick={retry}>Retry pins</button>}
     </figure>
   )
 }
@@ -84,7 +81,7 @@ function MapPreview({ maps }: { maps: Routing }) {
       <button type="button" className="desk-button" aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? 'Hide map preview' : 'Preview Google Maps'}
       </button>
-      {open && <SampleRoute maps={maps} />}
+      {open && <SamplePins maps={maps} />}
     </div>
   )
 }
@@ -102,24 +99,12 @@ export function Integrations({ value, change }: { value: Settings; change: (p: P
       <LoadError error={error} />
       {connections ? <ConnectionsPanel v={connections} /> : !error && <p>Checking providers…</p>}
       <h3>Dispatch maps</h3>
-      <Field
-        label="Map and address search"
-        hint="Applies to bookings, reservations, driver locations and pricing zones."
-      >
-        <select
-          value={value.useLocalMaps ? 'local' : 'google'}
-          onChange={(e) => change({ useLocalMaps: e.target.value === 'local' })}
-        >
-          <option value="google">Google Maps (default)</option>
-          <option value="local">Edmonton streets (development)</option>
-        </select>
-      </Field>
-      {!value.useLocalMaps && connections && !connections.maps.enabled && (
+      {connections && !connections.maps.enabled && (
         <p>Google Maps is disabled on this server. Addresses can still be entered manually.</p>
       )}
       <p>
-        Google Maps receives text you type for address suggestions. Selecting every stop or opening a
-        reservation requests directions using the linked place IDs or selected coordinates.{' '}
+        Google Maps receives search text and selected stops. Google Routes estimates distance and
+        duration for linked trips. Opening a saved reservation shows pins without requesting a route.{' '}
         <a href="https://www.google.com/intl/en/help/terms_maps/" target="_blank" rel="noopener noreferrer">
           Terms
         </a>
@@ -128,8 +113,8 @@ export function Integrations({ value, change }: { value: Settings; change: (p: P
           Privacy
         </a>
       </p>
-      {!value.useLocalMaps && routing && <MapPreview maps={routing} />}
-      {!value.useLocalMaps && retryMaps && (
+      {routing && <MapPreview maps={routing} />}
+      {retryMaps && (
         <button type="button" className="desk-link" onClick={retryMaps}>
           Retry map settings
         </button>

@@ -1,10 +1,7 @@
-import { useState } from 'react'
 import { edmonton } from '../../core/models/map.ts'
-import type { Point, Stop } from '../../core/models/rides.ts'
+import type { Point } from '../../core/models/rides.ts'
 import { useDesk } from '../../core/ui/desk.tsx'
 import { Field, Numeric, Toggle } from '../../core/ui/Forms.tsx'
-import { PlaceInput } from '../../core/ui/PlaceInput.tsx'
-import { StreetMap } from '../../core/ui/StreetMap.tsx'
 import { ZoneMap } from './ZoneMap.tsx'
 import type { Edit, Detail } from './RatesEditor.tsx'
 
@@ -120,9 +117,7 @@ export function ServiceFields({ data: d, change }: Edit) {
 }
 
 export function ZoneFields({ data: d, change }: Edit) {
-  const { localMaps } = useDesk()
   const center = d.center ?? edmonton
-  const [place, find] = useState<Stop>({ address: '' })
   const round = (n: number) => Math.round(n * 1e6) / 1e6
   const choose = (p: Point) =>
     change({ center: { latitude: round(p.latitude), longitude: round(p.longitude) } })
@@ -137,34 +132,12 @@ export function ZoneFields({ data: d, change }: Edit) {
         scale={1000}
         set={(radiusMeters) => change({ radiusMeters })}
       />
-      {localMaps && (
-        <PlaceInput
-          label="Find a centre"
-          stop={place}
-          change={(s) => {
-            find(s)
-            if (s.point) choose(s.point)
-          }}
-        />
-      )}
       <div className="wide pricing-map">
-        {localMaps ? (
-          <StreetMap
-            label="Zone boundaries"
-            reset={JSON.stringify([center, radius])}
-            pins={[{ key: 'zone', point: center, title: d.name || 'Centre', text: '+' }]}
-            ring={{ center, meters: radius }}
-            onMapClick={choose}
-            caption="Click to move the centre"
-          />
-        ) : (
-          <ZoneMap
-            zones={[{ ...d, center, radiusMeters: radius, regions: [] }]}
-            reset={JSON.stringify([center, radius])}
-            moveCenter={choose}
-            compact
-          />
-        )}
+        <ZoneMap
+          zones={[{ ...d, center, radiusMeters: radius, regions: [] }]}
+          reset={JSON.stringify([center, radius])}
+          moveCenter={choose}
+        />
       </div>
       <Numeric
         label="Latitude"

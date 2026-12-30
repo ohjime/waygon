@@ -41,10 +41,6 @@ func TestFleetPolicyAndForceOffline(t *testing.T) {
 	db := testDatabase(t)
 	web, d := account(t, db, "dispatch"), account(t, db, "D1")
 	c := web.settings(t)
-	if c.UseLocalMaps {
-		t.Fatal("the default must respect the configured map provider")
-	}
-	c.UseLocalMaps = true
 	c.Permissions.RadiusKm = 1
 	c.Permissions.ViewDestination = true
 	web.configure(t, c)
@@ -71,9 +67,6 @@ func TestFleetPolicyAndForceOffline(t *testing.T) {
 		t.Fatal("pinned preview")
 	}
 	c = web.settings(t)
-	if !c.UseLocalMaps {
-		t.Fatal("local Dispatch map preference was lost")
-	}
 	c.Permissions.AcceptJobs = false
 	web.configure(t, c)
 	d.call(t, "POST", claim, revision(1), 422)

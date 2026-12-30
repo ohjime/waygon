@@ -3,7 +3,6 @@ import type { MapPin } from '../models/map.ts'
 import type { Routing } from '../repositories/operations.ts'
 import { useDesk } from './desk.tsx'
 import { GoogleMap, MapStatus } from './GoogleMap.tsx'
-import { StreetMap } from './StreetMap.tsx'
 
 type Props = {
   pins: MapPin[]
@@ -14,21 +13,8 @@ type Props = {
 }
 
 export function DriverLocations(props: Props) {
-  const { localMaps, routing } = useDesk()
+  const { routing } = useDesk()
   const label = props.select ? 'Driver locations' : 'Driver location'
-  if (localMaps) {
-    return (
-      <StreetMap
-        label={label}
-        compact={!props.select}
-        pins={props.pins}
-        selected={props.selected}
-        reset={String(props.reset ?? 0)}
-        onPinClick={props.select}
-        caption={props.caption}
-      />
-    )
-  }
   return routing ? <GoogleFleet {...props} routing={routing} label={label} /> : <MapStatus label={label} />
 }
 

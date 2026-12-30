@@ -96,7 +96,8 @@ export type Booking = {
   coupon?: string
   rates?: Rates
 }
-export type DrivingEstimate = { distanceMeters: number; durationMinutes: number; source: 'google' | 'local' }
+export type DriveMeasurements = { distanceMeters: number; durationMinutes: number }
+export type DrivingEstimate = DriveMeasurements & { source: 'google' }
 export type Draft = {
   placePoints?: PlacePoint[]
   intakeId?: string
@@ -141,8 +142,7 @@ export type Board = {
 }
 export type Reservation = Ride &
   Draft & {
-    plannedDrive?: DrivingEstimate
-    localPins?: { index: number; point: Point }[]
+    importedDestinationHint?: Point
     fare?: Fare
     archived: boolean
     reviewFare: boolean

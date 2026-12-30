@@ -123,8 +123,10 @@ def verify(apk, sdk):
                 "Offline Driver must not include a Maps SDK key.")
         require(all(s in bundle for s in (b"https://api.waygon.dev", b"https://auth.waygon.dev", b"/api/driver/work")),
                 "The release must use the production sign-in and driver API.")
-        require(b"Local trip map" in bundle and b"Go to Google Maps" in bundle and b"region/3,6" in bundle,
-                "Missing the bundled street map or directions handoff.")
+        require(all(marker in bundle for marker in (b"Local trip map", b"Go to Google Maps", b"query_place_id=")),
+                "Missing the coordinate preview or Google Maps handoff.")
+        require(b"region/3,6" not in bundle and b"City of Edmonton" not in bundle,
+                "Driver must not bundle municipal map data.")
         require(b"WaygonSignIn" in bundle, "Missing private sign-in in the Driver bundle.")
         # The offline map removed the last WorkManager dependency. If a new
         # SDK brings it back, verify the Room startup path before publishing.
@@ -135,7 +137,7 @@ def verify(apk, sdk):
                 dex = file.read(path)
                 sign_in |= b"Lcom/openwagon/signin/WaygonSignInModule;" in dex
                 work |= b"Landroidx/work/" in dex
-                require(b"Lcom/rnmaps/maps/" not in dex, "Driver must use the offline street map.")
+                require(b"Lcom/rnmaps/maps/" not in dex, "Driver must use the offline coordinate preview.")
         require(sign_in, "Missing Android private sign-in module.")
         if work:
             verify_work_database(apk, sdk)

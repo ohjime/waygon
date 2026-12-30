@@ -13,8 +13,6 @@ export WAYGON_IMAGE="waygon-server:$1"
 python3 -B bin/setup_env.py --production
 # Server access is read-only. This directory stays outside the repository and Docker build context.
 install -d -m 0750 -o root -g 65532 /opt/waygon-providers
-# The read-only civic map is cached separately from application releases.
-python3 -B bin/edmonton.py --ensure
 # BuildKit can emit a new manifest even for cached layers. Key the local images
 # by their Git inputs to avoid restarting PostgreSQL and Keycloak on app updates.
 inputs() { git ls-tree -r HEAD -- "$@" | git hash-object --stdin; }
