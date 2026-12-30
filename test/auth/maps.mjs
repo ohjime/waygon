@@ -8,17 +8,22 @@ export function fakeMaps() {
   const sessions = new WeakMap()
   let sessionCount = 0
   calls.sessions = []
+  calls.terminations = []
   calls.pinLookups = []
   calls.access = []
   calls.baseMaps = []
   calls.cameras = []
   calls.mapListeners = 0
   calls.activeLines = 0
+  class AutocompleteSessionToken {}
   const AutocompleteSuggestion = {
     async fetchAutocompleteSuggestions({ input, includedRegionCodes, sessionToken }) {
-      if (!sessionToken) throw new Error('Missing session token')
+      if (!(sessionToken instanceof AutocompleteSessionToken)) throw new Error('Missing session token')
       if (!sessions.has(sessionToken)) sessions.set(sessionToken, ++sessionCount)
       calls.sessions.push(sessions.get(sessionToken))
+      function toPlace() {
+        return new Place({id: this.placeId}, sessionToken)
+      }
       calls.lookups.push(input)
       calls.countries = includedRegionCodes
       if (input === 'Fail lookup') throw new Error('Unavailable')
@@ -38,7 +43,7 @@ export function fakeMaps() {
             secondaryText: { text: street },
             text: { text: title + ', ' + street },
             types: ['establishment'],
-            toPlace() { return new Place({id: this.placeId}) },
+            toPlace,
           },
         })) }
       }
@@ -47,7 +52,7 @@ export function fakeMaps() {
           placeId: 'POI_west', types: ['establishment'],
           mainText: { text: 'West Edmonton Mall' },
           text: { text: 'West Edmonton Mall, 170 Street Northwest, Edmonton, AB' },
-          toPlace() { return new Place({id: this.placeId}) },
+          toPlace,
         } }] }
       }
       if (input === 'North Ga' || input === '7027') {
@@ -61,7 +66,7 @@ export function fakeMaps() {
             secondaryText: { text: '137 Avenue NorthWest, Edmonton, AB' },
             text: { text: name + ', 137 Avenue NorthWest, Edmonton, AB' },
             types: ['establishment'],
-            toPlace() { return new Place({id: this.placeId}) },
+            toPlace,
           },
         })) }
       }
@@ -72,7 +77,7 @@ export function fakeMaps() {
         return {
           suggestions: ['', ' East', ' West', ' North', ' South'].map((suffix, i) => ({
             placePrediction: {
-              toPlace() { return new Place({id: this.placeId}) },
+              toPlace,
               placeId: landmark.replaceAll(' ', '_') + i,
               text: { text: landmark + suffix + ', Edmonton, AB, Canada' },
               types: ['establishment'],
@@ -94,7 +99,7 @@ export function fakeMaps() {
           {
             placePrediction: {
               placeId: addresses[input],
-              toPlace() { return new Place({id: this.placeId}) },
+              toPlace,
               text: { text: input + ' sample street, Edmonton' },
               types:
                 input === 'North'
@@ -111,10 +116,18 @@ export function fakeMaps() {
     },
   }
   class Place {
-    constructor({ id }) {
+    #token
+    constructor({ id }, token) {
       this.id = id
+      this.#token = token
     }
     async fetchFields({ fields }) {
+      // Only the first Details request on a prediction's own Place
+      // inherits the Autocomplete session. Plain ID lookups have none.
+      if (this.#token) {
+        calls.terminations.push(sessions.get(this.#token))
+        this.#token = undefined
+      }
       calls.pinLookups.push({ id: this.id, fields })
       if (window.slowPlace === this.id)
         await new Promise(resolve => { window.releasePlace = resolve })
@@ -265,7 +278,7 @@ export function fakeMaps() {
         calls.libraries.push(name)
         return {
           AutocompleteSuggestion,
-          AutocompleteSessionToken: class {},
+          AutocompleteSessionToken,
           Place,
           Route,
           Map,
@@ -343,6 +356,7 @@ async function checkTouchPlaces(page, base) {
   await page.setViewportSize({ width: 390, height: 740 })
   await choose('Destination', 'Royal Alberta Mu')
   assert.equal(await linked.count(), 3)
+  assert.deepEqual(await page.evaluate(() => window.calls.terminations), [1, 2, 3])
   await page.getByText('8.25 km · ~12 min · Excludes traffic').waitFor()
   assert.equal(await button('Preview driving route').count(),0)
   assert.equal(await page.getByText('Manual estimate').count(),0)
@@ -418,6 +432,8 @@ async function checkSelectedAddresses(page, base) {
   assert(!booking.pickupPoint && !booking.destinationPoint)
   assert.deepEqual(placePoints.map(p => [p.placeId, p.latitude, p.longitude]), [['POI_north1', 53.55, -113.49]])
   assert.deepEqual(await page.evaluate(() => window.calls.pinLookups.map(p => p.fields)), [['location'], ['location']])
+  assert.deepEqual(await page.evaluate(() => window.calls.terminations), [1, 2])
+  assert(!JSON.stringify(writes).includes('sessionToken'))
   const routes = await page.evaluate(() => window.calls.routes)
   assert.equal(routes.length, 1)
   assert.deepEqual(routes[0].origin, { lat: 53.55, lng: -113.49 })
@@ -469,6 +485,8 @@ async function checkPlaceRecovery(page, base) {
   await pickup.press('Enter')
   assert.equal(await pickup.inputValue(), 'Delayed sample street, Edmonton')
   assert.deepEqual(await page.evaluate(() => window.calls.lookups), ['Edm', 'Delayed', 'Delayed'])
+  assert.deepEqual(await page.evaluate(() => window.calls.sessions), [1, 1, 1])
+  assert.deepEqual(await page.evaluate(() => window.calls.terminations), [1])
 
   // Model an overlay keyboard that leaves the full two-column form laid out.
   await page.setViewportSize({ width: 1316, height: 1080 })
@@ -534,7 +552,27 @@ async function checkPlaceTiming(page, base) {
   await destination.fill('')
   await advance(500)
   assert.equal((await lookups()).length, 5, 'Clearing cancels pending work')
-  console.log('Places waited 350 ms after typing and used one session per search across pauses and new fields.')
+  // The same place is already cached. An explicit choice still ends a new session.
+  await destination.fill('West edmon')
+  await advance(350)
+  await page.getByRole('option', { name: /West Edmonton Mall/ }).click()
+  await pickup.fill('North')
+  await advance(350)
+  await pickup.fill('   ')
+  await pickup.fill('Center')
+  await advance(350)
+  await pickup.press('Tab')
+  await pickup.fill('North')
+  await advance(350)
+  await pickup.fill('No')
+  await pickup.press('Escape')
+  await pickup.fill('South')
+  await advance(350)
+  const calls = await page.evaluate(() => window.calls)
+  assert.deepEqual(calls.sessions, [1, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  assert.deepEqual(calls.terminations, [1, 5])
+  assert.deepEqual(calls.pinLookups, Array(2).fill({ id: 'POI_west', fields: ['location'] }))
+  console.log('Places reused tokens within a search, terminated both selections and retired dismissed searches.')
 }
 
 async function checkReservationMap(page, base) {
@@ -721,12 +759,41 @@ async function checkReservationMap(page, base) {
     await draft.waitFor({ state: 'detached' })
   }
 
+  // A fresh selection of the saved stop must close its session and supersede
+  // the older saved point for both the map and the next driving estimate.
+  await open()
+  await pins.nth(2).waitFor({state:'attached'})
+  await page.evaluate(() => { window.slowPlace = 'place_b' })
+  const via = sheet.getByLabel('Stop 1', {exact:true})
+  await via.fill('Center')
+  await sheet.getByRole('option', {name: booking.stops[0].address}).click()
+  await page.waitForFunction(() => !!window.releasePlace)
+  await button('Swap pickup and destination').click()
+  await page.evaluate(() => window.releasePlace())
+  await page.waitForFunction(() => window.calls.routes.length > 0)
+  assert.deepEqual(await page.evaluate(() => window.calls.routes.at(-1).intermediates),
+    [{ location: { lat: 53.54, lng: -113.49 } }])
+  // A failed selection gets one attempt. Only a deliberate retry issues
+  // a standalone lookup by ID, without reusing the previous session.
+  await page.evaluate(() => { window.expiredPlace = 'place_d' })
+  await via.fill('West')
+  await sheet.getByRole('option', { name: 'West sample street, Edmonton' }).click()
+  await button('Retry missing pins').waitFor()
+  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups.map(p => p.id)), ['place_b', 'place_d'])
+  await page.evaluate(() => { window.expiredPlace = undefined })
+  await button('Retry missing pins').click()
+  await pins.nth(2).waitFor({state:'attached'})
+  assert.deepEqual(await page.evaluate(() => window.calls.pinLookups.map(p => p.id)), ['place_b', 'place_d', 'place_d'])
+  assert.deepEqual(await page.evaluate(() => window.calls.terminations), [1, 2])
+  await actions('Discard edits')
+
   // Even if an old tab still holds the response, an expired pin needs
   // a fresh position. Leave its label and the other two pins alone.
   ride.placePoints[1].fetchedAt = new Date(Date.now() - 29 * 86_400_000).toISOString()
   await open()
   await pins.nth(2).waitFor({state:'attached'})
   assert.deepEqual(await page.evaluate(() => window.calls.pinLookups), [{id:'place_b',fields:['location']}])
+  assert.deepEqual(await page.evaluate(() => window.calls.terminations), [])
   assert.equal(await page.evaluate(() => window.calls.routes.length), 0)
   assert.equal(await sheet.getByLabel('Stop 1', {exact:true}).inputValue(), booking.stops[0].address)
   assert(await button('Update').isDisabled())

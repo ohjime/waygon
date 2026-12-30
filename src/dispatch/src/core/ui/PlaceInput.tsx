@@ -12,7 +12,7 @@ type Suggestion = {
   secondary?: PlaceText
   stop: Stop
   suffix?: string
-  choose?: () => void
+  choose?: () => boolean
 }
 type Search = ReturnType<Routing['autocomplete']>
 function Highlight({ part, query }: { part: PlaceText; query: string }) {
@@ -73,7 +73,7 @@ export function PlaceInput({
   const inputRef = useRef<HTMLInputElement>(null)
   const [lookup, setLookup] = useState<Lookup>()
   const [attempt, retry] = useState(0)
-  const session = useRef<{ maps: Routing; run: Search } | null>(null)
+  const session = useRef<Search | null>(null)
   const id = stop.placeId && landmarkIds?.includes(stop.placeId) ? stop.placeId : undefined
   const place = usePlaceLabel(maps, id)
   const display = place.label || (id ? placeFallback(stop.address) : stop.address)
@@ -87,8 +87,14 @@ export function PlaceInput({
     }
   }, [stop.placeId, display])
   const [composing, compose] = useState(false)
-  function clear() {
+  function abandon() {
+    session.current?.abandon()
     session.current = null
+  }
+  // A drawer close or a change of provider can unmount the search without blur.
+  useLayoutEffect(() => abandon, [maps])
+  function clear() {
+    abandon()
     search('')
     select(-1)
     setLookup(undefined)
@@ -97,11 +103,11 @@ export function PlaceInput({
   const active = (!!maps || localMaps) && !composing && query.trim().length >= 3 && query === stop.address
   useEffect(() => {
     if (!active) return
-    let valid = true
+    const pending = new AbortController()
     let deadline: ReturnType<typeof setTimeout>
     function finish(result: Suggestion[] | 'failed') {
-      if (!valid) return
-      valid = false
+      if (pending.signal.aborted) return
+      if (result === 'failed') pending.abort()
       clearTimeout(deadline)
       setLookup({ query, maps, result })
     }
@@ -114,8 +120,8 @@ export function PlaceInput({
           const input = query.trim()
           let rows: Suggestion[]
           if (maps) {
-            if (session.current?.maps !== maps) session.current = { maps, run: maps.autocomplete() }
-            rows = await session.current.run(input)
+            session.current ??= maps.autocomplete()
+            rows = await session.current.search(input, pending.signal)
           } else {
             rows = (await operations.places(input)).map((stop) => ({
               label: stop.address,
@@ -131,7 +137,7 @@ export function PlaceInput({
       maps ? 350 : 220,
     )
     return () => {
-      valid = false
+      pending.abort()
       clearTimeout(timer)
       clearTimeout(deadline)
     }
@@ -140,7 +146,7 @@ export function PlaceInput({
     if (index >= 0) document.getElementById(list + '-' + index)?.scrollIntoView({ block: 'nearest' })
   }, [index, list])
   function choose(s: Suggestion) {
-    s.choose?.()
+    if (s.choose && !s.choose()) return
     edit(false)
     change(s.stop)
     clear()
@@ -157,7 +163,7 @@ export function PlaceInput({
         if (!e.currentTarget.contains(e.relatedTarget)) clear()
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape' && active) {
+        if (e.key === 'Escape' && (active || session.current)) {
           e.preventDefault()
           e.stopPropagation()
           clear()
@@ -214,7 +220,7 @@ export function PlaceInput({
             onChange={(e) => {
               select(-1)
               setLookup(undefined)
-              if (!e.target.value) session.current = null
+              if (!e.target.value.trim()) abandon()
               search(e.target.value)
               change({ address: e.target.value })
             }}

@@ -19,7 +19,10 @@ export function useGoogleRoute(
   cached?: PlacePoint[],
 ) {
   const positions = stops.map(stopLocation)
-  const pins = JSON.stringify(positions.map((p) => p && tripPosition(p, cached)))
+  // Keep the IDs until the active selection has finished. useTripRoute
+  // seeds the cache with saved points, which a fresh selection can replace.
+  const itinerary = JSON.stringify(positions)
+  const pins = positions.map((p) => p && tripPosition(p, cached))
   const [attempt, retry] = useState(0)
   const key = JSON.stringify([mode, attempt, positions, pins])
   const [shown, set] = useState<Result>()
@@ -27,7 +30,7 @@ export function useGoogleRoute(
   useEffect(() => {
     if (!maps) return
     let active = true
-    const locations = JSON.parse(pins) as (RouteLocation | null)[]
+    const locations = JSON.parse(itinerary) as (RouteLocation | null)[]
     function finish(data: Result) {
       if (!active) return
       active = false
@@ -65,8 +68,14 @@ export function useGoogleRoute(
       clearTimeout(timer)
       clearTimeout(deadline)
     }
-  }, [maps, mode, key, pins])
-  return { result, retry: () => retry((n) => n + 1) }
+  }, [maps, mode, key, itinerary])
+  return {
+    result,
+    retry() {
+      if (mode === 'pins') maps?.retryMissing(positions.flatMap((p) => p && 'placeId' in p ? [p.placeId] : []))
+      retry((n) => n + 1)
+    },
+  }
 }
 
 export function GoogleCanvas({

@@ -7,6 +7,7 @@ type Selection = {
   label?: string
   point?: PlacePoint
   pending?: Promise<void>
+  missing?: boolean
   wantsLabel?: boolean
   readers: number
 }
@@ -37,21 +38,19 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     if (entry.point && !currentPlacePoint(entry.point)) entry.point = undefined
     return entry.point
   }
-  function resolve(id: string, landmark: boolean, prediction?: google.maps.places.PlacePrediction, row = false) {
-    const entry: Selection = selected.get(id) ?? displayed.get(id) ?? { readers: 0 }
-    if (row) displayed.set(id, entry)
-    else selected.set(id, entry)
-    if (landmark) entry.wantsLabel = true
-    if (entry.pending || (current(entry) && (!landmark || entry.label))) return entry
+  function details(id: string, entry: Selection, prediction?: google.maps.places.PlacePrediction) {
     let finished = false
-    const fetch = async (): Promise<void> => {
-      const place = prediction ? prediction.toPlace() : new (await library()).Place({ id })
-      // New selections already have the dispatcher's exact text. Only a
-      // legacy landmark can need a display name and formatted address.
-      const withLabel = entry.wantsLabel
-      if (withLabel || !place.location) {
-        await place.fetchFields({ fields: withLabel ? ['location', 'displayName', 'formattedAddress'] : ['location'] })
-      }
+    const fetch = async (choice?: google.maps.places.PlacePrediction): Promise<void> => {
+      // Maps JS attaches the query's token to the first fetchFields on
+      // this prediction's Place. A new Place by ID would lose the session.
+      const place = choice ? choice.toPlace() : new (await library()).Place({ id })
+      if (finished) return
+      const withLabel = !choice && entry.wantsLabel && !entry.label
+      const withLocation = !!choice || !current(entry)
+      const fields = withLocation ? ['location'] : []
+      if (withLabel) fields.push('displayName', 'formattedAddress')
+      if (!fields.length) return
+      await place.fetchFields({ fields })
       if (finished) return
       if (withLabel) {
         const name = place.displayName?.trim()
@@ -59,14 +58,15 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
         if (address) entry.label = name && !address.startsWith(name) ? name + ', ' + address : address
         else entry.label ??= name
       }
-      const location = place.location?.toJSON()
-      if (location && Number.isFinite(location.lat) && Number.isFinite(location.lng)) {
-        entry.point = {
+      const location = withLocation && place.location?.toJSON()
+      if (location) {
+        const point = {
           placeId: id,
           latitude: location.lat,
           longitude: location.lng,
           fetchedAt: new Date().toISOString(),
         }
+        if (currentPlacePoint(point)) entry.point = point
       }
       // The table may mount after a coordinates-only map request has left.
       // Join it when possible, then ask for the name only if it is missing.
@@ -78,26 +78,48 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     const timeout = new Promise<void>((done) => {
       timer = setTimeout(done, 6000)
     })
-    entry.pending = Promise.race([fetch(), timeout])
+    entry.pending = Promise.race([fetch(prediction), timeout])
       .catch(() => {})
       .finally(() => {
         finished = true
         clearTimeout(timer)
         entry.pending = undefined
+        // A quick failure must not trigger a second automatic lookup when
+        // the reservation map renders its pins a moment later.
+        entry.missing = !current(entry)
       })
+  }
+
+  function select(prediction: google.maps.places.PlacePrediction) {
+    const id = prediction.placeId
+    const known = selected.get(id) ?? displayed.get(id)
+    // Each selection must terminate its own session. Keep the previous point
+    // as a fallback, but isolate this request from late responses for the ID.
+    const entry: Selection = { readers: 0, point: known && current(known), label: known?.label }
+    selected.set(id, entry)
+    details(id, entry, prediction)
+  }
+
+  function resolve(id: string, purpose: 'pin' | 'landmark' | 'row') {
+    const entry: Selection = selected.get(id) ?? displayed.get(id) ?? { readers: 0 }
+    if (purpose === 'row') displayed.set(id, entry)
+    else selected.set(id, entry)
+    if (purpose !== 'pin') entry.wantsLabel = true
+    const needsLookup = purpose === 'pin' ? !current(entry) && !entry.missing : !entry.label
+    if (!entry.pending && needsLookup) details(id, entry)
     return entry
   }
 
   return {
     clearPlaces: () => selected.clear(),
-    // A dispatcher can select the same place again while editing or
-    // copying a ride. Reuse its original timestamp, even on a return trip.
+    // Opening, editing or copying a ride does not renew a cached point.
     reusePoints(points: PlacePoint[]) {
       for (const point of points) {
         if (!currentPlacePoint(point)) continue
         const entry: Selection = selected.get(point.placeId) ?? { readers: 0 }
         if (entry.point && Date.parse(entry.point.fetchedAt) >= Date.parse(point.fetchedAt)) continue
         entry.point = point
+        entry.missing = false
         selected.set(point.placeId, entry)
       }
     },
@@ -105,7 +127,7 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     // All visible occurrences of an ID share one request, including return
     // trips. Releasing the last cell drops its reference, even after failure.
     showLandmark(id: string, show: (label?: string) => void) {
-      const entry = resolve(id, true, undefined, true)
+      const entry = resolve(id, 'row')
       entry.readers++
       let active = true
       void Promise.resolve(entry.pending).then(() => {
@@ -114,16 +136,22 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
       return () => {
         active = false
         entry.readers--
-        if (!entry.readers) displayed.delete(id)
+        if (!entry.readers && displayed.get(id) === entry) displayed.delete(id)
       }
     },
     async landmark(id: string) {
-      const entry = resolve(id, true)
+      const entry = resolve(id, 'landmark')
       await entry.pending
       return entry.label
     },
+    retryMissing(ids: string[]) {
+      for (const id of ids) {
+        const entry = selected.get(id)
+        if (entry) entry.missing = false
+      }
+    },
     async point(id: string) {
-      const entry = resolve(id, false)
+      const entry = resolve(id, 'pin')
       await entry.pending
       return current(entry)
     },
@@ -135,8 +163,18 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
     // Each field gets its own token until a choice or a dismissed search.
     autocomplete() {
       let sessionToken: google.maps.places.AutocompleteSessionToken | undefined
-      return async (input: string) => {
+      let revision = 0
+      function abandon() {
+        revision++
+        sessionToken = undefined
+      }
+      async function search(input: string, signal?: AbortSignal) {
+        const request = ++revision
+        const stale = () => request !== revision || signal?.aborted
         const { AutocompleteSessionToken, AutocompleteSuggestion } = await library()
+        if (stale()) return []
+        // Autocomplete (New) in Maps JS takes an opaque SDK token. The SDK
+        // and both phases use the one browser key configured in google.ts.
         sessionToken ??= new AutocompleteSessionToken()
         const { suggestions } = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
           input,
@@ -145,6 +183,7 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
           includedRegionCodes: ['ca'],
           language: 'en',
         })
+        if (stale()) return []
         return suggestions.flatMap(({ placePrediction: p }) => {
           if (!p?.placeId || !p.text?.text.trim()) return []
           const parts = predictionText(p)
@@ -153,10 +192,17 @@ export function googlePlaces(library: Places, center: google.maps.LatLngLiteral)
           return [{
             ...parts,
             stop: { placeId: p.placeId, address: parts.label },
-            choose: () => { resolve(p.placeId, false, p) },
+            choose() {
+              if (stale()) return false
+              // Retire before any asynchronous work, even on a failed lookup.
+              abandon()
+              select(p)
+              return true
+            },
           }]
         })
       }
+      return { search, abandon }
     },
   }
 }
