@@ -1,6 +1,12 @@
 # Waygon handoff
 
-Updated 27 December 2026 · Development host `master` · Git branch `main`
+Updated 30 December 2026 · Development host `master` · Git branch `main`
+
+## Start here · Driver Google Maps
+
+[Continue the two-marker Android map on master](docs/driver-google-maps-handoff.md). This is the current handoff. It covers the missing Driver coordinates, native SDK setup, map-load costs, test cases and release steps. Keep all Android builds on the SSH host. [The routing audit](docs/routing-audit.md) covers the completed municipal data removal and Google-only estimates.
+
+The older notes below provide historical context. Their release versions, provider states and next steps may be out of date.
 
 ## Manual dispatch and Driver 0.2
 
