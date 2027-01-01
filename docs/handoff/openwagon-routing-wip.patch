@@ -1,0 +1,1962 @@
+diff --git a/bin/android.py b/bin/android.py
+--- a/bin/android.py
++++ b/bin/android.py
+@@ -18,8 +18,7 @@
+ APP = ROOT / "src" / "driver"
+ PRIVATE = Path.home() / ".local/share/waygon"
+ KEYS = PRIVATE / "android"
+-MAPS = KEYS / "maps.key"
+-FIREBASE = PRIVATE / "firebase/google-services.json"
++LEGACY_PROJECT = "waygon-c852d"
+ OUTPUT = ROOT / "output/release"
+ NAME = "waygon-driver.apk"
+ REPO = "ohjime/waygon"
+@@ -35,6 +34,42 @@
+ def require(ok, message):
+     if not ok:
+         raise SystemExit(message)
++
++
++def google_inputs(env):
++    # Choose the two client inputs independently. Project IDs never form
++    # paths and a missing selected file cannot silently use the old one.
++    project = env.get("WAYGON_ANDROID_FIREBASE_PROJECT", LEGACY_PROJECT)
++    maps = env.get("WAYGON_ANDROID_MAPS_PROFILE", "legacy")
++    require(re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project), "Invalid Firebase project ID.")
++    require(maps in ("legacy", "openwagon"), "Unknown Android Maps profile.")
++    folder = "firebase" if project == LEGACY_PROJECT else "firebase/openwagon"
++    key = "maps.key" if maps == "legacy" else "maps-openwagon.key"
++    return project, PRIVATE / folder / "google-services.json", KEYS / key
++
++
++FIREBASE_PROJECT, FIREBASE, MAPS = google_inputs(os.environ)
++
++
++def validate_client(data, project):
++    require(isinstance(data, dict) and "private_key" not in data and
++            data.get("project_info", {}).get("project_id") == project and any(
++                x.get("client_info", {}).get("android_client_info", {}).get("package_name") == PACKAGE
++                for x in data.get("client", [])),
++            "Use the selected Firebase project's Waygon Android client configuration.")
++
++
++def verify_firebase_resources(resources, project):
++    # AAPT2 prints one line per configuration. Require one default value
++    # without consuming a quoted string from the next resource.
++    lines = [line.strip() for line in resources.splitlines() if line.strip()]
++    entries = [i for i, line in enumerate(lines)
++               if re.fullmatch(r"resource\s+0x[0-9a-fA-F]+\s+string/project_id", line)]
++    error = "The APK must contain the selected Firebase project."
++    require(len(entries) == 1, error)
++    value = entries[0] + 1
++    require(value < len(lines) and lines[value] == f'() "{project}"' and
++            (value + 1 == len(lines) or not lines[value + 1].startswith("(")), error)
+ 
+ 
+ def capture(*args, cwd=ROOT):
+@@ -79,10 +114,7 @@
+     for path in inputs:
+         require(path.is_file() and not path.is_symlink() and not path.stat().st_mode & 0o077,
+                 "Missing or insecure private build input " + path.name + ". See src/driver/README.md.")
+-    data = json.loads(FIREBASE.read_text())
+-    require("private_key" not in data and any(
+-        x["client_info"]["android_client_info"]["package_name"] == PACKAGE for x in data["client"]),
+-        "Use the Waygon Android client configuration.")
++    validate_client(json.loads(FIREBASE.read_text()), FIREBASE_PROJECT)
+     key = MAPS.read_text().strip()
+     require(MAPS.stat().st_mode & 0o777 == 0o600 and re.fullmatch(r"[A-Za-z0-9_-]{30,100}", key)
+             and key not in FIREBASE.read_text(), "Use a separate restricted Android Maps SDK key with mode 0600.")
+@@ -117,6 +149,7 @@
+ 
+ 
+ def verify_contents(apk, sdk):
++    verify_firebase_resources(capture(sdk / "aapt2", "dump", "resources", apk), FIREBASE_PROJECT)
+     details = capture(sdk / "aapt2", "dump", "badging", apk)
+     require(f"name='{PACKAGE}' versionCode='{CODE}' versionName='{VERSION}'" in details
+             and "native-code: 'arm64-v8a'" in details and "application-debuggable" not in details
+diff --git a/bin/maps_switch.py b/bin/maps_switch.py
+index ade170f..c3108c7 100644
+--- a/bin/maps_switch.py
++++ b/bin/maps_switch.py
+@@ -7,10 +7,10 @@ import sys
+ import tempfile
+ 
+ MODES = {"sms": "twilio", "push": "fcm", "email": "sendgrid resend smtp",
+-         "payment": "stripe-test stripe-live", "maps": "google"}
++         "payment": "stripe-test stripe-live", "maps": "google", "images": "google"}
+ 
+ 
+-def read(path):
++def read(path, modes=MODES):
+     if path.is_symlink():
+         raise ValueError
+     if not path.exists():
+@@ -25,7 +25,7 @@ def read(path):
+         return result
+ 
+     result = json.loads(path.read_text(), object_pairs_hook=unique)
+-    if not isinstance(result, dict) or any(k not in MODES or v not in ["", *MODES[k].split()] for k, v in result.items()):
++    if not isinstance(result, dict) or any(k not in modes or v not in ["", *modes[k].split()] for k, v in result.items()):
+         raise ValueError
+     return result
+ 
+@@ -34,7 +34,10 @@ def switch(directory, enabled):
+     path = directory / "activation.json"
+     config = read(path)
+     if enabled:
+-        if not (directory / "maps.json").is_file():
++        route = directory / "maps-routing.json"
++        profile = read(route, {"profile": "legacy openwagon"}).get("profile") if route.exists() or route.is_symlink() else "legacy"
++        selected = {"legacy": "maps.json", "openwagon": "maps-openwagon.json"}.get(profile)
++        if not selected or not (directory / selected).is_file():
+             raise ValueError
+         config["maps"] = "google"
+     else:
+diff --git a/bin/services.sh b/bin/services.sh
+index 2aeb1ab..3a0a550 100644
+--- a/bin/services.sh
++++ b/bin/services.sh
+@@ -23,7 +23,9 @@ fi
+ dc exec -T server /dispatch providers | python3 -Bc '
+ import json,sys
+ config=json.load(sys.stdin)
+-for name in ("maps","email","sms","push","payment"):
++for name in ("maps","email","sms","push","openwagonPush","payment","images"):
++    if name in ("images","openwagonPush") and not config.get(name):
++        continue
+     c=config[name]
+     state="ON" if c["enabled"] else "configured, off" if c["configured"] else "incomplete, off" if c["credential"] else "not configured, off"
+     if name=="payment" and c["enabled"]:
+diff --git a/src/dispatch/src/features/settings/Integrations.tsx b/src/dispatch/src/features/settings/Integrations.tsx
+index a58c032..d15bdb4 100644
+--- a/src/dispatch/src/features/settings/Integrations.tsx
++++ b/src/dispatch/src/features/settings/Integrations.tsx
+@@ -7,6 +7,7 @@ import { LoadError, State } from '../../core/ui/Status.tsx'
+ 
+ const services = [
+   ['push', 'Driver notifications', 'Native build and device permission required.'],
++  ['openwagonPush', 'Openwagon notifications', 'Available to matching Android builds with notification permission.'],
+   ['sms', 'Passenger SMS', 'An approved sending number or messaging service is required.'],
+   [
+     'email',
+@@ -14,6 +15,7 @@ const services = [
+     'Use a verified sender. SendGrid and Resend use HTTPS. SMTP needs a host that allows mail ports.',
+   ],
+   ['payment', 'Hosted checkout', 'Uses a restricted API key and verified webhook events.'],
++  ['images', 'Private image storage', 'New uploads stay private pending administrator review.'],
+   ['maps', 'Search and routing', 'Google requests use the project’s Maps, Routes and Places quotas.'],
+ ] as const
+ function ConnectionsPanel({ v }: { v: Connections }) {
+@@ -22,6 +24,7 @@ function ConnectionsPanel({ v }: { v: Connections }) {
+       <div className="desk-connections">
+         {services.map(([key, label, help]) => {
+           const c = v[key]
++          if (!c) return null
+           return (
+             <div key={key}>
+               <span>
+diff --git a/src/driver/src/core/clients/notifications.ts b/src/driver/src/core/clients/notifications.ts
+index 00944c1..91f3573 100644
+--- a/src/driver/src/core/clients/notifications.ts
++++ b/src/driver/src/core/clients/notifications.ts
+@@ -1,10 +1,11 @@
++import AsyncStorage from '@react-native-async-storage/async-storage'
+ import Constants from 'expo-constants'
+-import { PermissionsAndroid, Platform } from 'react-native'
++import { Linking, PermissionsAndroid, Platform } from 'react-native'
+ import type { Mode } from '../models/connection'
+ import type { Platform as Phone } from '../models/driver'
+ 
+-// Keep the native module out of the Expo Go execution path. Registration
+-// happens only after a tap or restoration of a previously opted-in session.
++// Keep the native module out of Expo Go. Store only the driver's explicit
++// opt-out on this phone. A permission denial is managed by the OS.
+ export function createNotifications(mode: Mode) {
+   const os = Platform.OS
+   const platform: Phone | undefined =
+@@ -15,33 +16,52 @@ export function createNotifications(mode: Mode) {
+       ? os
+       : undefined
+ 
+-  async function sdk() {
++  const preference = (id: string) => 'waygon.' + mode + '.notifications.off.v1.' + id
++  function sdk() {
+     if (!platform) throw new Error('Use a configured native build.')
+-    return import('@react-native-firebase/messaging')
++    // eslint-disable-next-line @typescript-eslint/no-require-imports -- Native module absent from Expo Go.
++    return require('@react-native-firebase/messaging') as typeof import('@react-native-firebase/messaging')
+   }
+   async function token(ask: boolean) {
+-    const f = await sdk()
++    const f = sdk()
+     const m = f.getMessaging()
+     if (platform === 'android' && Number(Platform.Version) >= 33) {
+       const name = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+-      if (
+-        !(await PermissionsAndroid.check(name)) &&
+-        (!ask || (await PermissionsAndroid.request(name)) !== PermissionsAndroid.RESULTS.GRANTED)
+-      )
+-        return ''
+-    } else if (platform === 'ios') {
+-      const permission = ask ? await f.requestPermission(m) : await f.hasPermission(m)
++      if (!(await PermissionsAndroid.check(name))) {
++        if (!ask) return ''
++        const result = await PermissionsAndroid.request(name)
++        if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) await Linking.openSettings()
++        if (result !== PermissionsAndroid.RESULTS.GRANTED) return ''
++      }
++    } else {
++      let permission = await f.hasPermission(m)
++      if (ask && platform === 'ios' && permission === f.AuthorizationStatus.NOT_DETERMINED) {
++        permission = await f.requestPermission(m)
++      } else if (ask && permission === f.AuthorizationStatus.DENIED) {
++        await Linking.openSettings()
++      }
+       if (permission !== f.AuthorizationStatus.AUTHORIZED && permission !== f.AuthorizationStatus.PROVISIONAL)
+         return ''
+-      if (!f.isDeviceRegisteredForRemoteMessages(m)) await f.registerDeviceForRemoteMessages(m)
++      if (platform === 'ios' && !f.isDeviceRegisteredForRemoteMessages(m))
++        await f.registerDeviceForRemoteMessages(m)
+     }
+     return f.getToken(m)
+   }
+   return {
+     platform,
++    firebaseProject() {
++      if (!platform) return undefined
++      // Use the same native Firebase app that issues the token. Never infer
++      // this from the package name, Maps configuration or the server.
++      const id = sdk().getMessaging().app.options.projectId
++      return typeof id === 'string' && /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(id) ? id : undefined
++    },
+     token,
++    optedOut: async (id: string) => (await AsyncStorage.getItem(preference(id))) === '1',
++    setOptOut: (id: string, off: boolean) =>
++      off ? AsyncStorage.setItem(preference(id), '1') : AsyncStorage.removeItem(preference(id)),
+     async listen(refresh: () => void, rotate: (token: string) => void) {
+-      const f = await sdk(),
++      const f = sdk(),
+         m = f.getMessaging()
+       const stop = [
+         f.onMessage(m, () => refresh()),
+@@ -51,7 +71,7 @@ export function createNotifications(mode: Mode) {
+       return () => stop.forEach((fn) => fn())
+     },
+     async forget() {
+-      const f = await sdk(),
++      const f = sdk(),
+         m = f.getMessaging()
+       await f.deleteToken(m)
+       if (platform === 'ios' && f.isDeviceRegisteredForRemoteMessages(m))
+diff --git a/src/driver/src/core/providers/driver.ts b/src/driver/src/core/providers/driver.ts
+index 9159bc4..c219919 100644
+--- a/src/driver/src/core/providers/driver.ts
++++ b/src/driver/src/core/providers/driver.ts
+@@ -5,6 +5,7 @@ import { RideFailure } from '../models/rides'
+ import { driverRequest, validID, validPermissions } from './request'
+ 
+ type Wire = components['schemas']
++const legacyProject = 'waygon-c852d'
+ const endpoints = {
+   profile: '/api/driver/profile',
+   history: '/api/driver/history',
+@@ -34,11 +35,32 @@ export function createDriverProvider(
+     if (!saved?.id || !Number.isSafeInteger(saved.version)) throw new RideFailure('invalid')
+     return saved
+   }
+-  async function push(body?: Wire['DeviceRegistration']) {
+-    const result: Wire['Registration'] = await request(endpoints.push, body, 'PUT')
++  let confirmedProject: string | undefined
++  async function push(body?: Pick<Wire['DeviceRegistration'], 'driverId' | 'platform' | 'token'>) {
++    const project = notifications.firebaseProject()
++    const legacy = project === legacyProject
++    // The older API understands only untagged tokens. A new native build
++    // must see its exact project advertised before it may submit a token.
++    let registration: Wire['DeviceRegistration'] | undefined = body
++    if (body?.token) {
++      if (!project || body.platform !== notifications.platform || (!legacy && project !== confirmedProject))
++        throw new RideFailure('invalid')
++      if (!legacy) registration = { ...body, firebaseProject: project }
++    }
++    confirmedProject = undefined
++    const result: Wire['Registration'] = await request(endpoints.push, registration, 'PUT')
+     if (!result || ![result.delivery, result.registered, result.available].every((v) => typeof v === 'boolean'))
+       throw new RideFailure('invalid')
+-    return result
++    const supported = !!project && notifications.platform === 'android' && project === result.openwagonProject
++    if (supported) confirmedProject = project
++    const registered = result.registered && (result.firebaseProject ?? legacyProject) === project
++    if (body?.token && !registered) throw new RideFailure('invalid')
++    return {
++      available: legacy ? result.available : supported,
++      delivery: legacy ? result.delivery : supported,
++      registered,
++      ...(result.registered && !registered && { otherProject: true }),
++    }
+   }
+   return {
+     requestId,
+diff --git a/src/driver/src/features/account/Push.tsx b/src/driver/src/features/account/Push.tsx
+index 663ec93..4fd3dc4 100644
+--- a/src/driver/src/features/account/Push.tsx
++++ b/src/driver/src/features/account/Push.tsx
+@@ -1,126 +1,177 @@
+-import { useCallback, useEffect, useRef, useState } from 'react'
+-import { Text, View } from 'react-native'
++import { useEffect, useRef, useState } from 'react'
++import { AppState, Pressable, StyleSheet, Text, View } from 'react-native'
+ import type { DriverRepository } from '../../core/repositories/driver'
+ import { RideFailure } from '../../core/models/rides'
+ import { describe } from '../../core/models/failure'
+ import { Action, Problem } from '../../core/ui/controls'
+-import { useRead } from '../../core/ui/useRequest'
++import type { PushStatus } from '../../core/models/driver'
++import { Icon } from '../../core/ui/Navigation'
++import { useTheme } from '../../core/ui/Appearance'
+ import { useStyles } from '../../core/ui/styles'
+ 
+ type Props = { repository: DriverRepository; driverId?: string; expire: () => void; refresh: () => void }
+ 
++type Intent = 'check' | 'enable' | 'unlink'
++
+ export function useAlerts({ repository, driverId, expire, refresh }: Props) {
+   const { notifications: client } = repository
+   const platform = client.platform
+-  const load = useCallback(() => repository.push(), [repository])
+-  const {
+-    value,
+-    set,
+-    error,
+-    busy,
+-    refresh: check,
+-  } = useRead(load, expire, !!platform && !!driverId, driverId ?? '')
+-  const [pending, wait] = useState(false)
+-  const [issue, warn] = useState('')
++  const [status, set] = useState<{ owner: string; value: PushStatus }>()
++  const [busy, wait] = useState(false)
++  const [error, warn] = useState('')
+   const [notice, notify] = useState(false)
+-  const chain = useRef(Promise.resolve())
+-  const changing = useRef(false)
+-  const [attempt, retry] = useState(0)
+-  const enabled = !!value?.registered
+-  // Serialise token rotations and removals so a late refresh can’t undo a
+-  // successful unlink on this phone. A new session gets a fresh component.
+-  const register = useCallback(
+-    (token: string) => {
+-      if (!platform || !driverId) throw new RideFailure('invalid')
+-      const request = chain.current.then(() => repository.register(driverId, platform, token))
+-      chain.current = request.then(
+-        () => {},
+-        () => {},
+-      )
+-      return request
+-    },
+-    [driverId, platform, repository],
+-  )
++  const perform = useRef<(intent: Intent) => Promise<void>>(async () => {})
++  const value = status?.owner === driverId ? status?.value : undefined
+ 
+   useEffect(() => {
+-    if (!platform || !driverId || !enabled || pending || busy) return
++    if (!platform || !driverId) return
++    const owner = driverId
++    const phone = platform
+     let active = true
++    let last = ''
++    let unlinking = false
+     let stop: (() => void) | undefined
+-    function onError(e: unknown) {
+-      if (!active) return
+-      if (e instanceof RideFailure && e.reason === 'expired') expire()
+-      else warn('Push unavailable. Refresh to check for updates.')
+-    }
+-    function rotate(token: string) {
+-      if (!active || changing.current) return
+-      register(token)
+-        .then((next) => {
+-          if (active) set(next)
+-        })
+-        .catch(onError)
++    let chain = Promise.resolve()
++    function unsubscribe() {
++      stop?.()
++      stop = undefined
++      last = ''
+     }
+-    async function restore() {
+-      const token = await client.token(false)
++    async function reconcile(intent: Intent) {
+       if (!active) return
+-      rotate(token)
+-      if (!token) return
+-      const cleanup = await client.listen(() => {
+-        if (active) {
+-          notify(true)
+-          refresh()
++      let current: PushStatus | undefined
++      let localOff = false
++      wait(true)
++      warn('')
++      try {
++        // Persist an unlink before network I/O. A failed removal is retried
++        // at the next check, including after a cold start or sign-in.
++        if (intent !== 'check') await client.setOptOut(owner, intent === 'unlink')
++        const off = await client.optedOut(owner)
++        if (!active) return
++        if (off) {
++          unsubscribe()
++          localOff = true
++          set((previous) =>
++            previous?.owner === owner ? { owner, value: { ...previous.value, registered: false } } : previous,
++          )
++        }
++        current = await repository.push()
++        if (!active) return
++        if (current.available || off) {
++          const token = off ? '' : await client.token(intent === 'enable')
++          if (!active) return
++          if (!token) {
++            localOff = true
++            unsubscribe()
++            if (intent === 'enable') warn('Allow notifications in phone settings to receive alerts.')
++          }
++          if (token ? !current.registered || token !== last : current.registered || current.otherProject) {
++            // The server may still have the previous token. Keep Enable
++            // available if the replacement cannot be confirmed.
++            current = { ...current, registered: false }
++            current = await repository.register(owner, phone, token)
++            if (!active) return
++            last = current.registered ? token : ''
++          }
++          if (token && current.registered && !stop && active) {
++            const cleanup = await client.listen(
++              () => {
++                if (active) {
++                  notify(true)
++                  refresh()
++                }
++              },
++              () => {
++                // Re-read permission and the current token, even on rotation.
++                if (active && !unlinking) void enqueue('check')
++              },
++            )
++            if (!active) cleanup()
++            else stop = cleanup
++          }
++        } else unsubscribe()
++        if (active) set({ owner, value: current })
++      } catch (e) {
++        if (!active) return
++        // An old server registration does not override a local opt-out or
++        // revoked OS permission when the attempt to remove it fails.
++        if (current) set({ owner, value: localOff ? { ...current, registered: false } : current })
++        if (e instanceof RideFailure && e.reason === 'expired') expire()
++        else warn(e instanceof RideFailure ? describe(e) : 'Push unavailable. Refresh to check for updates.')
++      } finally {
++        if (intent === 'unlink') {
++          if (active && localOff) {
++            await client.forget().catch(() => {
++              if (active) warn('Could not clear this phone’s token. Check notifications again when online.')
++            })
++          }
++          unlinking = false
+         }
+-      }, rotate)
+-      if (!active) cleanup()
+-      else stop = cleanup
++        if (active) wait(false)
++      }
++    }
++    function enqueue(intent: Intent) {
++      if (intent === 'unlink') unlinking = true
++      chain = chain.then(() => reconcile(intent))
++      return chain
+     }
+-    restore().catch(onError)
++    perform.current = enqueue
++    const app = AppState.addEventListener('change', (state) => {
++      if (state === 'active') void enqueue('check')
++    })
++    if (AppState.currentState !== 'background') void enqueue('check')
+     return () => {
+       active = false
+-      stop?.()
++      app.remove()
++      unsubscribe()
++      perform.current = async () => {}
+     }
+-  }, [client, platform, driverId, enabled, pending, busy, attempt, register, expire, set, refresh])
+-  async function toggle() {
+-    if (!platform || !driverId || changing.current) return
+-    changing.current = true
+-    wait(true)
+-    warn('')
+-    try {
+-      const token = enabled ? '' : await client.token(true)
+-      if (!enabled && !token) {
+-        warn('Allow notifications in phone settings, then try again.')
+-        return
+-      }
+-      const saved = await register(token)
+-      set(saved)
+-      if (enabled)
+-        await client.forget().catch(() => warn('Unlinked. This phone could not clear its local token.'))
+-    } catch (e) {
+-      if (e instanceof RideFailure && e.reason === 'expired') expire()
+-      else {
+-        warn(e instanceof RideFailure ? describe(e) : 'Notifications could not be configured on this phone.')
+-        check()
+-      }
+-    } finally {
+-      changing.current = false
+-      wait(false)
+-    }
+-  }
++  }, [client, platform, driverId, repository, expire, refresh])
++
+   return {
+     platform,
+     value,
+-    error: error || issue,
+-    busy: busy || pending,
+-    check: () => {
+-      warn('')
+-      retry((n) => n + 1)
+-      check()
+-    },
+-    toggle,
++    busy,
++    error,
++    check: () => perform.current('check'),
++    toggle: () => perform.current(value?.registered ? 'unlink' : 'enable'),
++    enable: () => perform.current('enable'),
+     notice,
+     dismiss: () => notify(false),
+   }
+ }
+ 
++export function NotificationBanner({ alerts }: { alerts: ReturnType<typeof useAlerts> }) {
++  const { palette: c } = useTheme()
++  const styles = useStyles()
++  if (!alerts.platform || !alerts.value?.available || !alerts.value.delivery || alerts.value.registered)
++    return null
++  return (
++    <View style={[s.banner, { backgroundColor: c.caution }]}>
++      <Icon name="bell" size={18} color={c.warning} />
++      <Text style={[styles.text, styles.grow, { color: c.warning, fontWeight: '600' }]}>
++        Please enable notifications.
++      </Text>
++      <Pressable
++        accessibilityRole="button"
++        accessibilityLabel="Enable notifications"
++        disabled={alerts.busy}
++        accessibilityState={{ busy: alerts.busy, disabled: alerts.busy }}
++        onPress={alerts.enable}
++        style={[s.enable, { backgroundColor: c.primary, opacity: alerts.busy ? 0.65 : 1 }]}
++      >
++        <Text style={[styles.tag, { color: c.onPrimary }]}>Enable</Text>
++      </Pressable>
++    </View>
++  )
++}
++
++const s = StyleSheet.create({
++  banner: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 6 },
++  enable: { minHeight: 44, paddingHorizontal: 14, borderRadius: 12, justifyContent: 'center' },
++})
++
+ export function Push({ alerts: a }: { alerts: ReturnType<typeof useAlerts> }) {
+   const styles = useStyles()
+   return (
+diff --git a/src/server/src/core/providers.go b/src/server/src/core/providers.go
+index cd33255..b528add 100644
+--- a/src/server/src/core/providers.go
++++ b/src/server/src/core/providers.go
+@@ -32,6 +32,10 @@ type Notifier interface {
+ 	Wake(ctx context.Context, token string) Acceptance
+ }
+ 
++// This is the project of all previously issued, untagged device tokens.
++// It must never follow a change of sender credentials.
++const LegacyFirebaseProject = "waygon-c852d"
++
+ // Card entry is hosted by the processor. A hosted link and a selected
+ // saved card have separate confirmation and reconciliation paths.
+ type CheckoutOrder struct {
+@@ -71,20 +75,25 @@ type Connection struct {
+ 	Enabled    bool   `json:"enabled"`
+ }
+ type Connections struct {
+-	Email        Connection `json:"email"`
+-	SMS          Connection `json:"sms"`
+-	Push         Connection `json:"push"`
+-	Payment      Connection `json:"payment"`
+-	Maps         Connection `json:"maps"`
+-	LivePayments bool       `json:"livePayments"`
++	Email         Connection  `json:"email"`
++	SMS           Connection  `json:"sms"`
++	Push          Connection  `json:"push"`
++	OpenwagonPush *Connection `json:"openwagonPush,omitempty"`
++	Payment       Connection  `json:"payment"`
++	Images        *Connection `json:"images,omitempty"`
++	Maps          Connection  `json:"maps"`
++	LivePayments  bool        `json:"livePayments"`
+ }
+ type Providers struct {
+-	Status         Connections
+-	Email          Mailer
+-	SMS            Texter
+-	Push           Notifier
+-	Payment        Checkout
+-	PaymentEvents  []PaymentVerifier
+-	MapsBrowserKey string
+-	ReturnURL      string
++	Status           Connections
++	Images           ImageStore
++	Email            Mailer
++	SMS              Texter
++	Push             Notifier
++	OpenwagonProject string
++	OpenwagonPush    Notifier
++	Payment          Checkout
++	PaymentEvents    []PaymentVerifier
++	MapsBrowserKey   string
++	ReturnURL        string
+ }
+diff --git a/src/server/src/features/connectors/configure.go b/src/server/src/features/connectors/configure.go
+index 14cb518..d3c1616 100644
+--- a/src/server/src/features/connectors/configure.go
++++ b/src/server/src/features/connectors/configure.go
+@@ -22,6 +22,7 @@ type activation struct {
+ 	Push    string `json:"push"`
+ 	Payment string `json:"payment"`
+ 	Maps    string `json:"maps"`
++	Images  string `json:"images"`
+ }
+ 
+ func load(root *os.Root, file string, v any) bool {
+@@ -38,7 +39,7 @@ func load(root *os.Root, file string, v any) bool {
+ 		return false
+ 	}
+ 	dec := json.NewDecoder(io.LimitReader(f, 65537))
+-	if file != "firebase" {
++	if _, account := v.(*serviceAccount); !account {
+ 		dec.DisallowUnknownFields()
+ 	}
+ 	return dec.Decode(v) == nil && dec.Decode(new(any)) == io.EOF
+@@ -96,13 +97,7 @@ func Load(dir, dispatchOrigin string) core.Providers {
+ 	if p.Status.SMS.Enabled {
+ 		p.SMS = text
+ 	}
+-	var firebase serviceAccount
+-	loaded := load(root, "firebase", &firebase)
+-	pusher := firebase.sender()
+-	p.Status.Push = status("Firebase Cloud Messaging", loaded && pusher != nil, cfg.Push == "fcm")
+-	if p.Status.Push.Enabled {
+-		p.Push = pusher
+-	}
++	googleProviders(root, cfg, &p, serviceAccount.tokenSource)
+ 	// Store live and sandbox credentials independently. Turning off checkout
+ 	// creation must not discard verifiers for existing orders.
+ 	var sandbox, production stripe
+@@ -126,13 +121,6 @@ func Load(dir, dispatchOrigin string) core.Providers {
+ 	if p.Status.Payment.Enabled {
+ 		p.Payment = pay
+ 	}
+-	var maps struct {
+-		BrowserKey string `json:"browserKey"`
+-	}
+-	p.Status.Maps = status("Google Maps", load(root, "maps", &maps) && browserKey.MatchString(maps.BrowserKey), cfg.Maps == "google")
+-	if p.Status.Maps.Enabled {
+-		p.MapsBrowserKey = maps.BrowserKey
+-	}
+ 	return p
+ }
+ 
+diff --git a/src/server/src/features/connectors/firebase.go b/src/server/src/features/connectors/firebase.go
+index ea419f5..ebdbdc3 100644
+--- a/src/server/src/features/connectors/firebase.go
++++ b/src/server/src/features/connectors/firebase.go
+@@ -31,11 +31,13 @@ type fcm struct {
+ 	tokens  oauth2.TokenSource
+ }
+ 
+-func (a serviceAccount) sender() *fcm {
++func (a serviceAccount) matches(project string) bool {
+ 	const endpoint = "https://oauth2.googleapis.com/token"
+-	if a.Type != "service_account" || !projectID.MatchString(a.Project) || !strings.HasSuffix(a.Email, "@"+a.Project+".iam.gserviceaccount.com") || a.Endpoint != endpoint {
+-		return nil
+-	}
++	return a.Type == "service_account" && a.Project == project && projectID.MatchString(project) &&
++		strings.HasSuffix(a.Email, "@"+project+".iam.gserviceaccount.com") && a.Endpoint == endpoint
++}
++
++func (a serviceAccount) tokenSource(scope string) oauth2.TokenSource {
+ 	block, _ := pem.Decode([]byte(a.Key))
+ 	if block == nil {
+ 		return nil
+@@ -47,8 +49,8 @@ func (a serviceAccount) sender() *fcm {
+ 	if _, ok := parsed.(*rsa.PrivateKey); !ok {
+ 		return nil
+ 	}
+-	cfg := jwt.Config{Email: a.Email, PrivateKey: []byte(a.Key), PrivateKeyID: a.KeyID, TokenURL: endpoint, Scopes: []string{"https://www.googleapis.com/auth/firebase.messaging"}}
+-	return &fcm{project: a.Project, tokens: cfg.TokenSource(context.WithValue(context.Background(), oauth2.HTTPClient, httpClient))}
++	cfg := jwt.Config{Email: a.Email, PrivateKey: []byte(a.Key), PrivateKeyID: a.KeyID, TokenURL: a.Endpoint, Scopes: []string{scope}}
++	return cfg.TokenSource(context.WithValue(context.Background(), oauth2.HTTPClient, httpClient))
+ }
+ 
+ func (f *fcm) Wake(ctx context.Context, device string) core.Acceptance {
+diff --git a/src/server/src/features/delivery/delivery.go b/src/server/src/features/delivery/delivery.go
+index 55b7378..169ce68 100644
+--- a/src/server/src/features/delivery/delivery.go
++++ b/src/server/src/features/delivery/delivery.go
+@@ -43,7 +43,13 @@ func New(db *sql.DB, p core.Providers, sessionKey string) *Service {
+ 	}
+ 	if s.seal == nil {
+ 		s.providers.Push = nil
++		s.providers.OpenwagonPush = nil
+ 		s.providers.Status.Push.Enabled = false
++		if status := p.Status.OpenwagonPush; status != nil {
++			off := *status
++			off.Enabled = false
++			s.providers.Status.OpenwagonPush = &off
++		}
+ 	}
+ 	return s
+ }
+diff --git a/src/server/src/features/delivery/devices.go b/src/server/src/features/delivery/devices.go
+index e3a34ba..3c358c5 100644
+--- a/src/server/src/features/delivery/devices.go
++++ b/src/server/src/features/delivery/devices.go
+@@ -11,31 +11,74 @@ import (
+ )
+ 
+ type Registration struct {
+-	Available  bool `json:"available"`
+-	Delivery   bool `json:"delivery"`
+-	Registered bool `json:"registered"`
++	Available        bool   `json:"available"`
++	Delivery         bool   `json:"delivery"`
++	Registered       bool   `json:"registered"`
++	FirebaseProject  string `json:"firebaseProject,omitempty" doc:"Project of this session's current registration."`
++	OpenwagonProject string `json:"openwagonProject,omitempty" doc:"Additional Android project accepting registrations. The three original flags retain their legacy meaning."`
+ }
+ type DeviceRegistration struct {
+-	DriverID string `json:"driverId" minLength:"1" maxLength:"36"`
+-	Platform string `json:"platform" enum:"ios,android"`
+-	Token    string `json:"token" maxLength:"4096" doc:"An empty token unregisters only this mobile session."`
++	DriverID        string `json:"driverId" minLength:"1" maxLength:"36"`
++	Platform        string `json:"platform" enum:"ios,android"`
++	Token           string `json:"token" maxLength:"4096" doc:"An empty token unregisters only this mobile session."`
++	FirebaseProject string `json:"firebaseProject,omitempty" minLength:"6" maxLength:"30" doc:"Native Firebase project ID. Omit for the legacy client."`
++}
++
++// The additional project must be enabled and have its own matching sender.
++// Never substitute another sender, even during a configuration rollback.
++func (s *Service) openwagonProject() string {
++	if s.providers.OpenwagonPush == nil || s.providers.OpenwagonProject == core.LegacyFirebaseProject {
++		return ""
++	}
++	return s.providers.OpenwagonProject
++}
++
++func (s *Service) activeProjects() []string {
++	var projects []string
++	if s.providers.Push != nil {
++		projects = append(projects, core.LegacyFirebaseProject)
++	}
++	if project := s.openwagonProject(); project != "" {
++		projects = append(projects, project)
++	}
++	return projects
++}
++
++// Keep existing ciphertext readable. Bind new tokens to both the session
++// and the project so a changed tag cannot send them through the old sender.
++func deviceBinding(session []byte, project string) []byte {
++	if project == core.LegacyFirebaseProject {
++		return session
++	}
++	return append(session[:len(session):len(session)], project...)
+ }
+ 
+ func (s *Service) registration(ctx context.Context, _ *struct{}) (*core.Response[Registration], error) {
+ 	a := core.Current(ctx)
+-	out := Registration{Available: s.seal != nil && s.providers.Status.Push.Configured, Delivery: s.providers.Push != nil}
+-	err := s.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM push_devices p JOIN fleet_members m ON p.member_id=m.id
+- WHERE p.session_digest=$1 AND m.subject=$2 AND NOT m.disabled)`, a.SessionDigest, a.Subject).Scan(&out.Registered)
++	out := Registration{Available: s.seal != nil && s.providers.Status.Push.Configured, Delivery: s.providers.Push != nil,
++		OpenwagonProject: s.openwagonProject()}
++	err := s.DB.QueryRowContext(ctx, `SELECT p.firebase_project FROM push_devices p JOIN fleet_members m ON p.member_id=m.id
++ WHERE p.session_digest=$1 AND m.subject=$2 AND NOT m.disabled`, a.SessionDigest, a.Subject).Scan(&out.FirebaseProject)
++	if err == sql.ErrNoRows {
++		return core.Result(out), nil
++	}
+ 	if err != nil {
+ 		return nil, core.Unavailable()
+ 	}
++	out.Registered = true
+ 	return core.Result(out), nil
+ }
+ 
+ func (s *Service) subscribe(ctx context.Context, in *struct{ Body DeviceRegistration }) (*core.Response[Registration], error) {
+ 	a, b := core.Current(ctx), in.Body
++	if b.FirebaseProject == "" {
++		b.FirebaseProject = core.LegacyFirebaseProject
++	}
++	if b.FirebaseProject != core.LegacyFirebaseProject && (b.FirebaseProject != s.openwagonProject() || b.Platform != "android") {
++		return nil, core.Invalid("Unsupported Firebase project for this device.")
++	}
+ 	if b.Token != "" {
+-		if s.seal == nil || !s.providers.Status.Push.Configured {
++		if s.seal == nil || b.FirebaseProject == core.LegacyFirebaseProject && !s.providers.Status.Push.Configured {
+ 			return nil, core.Invalid("Push notifications are not configured.")
+ 		}
+ 		if len(b.Token) < 32 || strings.IndexFunc(b.Token, func(c rune) bool { return c < '!' || c > '~' }) != -1 {
+@@ -62,17 +105,24 @@ func (s *Service) subscribe(ctx context.Context, in *struct{ Body DeviceRegistra
+ 		}
+ 	} else {
+ 		digest := sha256.Sum256([]byte(b.Token))
+-		sealed := s.seal.Seal(nil, nil, []byte(b.Token), a.SessionDigest)
++		sealed := s.seal.Seal(nil, nil, []byte(b.Token), deviceBinding(a.SessionDigest, b.FirebaseProject))
+ 		// Transfer a reused device to the new session. Do not leave an old account
+ 		// subscribed on a shared phone. Re-registering the same session is safe.
+-		if _, err = tx.ExecContext(ctx, `DELETE FROM push_devices WHERE fingerprint=$1 AND session_digest!=$2`, digest[:], a.SessionDigest); err != nil {
++		if _, err = tx.ExecContext(ctx, `DELETE FROM push_devices WHERE fingerprint=$1 AND session_digest!=$2 AND firebase_project=$3`, digest[:], a.SessionDigest, b.FirebaseProject); err != nil {
+ 			return nil, core.Unavailable()
+ 		}
+-		_, err = tx.ExecContext(ctx, `INSERT INTO push_devices(session_digest,member_id,fingerprint,token,platform) VALUES ($1,$2,$3,$4,$5)
+-    ON CONFLICT (session_digest) DO UPDATE SET token=EXCLUDED.token,fingerprint=EXCLUDED.fingerprint,platform=EXCLUDED.platform,updated_at=clock_timestamp()`, a.SessionDigest, b.DriverID, digest[:], sealed, b.Platform)
++		// A known token cannot be relabelled as belonging to a different project.
++		saved, err := tx.ExecContext(ctx, `INSERT INTO push_devices(session_digest,member_id,fingerprint,token,platform,firebase_project) VALUES ($1,$2,$3,$4,$5,$6)
++    ON CONFLICT (session_digest) DO UPDATE SET token=EXCLUDED.token,fingerprint=EXCLUDED.fingerprint,platform=EXCLUDED.platform,
++    firebase_project=EXCLUDED.firebase_project,updated_at=clock_timestamp()
++    WHERE push_devices.fingerprint!=EXCLUDED.fingerprint OR push_devices.firebase_project=EXCLUDED.firebase_project`,
++			a.SessionDigest, b.DriverID, digest[:], sealed, b.Platform, b.FirebaseProject)
+ 		if err != nil {
+ 			return nil, core.WriteError(err)
+ 		}
++		if n, _ := saved.RowsAffected(); n != 1 {
++			return nil, core.Invalid("Device token belongs to another Firebase project.")
++		}
+ 	}
+ 	if tx.Commit() != nil {
+ 		return nil, core.Unavailable()
+@@ -84,13 +134,15 @@ func (s *Service) subscribe(ctx context.Context, in *struct{ Body DeviceRegistra
+ // Wake is called inside the originating transaction. A push only requests a
+ // resync. Persisted notices and foreground receipts remain authoritative.
+ func (s *Service) Wake(ctx context.Context, tx *sql.Tx, ride, driver, purpose, source string) error {
+-	if s.providers.Push == nil {
++	projects := s.activeProjects()
++	if len(projects) == 0 {
+ 		return nil
+ 	}
+ 	_, err := tx.ExecContext(ctx, `INSERT INTO deliveries(ride_id,version,device_id,source,channel,purpose)
+  SELECT r.id,r.version,p.id,$3||':'||$4||':'||p.id::text,'push',$3 FROM push_devices p
+  JOIN waygon_sessions a ON a.digest=p.session_digest JOIN fleet_members m ON m.id=p.member_id
+  JOIN rides r ON r.id=$1 WHERE p.member_id=$2 AND NOT m.disabled AND a.expires_at>extract(epoch FROM now())
+- ON CONFLICT(source) DO NOTHING`, ride, driver, purpose, source)
++ AND p.firebase_project=ANY($5::text[])
++ ON CONFLICT(source) DO NOTHING`, ride, driver, purpose, source, projects)
+ 	return err
+ }
+diff --git a/src/server/src/features/delivery/schema.sql b/src/server/src/features/delivery/schema.sql
+index d10e44a..e9cea8d 100644
+--- a/src/server/src/features/delivery/schema.sql
++++ b/src/server/src/features/delivery/schema.sql
+@@ -9,6 +9,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
+  platform text NOT NULL CHECK(platform IN ('ios','android')),
+  updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+ );
++-- The installed Driver and every existing registration predate project tags.
++-- Keep their identity stable even if only the second sender is available.
++ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS firebase_project text
++ NOT NULL DEFAULT 'waygon-c852d' CHECK (firebase_project ~ '^[a-z][a-z0-9-]{4,28}[a-z0-9]$');
+ CREATE INDEX IF NOT EXISTS push_devices_driver ON push_devices(member_id);
+ -- Passenger contacts and message bodies are resolved just before sending.
+ -- Delivery rows and event records contain no credentials or contact details.
+diff --git a/src/server/src/features/delivery/worker.go b/src/server/src/features/delivery/worker.go
+index 2d9f70b..2fccf8a 100644
+--- a/src/server/src/features/delivery/worker.go
++++ b/src/server/src/features/delivery/worker.go
+@@ -37,6 +37,7 @@ type job struct {
+ 	ID, DeviceID, RideID, Source string
+ 	Attempts                     int
+ 	Fingerprint                  []byte
++	FirebaseProject              string
+ 	ReminderAt                   *time.Time
+ 	RecipientSlot                int
+ }
+@@ -72,7 +73,7 @@ func (s *Service) ProcessOne(ctx context.Context) bool {
+ 		accepted.State = core.Rejected
+ 	}
+ 	if accepted.State == core.Gone && j.DeviceID != "" {
+-		_, _ = s.DB.ExecContext(finish, `DELETE FROM push_devices WHERE id=$1 AND fingerprint=$2`, j.DeviceID, j.Fingerprint)
++		_, _ = s.DB.ExecContext(finish, `DELETE FROM push_devices WHERE id=$1 AND fingerprint=$2 AND firebase_project=$3`, j.DeviceID, j.Fingerprint, j.FirebaseProject)
+ 	}
+ 	seconds := max(60, int(accepted.RetryAfter.Seconds()), 30*(1<<min(5, j.Attempts)))
+ 	if j.Channel == "push" {
+@@ -95,7 +96,7 @@ func (s *Service) dispatch(ctx context.Context, j *job) core.Acceptance {
+ 	if !recent {
+ 		return core.Acceptance{State: "expired"}
+ 	}
+-	if j.Channel == "push" && s.providers.Push == nil || j.Channel == "email" && s.providers.Email == nil || j.Channel == "sms" && s.providers.SMS == nil {
++	if j.Channel == "push" && len(s.activeProjects()) == 0 || j.Channel == "email" && s.providers.Email == nil || j.Channel == "sms" && s.providers.SMS == nil {
+ 		return core.Acceptance{State: "disabled"}
+ 	}
+ 	if j.Channel == "push" {
+@@ -103,7 +104,10 @@ func (s *Service) dispatch(ctx context.Context, j *job) core.Acceptance {
+ 			return skip
+ 		}
+ 		var token, digest []byte
+-		err := s.DB.QueryRowContext(ctx, `SELECT p.token,p.session_digest,p.fingerprint
++		var platform string
++		// Read the current token and its project together. A queued wake can
++		// outlive a token rotation, a client upgrade or a sender rollback.
++		err := s.DB.QueryRowContext(ctx, `SELECT p.token,p.session_digest,p.fingerprint,p.firebase_project,p.platform
+      FROM push_devices p JOIN fleet_members m ON m.id=p.member_id
+      JOIN waygon_sessions a ON p.session_digest=a.digest JOIN rides r ON r.id=$2
+      WHERE p.id=$1 AND NOT m.disabled AND a.expires_at>extract(epoch FROM now()) AND NOT r.archived
+@@ -115,18 +119,28 @@ func (s *Service) dispatch(ctx context.Context, j *job) core.Acceptance {
+        AND NOT EXISTS(SELECT 1 FROM ride_receipts x WHERE x.notice_id=n.id)
+        AND NOT EXISTS(SELECT 1 FROM ride_notices n2 WHERE n2.driver_id=n.driver_id AND n2.ride_id=n.ride_id AND n2.version>n.version)
+        AND (r.driver_id=m.id OR n.kind='removed') AND r.billing!='closed') END`,
+-			j.DeviceID, j.RideID, j.Purpose, j.Version, j.ReminderAt).Scan(&token, &digest, &j.Fingerprint)
++			j.DeviceID, j.RideID, j.Purpose, j.Version, j.ReminderAt).Scan(&token, &digest, &j.Fingerprint, &j.FirebaseProject, &platform)
+ 		if errors.Is(err, sql.ErrNoRows) {
+ 			return skip
+ 		}
+ 		if err != nil {
+ 			return retry
+ 		}
+-		clear, err := s.seal.Open(nil, nil, token, digest)
++		var sender core.Notifier
++		switch {
++		case j.FirebaseProject == core.LegacyFirebaseProject:
++			sender = s.providers.Push
++		case platform == "android" && j.FirebaseProject == s.openwagonProject():
++			sender = s.providers.OpenwagonPush
++		}
++		if sender == nil {
++			return core.Acceptance{State: "disabled"}
++		}
++		clear, err := s.seal.Open(nil, nil, token, deviceBinding(digest, j.FirebaseProject))
+ 		if err != nil {
+ 			return core.Acceptance{State: core.Gone}
+ 		}
+-		return s.providers.Push.Wake(ctx, string(clear))
++		return sender.Wake(ctx, string(clear))
+ 	}
+ 	tx, err := s.Snapshot(ctx)
+ 	if err != nil {
+@@ -158,7 +172,8 @@ func (s *Service) QueueReminders(ctx context.Context) {
+ 	if s.providers.Email != nil {
+ 		s.emailReminders(ctx)
+ 	}
+-	if s.providers.Push == nil {
++	projects := s.activeProjects()
++	if len(projects) == 0 {
+ 		return
+ 	}
+ 	_, _ = s.DB.ExecContext(ctx, `INSERT INTO deliveries(ride_id,version,device_id,source,channel,purpose,reminder_at)
+@@ -167,5 +182,6 @@ func (s *Service) QueueReminders(ctx context.Context) {
+  JOIN fleet_members m ON p.member_id=m.id JOIN waygon_sessions a ON a.digest=p.session_digest CROSS JOIN fleet_settings cfg
+  WHERE r.import_data IS NULL AND NOT r.archived AND r.progress='scheduled' AND r.pickup_at>now() AND r.pickup_at<=now()+((cfg.data#>>'{alerts,reminderMinutes}')::int*interval '1 minute')
+  AND NOT m.disabled AND coalesce((m.preferences->>'reminders')::boolean,true) AND a.expires_at>extract(epoch FROM now())
+- ON CONFLICT(source) DO NOTHING`)
++ AND p.firebase_project=ANY($1::text[])
++ ON CONFLICT(source) DO NOTHING`, projects)
+ }
+diff --git a/src/driver/src/core/models/driver.ts b/src/driver/src/core/models/driver.ts
+--- a/src/driver/src/core/models/driver.ts
++++ b/src/driver/src/core/models/driver.ts
+@@ -84,7 +84,7 @@
+   messages: { at: string; fromDriver: boolean; body: string; id: number }[]
+   ratings: { at: string; byDriver: boolean; stars: number; comment: string }[]
+ }
+-export type PushStatus = { registered: boolean; available: boolean; delivery: boolean }
++export type PushStatus = { registered: boolean; available: boolean; delivery: boolean; otherProject?: boolean }
+ export type Platform = 'ios' | 'android'
+ 
+ export function allowedToClose(ride: Ride, p: Permissions) {
+diff --git a/src/driver/test/platform.test.tsx b/src/driver/test/platform.test.tsx
+--- a/src/driver/test/platform.test.tsx
++++ b/src/driver/test/platform.test.tsx
+@@ -388,6 +388,7 @@
+     push: async () => active,
+     register,
+     notifications: {
++      ...repository.notifications,
+       platform: 'ios' as const,
+       token,
+       listen: async (_refresh: () => void, fn: (token: string) => void) => {
+diff --git a/src/driver/test/firebaseRouting.test.tsx b/src/driver/test/firebaseRouting.test.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/driver/test/firebaseRouting.test.tsx
+@@ -0,0 +1,137 @@
++import AsyncStorage from '@react-native-async-storage/async-storage'
++import { act, renderHook } from '@testing-library/react-native'
++import { PermissionsAndroid, Platform } from 'react-native'
++import { createRepositories } from '../src/app/bootstrap'
++import { createNotifications } from '../src/core/clients/notifications'
++import { useAlerts } from '../src/features/account/Push'
++
++jest.mock('expo-constants', () => ({
++  executionEnvironment: 'standalone',
++  expoConfig: { extra: { waygonPush: { android: true, ios: true } } },
++}))
++jest.mock('@react-native-firebase/messaging', () => ({
++  getMessaging: jest.fn(),
++  getToken: jest.fn(async () => 'fictional-new-device'),
++  deleteToken: jest.fn(async () => {}),
++  onMessage: jest.fn(() => jest.fn()),
++  onNotificationOpenedApp: jest.fn(() => jest.fn()),
++  onTokenRefresh: jest.fn(() => jest.fn()),
++}))
++
++const sdk = jest.requireMock('@react-native-firebase/messaging')
++const legacy = 'waygon-c852d'
++const next = 'fictional-next'
++const oldStatus = { available: true, delivery: true, registered: false }
++type Status = typeof oldStatus & { firebaseProject?: string; openwagonProject?: string }
++
++function nativeProject(projectId?: string) {
++  sdk.getMessaging.mockReturnValue({ app: { options: { projectId } } })
++}
++
++function driver(initial: Status) {
++  let status = initial
++  const writes: { driverId: string; platform: string; token: string; firebaseProject?: string }[] = []
++  const repository = createRepositories('production', async (path, options) => {
++    if (path !== '/api/driver/push') throw new Error('Unexpected request')
++    if (options.method === 'PUT') {
++      const body = JSON.parse(String(options.body))
++      writes.push(body)
++      status = {
++        ...status,
++        registered: !!body.token,
++        firebaseProject: body.token ? body.firebaseProject : undefined,
++      }
++    }
++    return new Response(JSON.stringify(status))
++  }).driver
++  return { repository, writes, respond: (value: Status) => { status = value } }
++}
++
++beforeEach(() => {
++  jest.replaceProperty(Platform, 'OS', 'android')
++  jest.spyOn(Platform, 'Version', 'get').mockReturnValue(35)
++  jest.spyOn(PermissionsAndroid, 'check').mockResolvedValue(true)
++  nativeProject(next)
++})
++afterEach(async () => {
++  jest.restoreAllMocks()
++  jest.clearAllMocks()
++  await AsyncStorage.clear()
++})
++
++test('legacy native Firebase keeps the original registration body on old and dual servers', async () => {
++  nativeProject(legacy)
++  for (const status of [oldStatus, { ...oldStatus, openwagonProject: next }]) {
++    const { repository, writes } = driver(status)
++    expect(await repository.push()).toEqual(oldStatus)
++    expect((await repository.register('D1', 'android', 'fictional-legacy-device')).registered).toBe(true)
++    expect(writes).toEqual([{ driverId: 'D1', platform: 'android', token: 'fictional-legacy-device' }])
++  }
++})
++
++test('new app waits for an exact capability, upgrades a legacy session and stops on rollback', async () => {
++  const { repository, respond, writes } = driver({ ...oldStatus, registered: true })
++  const props = { repository, driverId: 'D1', expire: jest.fn(), refresh: jest.fn() }
++  const { result, unmount } = await renderHook(() => useAlerts(props))
++  expect(result.current.value?.available).toBe(false)
++  expect(sdk.getToken).not.toHaveBeenCalled()
++  expect(writes).toHaveLength(0)
++  respond({ ...oldStatus, registered: true, openwagonProject: 'different-project' })
++  await act(async () => result.current.check())
++  expect(sdk.getToken).not.toHaveBeenCalled()
++  respond({ ...oldStatus, registered: true, firebaseProject: legacy, openwagonProject: next })
++  await act(async () => result.current.check())
++  expect(result.current.value?.registered).toBe(true)
++  expect(writes).toEqual([
++    { driverId: 'D1', platform: 'android', token: 'fictional-new-device', firebaseProject: next },
++  ])
++  sdk.getToken.mockResolvedValueOnce('fictional-rotated-device')
++  await act(async () => sdk.onTokenRefresh.mock.calls[0][1]('fictional-rotated-device'))
++  expect(writes[1]).toMatchObject({ token: 'fictional-rotated-device', firebaseProject: next })
++  respond({ ...oldStatus, registered: true, firebaseProject: next })
++  await act(async () => result.current.check())
++  expect(result.current.value).toEqual({ available: false, delivery: false, registered: true })
++  await expect(repository.register('D1', 'android', 'no-route')).rejects.toMatchObject({ reason: 'invalid' })
++  expect(writes).toHaveLength(2)
++  await act(async () => result.current.toggle())
++  expect(writes[2]).toEqual({ driverId: 'D1', platform: 'android', token: '' })
++  expect(sdk.getToken).toHaveBeenCalledTimes(2)
++  await unmount()
++})
++
++test('a new sender can work alone and a downgraded client replaces its registration', async () => {
++  const { repository, writes, respond } = driver({ ...oldStatus, available: false, delivery: false, openwagonProject: next })
++  await expect(repository.register('D1', 'android', 'before-handshake')).rejects.toMatchObject({ reason: 'invalid' })
++  expect(await repository.push()).toEqual(oldStatus)
++  await repository.register('D1', 'android', 'new-device')
++  nativeProject(legacy)
++  respond({ ...oldStatus, registered: true, firebaseProject: next, openwagonProject: next })
++  expect(await repository.push()).toEqual({ ...oldStatus, otherProject: true })
++  await repository.register('D1', 'android', 'legacy-again')
++  expect(writes).toEqual([
++    { driverId: 'D1', platform: 'android', token: 'new-device', firebaseProject: next },
++    { driverId: 'D1', platform: 'android', token: 'legacy-again' },
++  ])
++})
++
++test('missing project metadata and pending Apple support never fall back to the legacy sender', async () => {
++  const { repository, writes } = driver({ ...oldStatus, openwagonProject: next })
++  for (const id of [undefined, '../invalid', 'unknown-project']) {
++    nativeProject(id)
++    expect((await repository.push()).available).toBe(false)
++    await expect(repository.register('D1', 'android', 'invalid-device')).rejects.toMatchObject({ reason: 'invalid' })
++  }
++  expect(writes).toHaveLength(0)
++  nativeProject(next)
++  jest.replaceProperty(Platform, 'OS', 'ios')
++  const apple = driver({ ...oldStatus, openwagonProject: next })
++  expect((await apple.repository.push()).available).toBe(false)
++  await expect(apple.repository.register('D1', 'ios', 'apple')).rejects.toMatchObject({ reason: 'invalid' })
++  expect(apple.writes).toHaveLength(0)
++})
++
++test('Mock and Local do not initialize native Firebase', () => {
++  expect(createNotifications('mock').firebaseProject()).toBeUndefined()
++  expect(createNotifications('local').firebaseProject()).toBeUndefined()
++  expect(sdk.getMessaging).not.toHaveBeenCalled()
++})
+diff --git a/src/server/src/features/connectors/google.go b/src/server/src/features/connectors/google.go
+new file mode 100644
+--- /dev/null
++++ b/src/server/src/features/connectors/google.go
+@@ -0,0 +1,108 @@
++package connectors
++
++import (
++	"errors"
++	"os"
++
++	"github.com/ohjime/waygon/src/server/src/core"
++	"golang.org/x/oauth2"
++)
++
++const (
++	messagingScope = "https://www.googleapis.com/auth/firebase.messaging"
++	storageScope   = "https://www.googleapis.com/auth/devstorage.read_write"
++)
++
++// Keep selectors separate from activation.json. Older releases reject unknown
++// fields there. Only a missing selector defaults to the original configuration.
++func absent(root *os.Root, file string) bool {
++	if root == nil {
++		return true
++	}
++	_, err := root.Lstat(file + ".json")
++	return errors.Is(err, os.ErrNotExist)
++}
++
++type tokenFactory func(serviceAccount, string) oauth2.TokenSource
++
++func googleProviders(root *os.Root, cfg activation, p *core.Providers, tokens tokenFactory) {
++	var legacy, next serviceAccount
++	legacyOK := load(root, "firebase", &legacy) && legacy.matches(core.LegacyFirebaseProject)
++	nextOK := load(root, "firebase-openwagon", &next)
++	sender := func(a serviceAccount, valid, enabled bool) (core.Connection, core.Notifier) {
++		var source oauth2.TokenSource
++		if valid {
++			source = tokens(a, messagingScope)
++		}
++		state := status("Firebase Cloud Messaging", source != nil, cfg.Push == "fcm" && enabled)
++		if !state.Enabled {
++			return state, nil
++		}
++		return state, &fcm{project: a.Project, tokens: source}
++	}
++	p.Status.Push, p.Push = sender(legacy, legacyOK, true)
++	if !absent(root, "firebase-routing") {
++		var route struct {
++			Project string `json:"projectId"`
++			Enabled bool   `json:"enabled"`
++		}
++		valid := load(root, "firebase-routing", &route) && route.Project != core.LegacyFirebaseProject &&
++			nextOK && next.matches(route.Project)
++		state, push := sender(next, valid, route.Enabled)
++		p.Status.OpenwagonPush = &state
++		if state.Enabled {
++			p.OpenwagonPush, p.OpenwagonProject = push, route.Project
++		}
++	}
++	configureMaps(root, cfg, p)
++	configureStorage(root, cfg, p, tokens, legacy.Email, next.Email)
++}
++
++func configureMaps(root *os.Root, cfg activation, p *core.Providers) {
++	name := "maps"
++	var route struct {
++		Profile string `json:"profile"`
++	}
++	if !absent(root, "maps-routing") {
++		if !load(root, "maps-routing", &route) || (route.Profile != "legacy" && route.Profile != "openwagon") {
++			p.Status.Maps = status("Google Maps", false, false)
++			return
++		}
++		if route.Profile == "openwagon" {
++			name = "maps-openwagon"
++		}
++	}
++	var maps struct {
++		BrowserKey string `json:"browserKey"`
++	}
++	configured := load(root, name, &maps) && browserKey.MatchString(maps.BrowserKey)
++	p.Status.Maps = status("Google Maps", configured, cfg.Maps == "google")
++	if p.Status.Maps.Enabled {
++		p.MapsBrowserKey = maps.BrowserKey
++	}
++}
++
++func configureStorage(root *os.Root, cfg activation, p *core.Providers, tokens tokenFactory, legacyEmail, nextEmail string) {
++	name, project, bucket := "images", core.LegacyFirebaseProject, legacyImageBucket
++	if !absent(root, "storage-routing") {
++		var route struct {
++			Project string `json:"projectId"`
++			Bucket  string `json:"bucket"`
++		}
++		if !load(root, "storage-routing", &route) || route.Project == core.LegacyFirebaseProject || !validBucket(route.Bucket) || route.Bucket == legacyImageBucket {
++			p.Status.Images = &core.Connection{Provider: "Cloud Storage"}
++			return
++		}
++		name, project, bucket = "images-openwagon", route.Project, route.Bucket
++	}
++	var account serviceAccount
++	var source oauth2.TokenSource
++	if load(root, name, &account) && account.matches(project) && account.Email != legacyEmail && account.Email != nextEmail {
++		source = tokens(account, storageScope)
++	}
++	storage := status("Cloud Storage", source != nil, cfg.Images == "google")
++	p.Status.Images = &storage
++	if storage.Enabled {
++		p.Images = &googleImages{tokens: source, bucket: bucket, storageOnly: true}
++	}
++}
+diff --git a/src/server/src/features/connectors/google_test.go b/src/server/src/features/connectors/google_test.go
+new file mode 100644
+--- /dev/null
++++ b/src/server/src/features/connectors/google_test.go
+@@ -0,0 +1,215 @@
++package connectors
++
++import (
++	"encoding/json"
++	"net/http"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/ohjime/waygon/src/server/src/core"
++	"golang.org/x/oauth2"
++)
++
++const testProject = "fictional-next"
++
++// Model the non-secret identity metadata only. There is deliberately no
++// private key. The fake factory cannot issue tokens outside this test.
++func googleFixture(t *testing.T) (func(string, any), func(activation) core.Providers) {
++	t.Helper()
++	dir := t.TempDir()
++	root, err := os.OpenRoot(dir)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { root.Close() })
++	write := func(name string, v any) {
++		t.Helper()
++		data, err := json.Marshal(v)
++		if err != nil || os.WriteFile(filepath.Join(dir, name+".json"), data, 0600) != nil {
++			t.Fatal("mock provider configuration")
++		}
++	}
++	wire := func(cfg activation) core.Providers {
++		var p core.Providers
++		googleProviders(root, cfg, &p, func(a serviceAccount, scope string) oauth2.TokenSource {
++			switch scope {
++			case messagingScope:
++				if !strings.HasPrefix(a.Email, "sender@") {
++					t.Fatal("unexpected messaging identity")
++				}
++			case storageScope:
++				if !strings.HasPrefix(a.Email, "storage@") {
++					t.Fatal("unexpected storage identity")
++				}
++			default:
++				t.Fatal("unexpected Google authorization scope")
++			}
++			return oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "mock-" + a.Project})
++		})
++		return p
++	}
++	return write, wire
++}
++
++func fakeAccount(name, project string) map[string]string {
++	return map[string]string{
++		"type": "service_account", "project_id": project,
++		"client_email": name + "@" + project + ".iam.gserviceaccount.com",
++		"token_uri":    "https://oauth2.googleapis.com/token", "extra_google_field": "ignored",
++	}
++}
++
++func TestFirebaseProjectSelection(t *testing.T) {
++	write, wire := googleFixture(t)
++	cfg := activation{Push: "fcm"}
++	write("firebase", fakeAccount("sender", core.LegacyFirebaseProject))
++	write("firebase-openwagon", fakeAccount("sender", testProject))
++	if p := wire(cfg); p.Push == nil || p.OpenwagonPush != nil || p.Status.OpenwagonPush != nil {
++		t.Fatal("staging a sender changed the legacy default")
++	}
++	for _, bad := range []any{
++		map[string]any{"projectId": testProject, "enabled": false},
++		map[string]any{"projectId": testProject, "enabled": true, "unknown": true},
++		map[string]any{"projectId": core.LegacyFirebaseProject, "enabled": true},
++		map[string]any{"projectId": "wrong-project", "enabled": true},
++		map[string]any{"projectId": "other/../project", "enabled": true},
++	} {
++		write("firebase-routing", bad)
++		if p := wire(cfg); p.Push == nil || p.OpenwagonPush != nil || p.OpenwagonProject != "" {
++			t.Fatal("invalid or disabled second route must leave only legacy delivery")
++		}
++	}
++	write("firebase-routing", map[string]any{"projectId": testProject, "enabled": true})
++	if p := wire(activation{}); p.Push != nil || p.OpenwagonPush != nil || !p.Status.OpenwagonPush.Configured {
++		t.Fatal("global push activation must gate both senders")
++	}
++	p := wire(cfg)
++	if p.Push == nil || p.OpenwagonPush == nil || p.OpenwagonProject != testProject || !p.Status.OpenwagonPush.Enabled {
++		t.Fatal("missing second sender")
++	}
++	var expected string
++	calls := 0
++	mockHTTP(t, func(req *http.Request, data []byte) (int, string) {
++		calls++
++		if req.URL.Host != "fcm.googleapis.com" || req.URL.Path != "/v1/projects/"+expected+"/messages:send" ||
++			req.Header.Get("Authorization") != "Bearer mock-"+expected || !strings.Contains(string(data), "mock-device-"+expected) {
++			t.Fatal("FCM endpoint, authorization and device must match the same project")
++		}
++		if expected == testProject {
++			return 403, `{"error":{"details":[{"errorCode":"SENDER_ID_MISMATCH"}]}}`
++		}
++		return 200, "{}"
++	})
++	expected = core.LegacyFirebaseProject
++	if p.Push.Wake(t.Context(), "mock-device-"+expected).State != core.Accepted {
++		t.Fatal("legacy send")
++	}
++	expected = testProject
++	if p.OpenwagonPush.Wake(t.Context(), "mock-device-"+expected).State != core.Rejected || calls != 2 {
++		t.Fatal("sender mismatch must not remove the device or retry on the legacy sender")
++	}
++	write("firebase", fakeAccount("sender", testProject))
++	if p := wire(cfg); p.Push != nil || p.OpenwagonPush == nil {
++		t.Fatal("legacy identity was silently repointed")
++	}
++	for _, field := range []string{"client_email", "token_uri", "type", "project_id"} {
++		bad := fakeAccount("sender", testProject)
++		bad[field] = "wrong"
++		write("firebase-openwagon", bad)
++		if p := wire(cfg); p.OpenwagonPush != nil || p.Status.OpenwagonPush.Configured {
++			t.Fatal("mismatched sender accepted")
++		}
++	}
++}
++
++func TestIndependentGoogleMapsSelection(t *testing.T) {
++	write, wire := googleFixture(t)
++	legacy, staged := strings.Repeat("a", 32), strings.Repeat("b", 32)
++	write("maps", map[string]string{"browserKey": legacy})
++	cfg := activation{Maps: "google"}
++	write("maps-routing", map[string]string{"profile": "openwagon"})
++	if p := wire(cfg); p.Status.Maps.Enabled || p.MapsBrowserKey != "" {
++		t.Fatal("missing selected key fell back to a different project")
++	}
++	write("maps-openwagon", map[string]string{"browserKey": staged})
++	write("firebase-routing", "invalid")
++	if p := wire(cfg); p.MapsBrowserKey != staged || p.Push != nil || p.OpenwagonPush != nil || p.Images != nil {
++		t.Fatal("Maps must work independently of Firebase")
++	}
++	if p := wire(activation{}); p.MapsBrowserKey != "" || !p.Status.Maps.Configured {
++		t.Fatal("Maps activation bypass")
++	}
++	for _, profile := range []string{"", "unknown", "../maps"} {
++		write("maps-routing", map[string]string{"profile": profile})
++		if p := wire(cfg); p.Status.Maps.Enabled || p.MapsBrowserKey != "" {
++			t.Fatal("unknown profile used a browser key")
++		}
++	}
++	write("maps-routing", map[string]string{"profile": "legacy"})
++	if p := wire(cfg); p.MapsBrowserKey != legacy {
++		t.Fatal("legacy Maps rollback")
++	}
++}
++
++func TestIndependentPrivateStorage(t *testing.T) {
++	write, wire := googleFixture(t)
++	cfg := activation{Images: "google"}
++	write("images", fakeAccount("storage", core.LegacyFirebaseProject))
++	write("images-openwagon", fakeAccount("storage", testProject))
++	write("firebase-openwagon", fakeAccount("sender", testProject))
++	if p := wire(cfg); p.Images == nil || p.Images.(*googleImages).bucket != legacyImageBucket {
++		t.Fatal("legacy bucket changed")
++	}
++	route := func(project, bucket string) {
++		write("storage-routing", map[string]string{"projectId": project, "bucket": bucket})
++	}
++	for _, invalid := range []string{"", "gs://bucket", "bucket/path", "bucket?key", "../bad", "bad..name", "127.0.0.1", legacyImageBucket} {
++		route(testProject, invalid)
++		if p := wire(cfg); p.Images != nil || p.Status.Images.Enabled {
++			t.Fatal("unsafe bucket or implicit fallback")
++		}
++	}
++	const bucket = "fictional-private-bucket"
++	route("wrong-project", bucket)
++	if p := wire(cfg); p.Images != nil {
++		t.Fatal("unexpected Storage project")
++	}
++	route(testProject, bucket)
++	if p := wire(activation{}); p.Images != nil || !p.Status.Images.Configured {
++		t.Fatal("Storage activation bypass")
++	}
++	p := wire(cfg)
++	if p.Images == nil || p.Push != nil || p.OpenwagonPush != nil || p.Status.Maps.Enabled {
++		t.Fatal("Storage depends on another provider")
++	}
++	const body = "fictional-object"
++	key := core.ImageDigest([]byte(body))
++	calls := 0
++	mockImages(t, func(req *http.Request) (*http.Response, error) {
++		calls++
++		if req.URL.Scheme != "https" || req.URL.Host != "storage.googleapis.com" || req.Header.Get("Authorization") != "Bearer mock-"+testProject {
++			t.Fatal("unexpected service or identity")
++		}
++		const path = "/storage/v1/b/" + bucket + "/o"
++		if req.Method == "POST" && req.URL.Path == "/upload"+path && req.URL.Query().Get("ifGenerationMatch") == "0" && req.URL.Query().Get("name") == objectName(key) {
++			return imageReply(200, "{}")
++		}
++		if req.Method == "GET" && req.URL.Path == path+"/"+objectName(key) && req.URL.Query().Get("alt") == "media" {
++			return imageReply(200, body)
++		}
++		t.Fatal("unexpected storage operation")
++		return nil, nil
++	})
++	if p.Images.Moderate(t.Context(), []byte(body)) != core.Held || calls != 0 {
++		t.Fatal("Storage must never submit data to a second service")
++	}
++	if err := p.Images.Put(t.Context(), "image/png", []byte(body)); err != nil || calls != 2 {
++		t.Fatal("private create and verified read")
++	}
++	write("images-openwagon", fakeAccount("sender", testProject))
++	if p := wire(cfg); p.Images != nil {
++		t.Fatal("reused messaging identity")
++	}
++}
+diff --git a/src/server/test/firebase_test.go b/src/server/test/firebase_test.go
+new file mode 100644
+--- /dev/null
++++ b/src/server/test/firebase_test.go
+@@ -0,0 +1,181 @@
++package server_test
++
++import (
++	"context"
++	"net/http"
++	"net/http/cookiejar"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/ohjime/waygon/src/server/src/core"
++	"github.com/ohjime/waygon/src/server/src/features/delivery"
++)
++
++const nextProject = "fictional-next"
++const pushPath = mobileAPI + "push"
++
++func dualSenders() (core.Providers, *testMessenger, *testMessenger) {
++	legacy, next := &testMessenger{status: core.Accepted}, &testMessenger{status: core.Accepted}
++	p := legacy.config()
++	p.OpenwagonPush, p.OpenwagonProject = next, nextProject
++	p.Status.OpenwagonPush = &core.Connection{Configured: true, Enabled: true}
++	return p, legacy, next
++}
++
++func TestPushLegacyMigrationAndMixedDevices(t *testing.T) {
++	db := testDatabase(t)
++	p, legacy, next := dualSenders()
++	web, original := account(t, db, "dispatch", p), account(t, db, "D1", p)
++	old := delivery.DeviceRegistration{DriverID: original.id, Platform: "android", Token: strings.Repeat("legacy", 9)}
++	original.call(t, "PUT", pushPath, old, 200)
++	// Reproduce the old schema in this test's disposable database. The sealed
++	// token was written with the original session-only binding.
++	if _, err := db.Exec("ALTER TABLE push_devices DROP COLUMN firebase_project"); err != nil {
++		t.Fatal(err)
++	}
++	for range 2 {
++		if err := delivery.Prepare(db); err != nil {
++			t.Fatal(err)
++		}
++	}
++	status := read[delivery.Registration](t, original.call(t, "GET", pushPath, nil, 200))
++	if !status.Registered || !status.Available || !status.Delivery || status.FirebaseProject != core.LegacyFirebaseProject || status.OpenwagonProject != nextProject {
++		t.Fatal("legacy registration did not survive an additive upgrade")
++	}
++	// A second phone signs in without trying to start the same shift again.
++	second := original
++	jar, _ := cookiejar.New(nil)
++	second.client = &http.Client{Jar: jar, Transport: original.client.Transport, Timeout: original.client.Timeout}
++	second.call(t, "POST", "/api/auth/device", map[string]any{}, 200)
++	second.call(t, "POST", "/api/auth/device/poll", map[string]any{}, 200)
++	fresh := delivery.DeviceRegistration{DriverID: second.id, Platform: "android", Token: strings.Repeat("new", 16), FirebaseProject: nextProject}
++	for range 2 {
++		result := read[delivery.Registration](t, second.call(t, "PUT", pushPath, fresh, 200))
++		if !result.Registered || result.FirebaseProject != nextProject {
++			t.Fatal("missing registration confirmation")
++		}
++	}
++	booking := guestBooking(original.id)
++	zone, _ := time.LoadLocation("America/Edmonton")
++	booking.Booking.PickupLocal = time.Now().In(zone).Add(5 * time.Minute).Format("2006-01-02T15:04")
++	web.book(t, booking)
++	web.outbox.QueueReminders(t.Context())
++	web.outbox.QueueReminders(t.Context())
++	for range 4 {
++		if !web.outbox.ProcessOne(t.Context()) {
++			t.Fatal("missing assignment or reminder")
++		}
++	}
++	if web.outbox.ProcessOne(t.Context()) || len(legacy.tokens) != 2 || len(next.tokens) != 2 {
++		t.Fatal("expected an assignment and one reminder on each device")
++	}
++	for i := range 2 {
++		if legacy.tokens[i] != old.Token || next.tokens[i] != fresh.Token {
++			t.Fatal("mixed projects for the same driver")
++		}
++	}
++}
++
++func TestPushUpgradeAndRollback(t *testing.T) {
++	db := testDatabase(t)
++	p, legacy, next := dualSenders()
++	web, driver := account(t, db, "dispatch", p), account(t, db, "D1", p)
++	b := delivery.DeviceRegistration{DriverID: driver.id, Platform: "android", Token: strings.Repeat("old", 14)}
++	driver.call(t, "PUT", pushPath, b, 200)
++	web.book(t, guestBooking(driver.id))
++	b.FirebaseProject = nextProject
++	driver.call(t, "PUT", pushPath, b, 422) // Re-tagging the same token is unsafe.
++	b.Token = strings.Repeat("upgraded", 6)
++	driver.call(t, "PUT", pushPath, b, 200)
++	if !web.outbox.ProcessOne(t.Context()) || len(next.tokens) != 1 || next.tokens[0] != b.Token || len(legacy.tokens) != 0 {
++		t.Fatal("queued delivery did not follow the upgraded device")
++	}
++	web.book(t, guestBooking(driver.id))
++	rollback := account(t, db, "dispatch", legacy.config())
++	driver.origin = rollback.origin // Same authenticated session, restarted API.
++	current := read[delivery.Registration](t, driver.call(t, "GET", pushPath, nil, 200))
++	if current.OpenwagonProject != "" || current.FirebaseProject != nextProject || !current.Registered {
++		t.Fatal("rollback advertised an unavailable sender or changed an existing device")
++	}
++	driver.call(t, "PUT", pushPath, b, 422)
++	if !rollback.outbox.ProcessOne(t.Context()) || len(next.tokens) != 1 || len(legacy.tokens) != 0 {
++		t.Fatal("rollback sent through the wrong project")
++	}
++	var state string
++	if db.QueryRow("SELECT state FROM deliveries WHERE state='disabled'").Scan(&state) != nil {
++		t.Fatal("already queued delivery was not disabled")
++	}
++	rollback.book(t, guestBooking(driver.id))
++	if rollback.outbox.ProcessOne(t.Context()) {
++		t.Fatal("queued a device with no matching sender")
++	}
++	// Re-enabling the sender can resume without the device re-registering.
++	web.book(t, guestBooking(driver.id))
++	if !web.outbox.ProcessOne(t.Context()) || len(next.tokens) != 2 || next.tokens[1] != b.Token {
++		t.Fatal("disabled registration was lost")
++	}
++	web.book(t, guestBooking(driver.id))
++	b.Token, b.FirebaseProject = strings.Repeat("downgrade", 6), ""
++	confirmed := read[delivery.Registration](t, driver.call(t, "PUT", pushPath, b, 200))
++	if confirmed.FirebaseProject != core.LegacyFirebaseProject || !rollback.outbox.ProcessOne(t.Context()) ||
++		len(legacy.tokens) != 1 || legacy.tokens[0] != b.Token || len(next.tokens) != 2 {
++		t.Fatal("untagged downgraded client did not restore legacy routing")
++	}
++}
++
++func TestPushRejectsUnknownProjectAndSupportsOnlyNewSender(t *testing.T) {
++	db := testDatabase(t)
++	p, legacy, next := dualSenders()
++	p.Push, p.Status.Push = nil, core.Connection{}
++	web, driver := account(t, db, "dispatch", p), account(t, db, "D1", p)
++	current := read[delivery.Registration](t, driver.call(t, "GET", pushPath, nil, 200))
++	if current.OpenwagonProject != nextProject || current.Available || current.Delivery {
++		t.Fatal("legacy clients should see no sender")
++	}
++	b := delivery.DeviceRegistration{DriverID: driver.id, Platform: "android", Token: strings.Repeat("new", 14), FirebaseProject: nextProject}
++	driver.call(t, "PUT", pushPath, b, 200)
++	for _, invalid := range []string{"", "unknown-project", core.LegacyFirebaseProject, "../invalid", "FICTIONAL-NEXT", " fictional-next"} {
++		bad := b
++		bad.Token, bad.FirebaseProject = strings.Repeat("invalid", 8), invalid
++		driver.call(t, "PUT", pushPath, bad, 422)
++	}
++	b.Platform = "ios"
++	driver.call(t, "PUT", pushPath, b, 422)
++	web.book(t, guestBooking(driver.id))
++	if !web.outbox.ProcessOne(t.Context()) || len(next.tokens) != 1 || next.tokens[0] != b.Token || len(legacy.tokens) != 0 {
++		t.Fatal("invalid registration changed an existing route")
++	}
++	disabled := account(t, db, "dispatch")
++	driver.origin = disabled.origin
++	b.Platform, b.FirebaseProject, b.Token = "android", "", ""
++	if read[delivery.Registration](t, driver.call(t, "PUT", pushPath, b, 200)).Registered {
++		t.Fatal("session unlink must work while both senders are off")
++	}
++}
++
++type rotatingSender func()
++
++func (send rotatingSender) Wake(context.Context, string) core.Acceptance {
++	send()
++	return core.Acceptance{State: core.Gone}
++}
++
++func TestPushUnregisteredResponseAfterTokenRotation(t *testing.T) {
++	db := testDatabase(t)
++	p, legacy, _ := dualSenders()
++	driver := account(t, db, "D1", p)
++	old := delivery.DeviceRegistration{DriverID: driver.id, Platform: "android", Token: strings.Repeat("original", 7), FirebaseProject: nextProject}
++	driver.call(t, "PUT", pushPath, old, 200)
++	replacement := delivery.DeviceRegistration{DriverID: driver.id, Platform: "android", Token: strings.Repeat("replacement", 6)}
++	p.OpenwagonPush = rotatingSender(func() { driver.call(t, "PUT", pushPath, replacement, 200) })
++	web := account(t, db, "dispatch", p)
++	web.book(t, guestBooking(driver.id))
++	if !web.outbox.ProcessOne(t.Context()) {
++		t.Fatal("missing delivery")
++	}
++	web.book(t, guestBooking(driver.id))
++	if !web.outbox.ProcessOne(t.Context()) || len(legacy.tokens) != 1 || legacy.tokens[0] != replacement.Token {
++		t.Fatal("stale unregistered response deleted a newer registration")
++	}
++}
+diff --git a/test/test_google_inputs.py b/test/test_google_inputs.py
+new file mode 100644
+--- /dev/null
++++ b/test/test_google_inputs.py
+@@ -0,0 +1,105 @@
++"""Offline checks for the build and rollout selectors. No private files are read."""
++
++import importlib.util
++import json
++from pathlib import Path
++import tempfile
++import unittest
++from unittest.mock import patch
++
++
++def script(name):
++    path = Path(__file__).resolve().parents[1] / "bin" / (name + ".py")
++    spec = importlib.util.spec_from_file_location(name, path)
++    module = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(module)
++    return module
++
++
++android = script("android")
++maps = script("maps_switch")
++
++
++class GoogleInputs(unittest.TestCase):
++    def test_android_profiles_are_independent(self):
++        base = android.google_inputs({})
++        self.assertEqual(base, (android.LEGACY_PROJECT, android.PRIVATE / "firebase/google-services.json",
++                                android.KEYS / "maps.key"))
++        staged = {"WAYGON_ANDROID_FIREBASE_PROJECT": "fictional-next"}
++        other_maps = {"WAYGON_ANDROID_MAPS_PROFILE": "openwagon"}
++        next_firebase = android.google_inputs(staged)
++        self.assertEqual(next_firebase[1], android.PRIVATE / "firebase/openwagon/google-services.json")
++        self.assertEqual(next_firebase[2], base[2])
++        next_maps = android.google_inputs(other_maps)
++        self.assertEqual(next_maps[:2], base[:2])
++        self.assertEqual(next_maps[2], android.KEYS / "maps-openwagon.key")
++        self.assertEqual(android.google_inputs(staged | other_maps), (*next_firebase[:2], next_maps[2]))
++        for env in ({"WAYGON_ANDROID_MAPS_PROFILE": "other"},
++                    {"WAYGON_ANDROID_FIREBASE_PROJECT": "../other"},
++                    {"WAYGON_ANDROID_FIREBASE_PROJECT": ""}):
++            with self.assertRaises(SystemExit):
++                android.google_inputs(env)
++
++    def test_android_project_package_and_compiled_resources_must_match(self):
++        project = "fictional-next"
++        data = {"project_info": {"project_id": project},
++                "client": [{"client_info": {"android_client_info": {"package_name": android.PACKAGE}}}]}
++        android.validate_client(data, project)
++        for invalid in (data | {"client": []}, data | {"private_key": None},
++                        data | {"project_info": {"project_id": android.LEGACY_PROJECT}}):
++            with self.assertRaises(SystemExit):
++                android.validate_client(invalid, project)
++        resources = 'resource 0x001 string/project_id\n  () "fictional-next"'
++        android.verify_firebase_resources(resources, project)
++        for invalid in ("", resources.replace(project, android.LEGACY_PROJECT), resources + "\n" + resources):
++            with self.assertRaises(SystemExit):
++                android.verify_firebase_resources(invalid, project)
++
++    def test_firebase_project_is_scoped_to_its_aapt2_entry(self):
++        header = "    resource 0x7f100001 string/project_id"
++        value = '      () "fictional-next"'
++        adjacent = '    resource 0x7f100002 string/title\n      () "Sample app"'
++        dump = "\n".join([header, value, adjacent])
++        for valid in (dump, dump.replace("\n", "\r\n")):
++            android.verify_firebase_resources(valid, "fictional-next")
++
++        for invalid in (
++            header,
++            header + "\n" + adjacent.replace("Sample app", "fictional-next"),
++            dump.replace(value, '      () "wrong-project"').replace("Sample app", "fictional-next"),
++            dump.replace(value, value[:-1]),
++            dump.replace(value, value + ' "extra"'),
++            dump.replace(value, '      (fr) "fictional-next"'),
++            dump.replace(value, value + '\n      (fr) "wrong-project"'),
++            dump + "\n" + header + "\n" + value,
++        ):
++            with self.subTest(dump=invalid), self.assertRaises(SystemExit):
++                android.verify_firebase_resources(invalid, "fictional-next")
++
++    def test_maps_switch_checks_only_selected_file_and_preserves_other_services(self):
++        with tempfile.TemporaryDirectory() as tmp, patch.object(maps.os, "fchown"):
++            directory = Path(tmp)
++            activation = directory / "activation.json"
++            activation.write_text(json.dumps({"push": "fcm", "images": "google"}))
++            activation.chmod(0o600)
++            (directory / "maps.json").touch(mode=0o600)
++            route = directory / "maps-routing.json"
++            route.write_text(json.dumps({"profile": "openwagon"}))
++            route.chmod(0o600)
++            with self.assertRaises(ValueError):
++                maps.switch(directory, True)
++            (directory / "maps-openwagon.json").touch(mode=0o600)
++            maps.switch(directory, True)
++            self.assertEqual(maps.read(activation), {"push": "fcm", "images": "google", "maps": "google"})
++            maps.switch(directory, False)
++            self.assertEqual(maps.read(activation), {"push": "fcm", "images": "google"})
++            route.write_text(json.dumps({"profile": "unexpected"}))
++            with self.assertRaises(ValueError):
++                maps.switch(directory, True)
++            route.unlink()
++            maps.switch(directory, True)
++            self.assertEqual(maps.read(activation)["maps"], "google")
++
++
++if __name__ == "__main__":
++    unittest.main()
+diff --git a/src/server/src/core/images.go b/src/server/src/core/images.go
+new file mode 100644
+--- /dev/null
++++ b/src/server/src/core/images.go
+@@ -0,0 +1,19 @@
++package core
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/hex"
++)
++
++// Objects are immutable and addressed by the exact sanitized bytes reviewed.
++// Only the server ever resolves an object name or talks to the bucket.
++type ImageStore interface {
++	Put(context.Context, string, []byte) error
++	Get(context.Context, string) ([]byte, error)
++}
++
++func ImageDigest(data []byte) string {
++	sum := sha256.Sum256(data)
++	return hex.EncodeToString(sum[:])
++}
+diff --git a/src/server/src/features/connectors/images.go b/src/server/src/features/connectors/images.go
+new file mode 100644
+--- /dev/null
++++ b/src/server/src/features/connectors/images.go
+@@ -0,0 +1,92 @@
++package connectors
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"io"
++	"net"
++	"net/http"
++	"net/url"
++	"regexp"
++	"strings"
++
++	"github.com/ohjime/waygon/src/server/src/core"
++	"golang.org/x/oauth2"
++)
++
++const (
++	legacyImageBucket = core.LegacyFirebaseProject + ".firebasestorage.app"
++	maxImageBytes     = 256 << 10
++)
++
++type googleImages struct {
++	bucket      string
++	tokens      oauth2.TokenSource
++	storageOnly bool
++}
++
++var errImage = errors.New("private image service unavailable")
++var imageHash = regexp.MustCompile("^[0-9a-f]{64}$")
++var bucketName = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$`)
++
++func validBucket(bucket string) bool {
++	return bucketName.MatchString(bucket) && !strings.Contains(bucket, "..") &&
++		!strings.Contains(bucket, ".-") && !strings.Contains(bucket, "-.") && net.ParseIP(bucket) == nil
++}
++
++func (g *googleImages) objectPath() string { return "/storage/v1/b/" + g.bucket + "/o" }
++
++func objectName(hash string) string { return "dispatch/images/v1/" + hash }
++
++func (g *googleImages) call(ctx context.Context, method, endpoint, mime string, body []byte) (int, []byte, error) {
++	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
++	if err != nil {
++		return 0, nil, errImage
++	}
++	token, err := g.tokens.Token()
++	if err != nil || !token.Valid() {
++		return 0, nil, errImage
++	}
++	token.SetAuthHeader(req)
++	if mime != "" {
++		req.Header.Set("Content-Type", mime)
++	}
++	resp, err := httpClient.Do(req)
++	if err != nil {
++		return 0, nil, errImage
++	}
++	defer resp.Body.Close()
++	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
++	if err != nil || len(data) > maxImageBytes {
++		return 0, nil, errImage
++	}
++	return resp.StatusCode, data, nil
++}
++
++func (g *googleImages) Put(ctx context.Context, mime string, data []byte) error {
++	if len(data) == 0 || len(data) > maxImageBytes || (mime != "image/png" && mime != "image/jpeg") {
++		return errImage
++	}
++	hash := core.ImageDigest(data)
++	params := url.Values{"uploadType": {"media"}, "name": {objectName(hash)}, "ifGenerationMatch": {"0"}}
++	code, _, err := g.call(ctx, http.MethodPost, "https://storage.googleapis.com/upload"+g.objectPath()+"?"+params.Encode(), mime, data)
++	if err != nil || (code != 200 && code != 201 && code != http.StatusPreconditionFailed) {
++		return errImage
++	}
++	// A retried create can return 412. Verify even successful writes before
++	// saving a reference, and never overwrite a different object.
++	_, err = g.Get(ctx, hash)
++	return err
++}
++
++func (g *googleImages) Get(ctx context.Context, hash string) ([]byte, error) {
++	if !imageHash.MatchString(hash) {
++		return nil, errImage
++	}
++	code, body, err := g.call(ctx, http.MethodGet, "https://storage.googleapis.com"+g.objectPath()+"/"+url.PathEscape(objectName(hash))+"?alt=media", "", nil)
++	if err != nil || code != http.StatusOK || core.ImageDigest(body) != hash {
++		return nil, errImage
++	}
++	return body, nil
++}
+diff --git a/src/server/src/features/connectors/images_test.go b/src/server/src/features/connectors/images_test.go
+new file mode 100644
+--- /dev/null
++++ b/src/server/src/features/connectors/images_test.go
+@@ -0,0 +1,71 @@
++package connectors
++
++import (
++	"context"
++	"io"
++	"net/http"
++	"strings"
++	"testing"
++
++	"github.com/ohjime/waygon/src/server/src/core"
++	"golang.org/x/oauth2"
++)
++
++func mockImages(t *testing.T, f fakeTransport) *googleImages {
++	t.Helper()
++	original := httpClient
++	t.Cleanup(func() { httpClient = original })
++	httpClient = &http.Client{Transport: f}
++	return &googleImages{bucket: legacyImageBucket, tokens: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "fictional-token"})}
++}
++func imageReply(code int, data string) (*http.Response, error) {
++	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(data))}, nil
++}
++func TestPrivateImageStorage(t *testing.T) {
++	const objectPath = "/storage/v1/b/" + legacyImageBucket + "/o"
++	ctx := context.Background()
++	body := "sanitized-image"
++	hash := core.ImageDigest([]byte(body))
++	putCode, getCode := 200, 200
++	stored := body
++	count := 0
++	g := mockImages(t, func(req *http.Request) (*http.Response, error) {
++		count++
++		if req.URL.Scheme != "https" || req.URL.Host != "storage.googleapis.com" || req.Header.Get("Authorization") != "Bearer fictional-token" {
++			t.Fatal("wrong host or access")
++		}
++		if req.Method == "POST" {
++			q := req.URL.Query()
++			raw, _ := io.ReadAll(req.Body)
++			if req.URL.Path != "/upload"+objectPath || len(q) != 3 || q.Get("name") != "dispatch/images/v1/"+hash || q.Get("uploadType") != "media" || q.Get("ifGenerationMatch") != "0" || string(raw) != body || req.Header.Get("Content-Type") != "image/png" {
++				t.Fatal("expected private create-only upload")
++			}
++			return imageReply(putCode, "{}")
++		}
++		if req.Method != "GET" || req.URL.EscapedPath() != objectPath+"/dispatch%2Fimages%2Fv1%2F"+hash || req.URL.RawQuery != "alt=media" {
++			t.Fatal("unexpected download")
++		}
++		return imageReply(getCode, stored)
++	})
++	if _, err := g.Get(ctx, "../private"); err == nil || count != 0 {
++		t.Fatal("invalid object name")
++	}
++	if g.Put(ctx, "image/png", []byte(body)) != nil || count != 2 {
++		t.Fatal("upload was not verified")
++	}
++	putCode = 412
++	if g.Put(ctx, "image/png", []byte(body)) != nil {
++		t.Fatal("retry failed")
++	}
++	stored = "mismatch"
++	if g.Put(ctx, "image/png", []byte(body)) == nil {
++		t.Fatal("mismatched object accepted")
++	}
++	stored, getCode = body, 403
++	if _, err := g.Get(ctx, hash); err == nil {
++		t.Fatal("unauthorized body returned")
++	}
++	if p := Load(t.TempDir(), ""); p.Images != nil || p.Status.Images == nil || p.Status.Images.Enabled {
++		t.Fatal("images enabled by default")
++	}
++}

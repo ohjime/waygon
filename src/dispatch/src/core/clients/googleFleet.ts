@@ -14,7 +14,6 @@ export function fleetMap(
   mount: MountMap,
 ) {
   const { map, release } = mount(select ? 'fleet' : 'driver', target, maps, {
-    streetViewControl: false,
     clickableIcons: false,
     disableDefaultUI: !select,
   })

@@ -16,7 +16,6 @@ export function tripChart(
 ) {
   const center = { lat: edmonton.latitude, lng: edmonton.longitude }
   const { map, release } = mount('trip', target, maps, {
-    streetViewControl: true,
     fullscreenControl: true,
     clickableIcons: true,
     draggableCursor: '',
@@ -145,8 +144,8 @@ export function tripChart(
       click.remove()
       layer.setMap(null)
       clear()
-      // Google's own place popup or panorama may still show the previous stop.
-      release(reusable && !openedPlace && !map.getStreetView().getVisible())
+      // Google's own place popup may still show the previous stop.
+      release(reusable && !openedPlace)
     },
   }
 }

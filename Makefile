@@ -90,7 +90,7 @@ lint-server:
 lint-dispatch:
 	sh bin/vite.sh lint
 
-test: check-generated test-server test-dispatch test-driver
+test: check-generated test-server test-dispatch test-driver test-integrations
 
 test-server: docker-db
 	cd src/server && test -z "$$(gofmt -l src test)" && go vet -buildvcs=false ./...
@@ -190,6 +190,13 @@ stats:
 deploy: docker-deploy
 docker-deploy:
 	@sh bin/deploy.sh
+
+.PHONY: setup-integrations test-integrations
+setup-integrations:
+	@python3 -B bin/integrations.py --help
+
+test-integrations:
+	python3 -B -m unittest discover -s test -p 'test_integrations.py'
 
 .PHONY: provider-status maps-on maps-off
 provider-status:

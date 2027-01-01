@@ -15,6 +15,12 @@ export function fakeMaps(preview = false) {
   calls.cameras = []
   calls.mapListeners = 0
   calls.activeLines = 0
+  calls.streetView = 0
+  // Fail even if a caller catches the SDK error during map setup or cleanup.
+  function forbiddenStreetView() {
+    calls.streetView++
+    throw new Error('Dispatch must not request a Street View panorama')
+  }
   class AutocompleteSessionToken {}
   const AutocompleteSuggestion = {
     async fetchAutocompleteSuggestions({ input, includedRegionCodes, sessionToken }) {
@@ -177,7 +183,8 @@ export function fakeMaps(preview = false) {
   class Map {
     constructor(el, options) {
       calls.maps = (calls.maps || 0) + 1
-      calls.baseMaps.push([options.mapTypeId, options.colorScheme, !!options.styles, !!options.mapId])
+      calls.baseMaps.push([options.mapTypeId, options.colorScheme, !!options.styles, !!options.mapId, options.streetViewControl])
+      this.setOptions(options)
       el.setAttribute('data-rendered', 'true')
       this.parent = el
     }
@@ -195,11 +202,14 @@ export function fakeMaps(preview = false) {
         },
       }
     }
-    getStreetView() { return { getVisible: () => !!window.panorama } }
+    getStreetView() { forbiddenStreetView() }
+    setStreetView() { forbiddenStreetView() }
     moveCamera(options) { calls.cameras.push(options) }
     getZoom(){return 11}
     getCenter(){return {lat:()=>53.55}}
-    setOptions(){}
+    setOptions(options) {
+      if (options.streetView || options.streetViewControl) forbiddenStreetView()
+    }
     fitBounds(bounds) {
       if (window.failMapDraw) throw new Error('Map drawing failed')
       calls.fittedPoints = bounds.points
@@ -280,14 +290,17 @@ export function fakeMaps(preview = false) {
   }
   window.google = {
     maps: {
+      StreetViewPanorama: forbiddenStreetView,
       importLibrary: async (name) => {
         calls.libraries.push(name)
+        if (name === 'streetView') forbiddenStreetView()
         return {
           AutocompleteSuggestion,
           AutocompleteSessionToken,
           Place,
           Route,
           Map,
+          StreetViewPanorama: forbiddenStreetView,
           LatLng,
           LatLngBounds,
           OverlayView,
@@ -304,7 +317,8 @@ export function fakeMaps(preview = false) {
 async function checkRoadMap(page) {
   const options = await page.evaluate(() => window.calls.baseMaps)
   assert(options.length)
-  for (const data of options) assert.deepEqual(data, ['roadmap', 'LIGHT', false, false])
+  for (const data of options) assert.deepEqual(data, ['roadmap', 'LIGHT', false, false, false])
+  assert.equal(await page.evaluate(() => window.calls.streetView), 0)
   assert.equal(await page.locator('.street-map > canvas').count(), 0, 'Google must not load the development canvas')
 }
 
@@ -963,6 +977,7 @@ async function checkReservationMap(page, base) {
     await button('Close').click()
     await sheet.waitFor({ state: 'detached' })
     await page.waitForFunction(() => window.calls.mapListeners === 0 && window.calls.activeLines === 0)
+    assert.equal(await page.evaluate(() => window.calls.streetView), 0, 'Cleanup must not access Street View')
   }
   const reopen = () => page.getByRole('button', { name: id }).click()
   await closeMap()
@@ -974,19 +989,17 @@ async function checkReservationMap(page, base) {
   assert.equal(await page.evaluate(() => window.calls.maps), 1)
   assert.equal(await page.evaluate(() => window.calls.cameras[0].zoom), 11)
   assert.equal(await page.evaluate(() => window.calls.mapListeners), 1)
-  await page.evaluate(() => { window.panorama = true })
   await closeMap()
   booking.destinationPoint = point
-  await page.evaluate(() => { window.panorama = false })
   await reopen()
   await pins.nth(1).waitFor({ state: 'attached' })
   assert.deepEqual(await pins.allTextContents(), ['A', 'B'])
-  assert.equal(await page.evaluate(() => window.calls.maps), 2, 'Discard any map left in Street View')
+  assert.equal(await page.evaluate(() => window.calls.maps), 1, 'Reuse the map across itinerary changes')
   await page.evaluate(() => window.calls.tap(53.54, -113.5, 'sample-landmark'))
   await closeMap()
   await reopen()
   await pins.nth(1).waitFor({ state: 'attached' })
-  assert.equal(await page.evaluate(() => window.calls.maps), 3, 'Do not carry over a place popup')
+  assert.equal(await page.evaluate(() => window.calls.maps), 2, 'Do not carry over a place popup')
   assert.equal(await page.evaluate(() => window.calls.routes.length), 2, 'Reopening must not call directions')
   await closeMap()
   // The car is its own live overlay. A GPS update leaves all stop pins intact.

@@ -15,7 +15,6 @@ export function zoneMap(
 ) {
   const { map, release } = mount('zone', target, maps, {
     gestureHandling: 'greedy',
-    streetViewControl: false,
     clickableIcons: false,
     fullscreenControl: true,
   })

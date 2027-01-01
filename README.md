@@ -21,6 +21,10 @@ Start with [the Dispatch guide](src/dispatch/README.md#operations). Assign rides
 
 [The operations guide](OPERATIONS.md) covers service levels, map pins, zones, account pricing and the boundaries between Dispatch, Driver and outside providers. For a clean development environment, prepare the optional postal data with `make postal-index` before building. Saved drawn boundaries work independently of the postal file.
 
+## Configure integrations
+
+Use the [operator setup guide](docs/integrations.md) to preview fresh installations or changes to Maps, Firebase Messaging, private Cloud Storage and Twilio. `make setup-integrations` prints help. The default preview is offline and needs only Python.
+
 ## Run locally
 
 Use Docker with Compose v2.20.2 or newer, Python 3, Go 1.27, Node 24 or newer, npm and Make. Browser checks use a locally installed Chrome. In a non-interactive SSH shell, Make can find Go in `~/.local/bin` and the default Node from nvm when they are missing from PATH.

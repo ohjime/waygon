@@ -33,9 +33,11 @@ export function createMapViews() {
     const canvas = previous?.canvas ?? target.ownerDocument.createElement('div')
     canvas.style.height = '100%'
     target.replaceChildren(canvas)
-    const map = previous?.map ?? new maps.Map(canvas, { ...roadMap, ...options })
+    // Keep Street View off for every layout, including reused maps.
+    const controls = { ...options, streetViewControl: false }
+    const map = previous?.map ?? new maps.Map(canvas, { ...roadMap, ...controls })
     if (previous) {
-      map.setOptions(options)
+      map.setOptions(controls)
       // Reset the previous location immediately, before the new directions arrive.
       map.moveCamera(camera)
     }
