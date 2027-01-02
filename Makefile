@@ -104,6 +104,19 @@ setup-check:
 test-setup:
 	@python3 -B -m unittest discover -s test/setup
 
+.PHONY: backup backup-live backup-verify backup-check restore backup-help test-backup
+backup backup-live:
+	@python3 -B bin/backup.py backup $(if $(filter backup-live,$@),--ssh)
+
+backup-check restore:
+	@python3 -B bin/backup.py $(patsubst backup-%,%,$@) $(if $(filter 1,$(SSH)),--ssh)
+
+backup-verify backup-help:
+	@python3 -B bin/backup.py $(patsubst backup-%,%,$@)
+
+test-backup:
+	@python3 -B -m unittest discover -s test/backup -v
+
 test-server: docker-db
 	cd src/server && test -z "$$(gofmt -l src test)" && go vet -buildvcs=false ./...
 	sh bin/test-server.sh

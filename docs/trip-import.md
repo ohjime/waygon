@@ -1,5 +1,7 @@
 # Import a trip CSV over SSH
 
+This workflow maps external trip records such as EverTransit CSVs into Waygon. To recover an existing Waygon installation, use [native backup and restore](../docker/README.md#native-backup-and-restore).
+
 Use [bin/import-trips](../bin/import-trips) with the Waygon release that includes this command and its database migration. It runs in a one-off container using the application database role. There is no browser step. One invocation handles one UTF-8 CSV, including quoted commas and multiline fields.
 
 ## From the computer with the export

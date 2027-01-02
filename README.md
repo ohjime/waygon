@@ -15,7 +15,9 @@ Dispatch also manages accounts, fleet, service levels, zones, estimates, message
 
 ## Royal Wagon Dispatch
 
-For existing trip exports, use the [terminal-only CSV importer](docs/trip-import.md). It can stream a file over SSH, preview the changes and preserve the original trip prices and times.
+For EverTransit trip exports, use the [terminal-only CSV importer](docs/trip-import.md). It can stream a file over SSH, preview the changes and preserve the original trip prices and times.
+
+For native Waygon data, run `make backup-live` from the operator's computer to save an encrypted production backup in Downloads. Run `make backup-help` for [verification and recovery commands](docker/README.md#native-backup-and-restore). A restore creates a separate fleet and sign-in database volume and leaves the running fleet alone.
 
 Start with [the Dispatch guide](src/dispatch/README.md#operations). Assign rides manually and check each driver's receipt in the reservation. The fleet can allow open jobs, or an administrator can turn off job visibility and claims in **Settings → Permissions**. The app never selects a driver automatically.
 

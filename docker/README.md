@@ -63,12 +63,38 @@ make docker-deploy
 
 The 4 GB host caps PostgreSQL at 600 MB, Go at 400 MB, Keycloak at 2 GB and Caddy at 128 MB. The build limits Go and Node concurrency or memory. Check `df -h /`, `docker system df` and `docker stats --no-stream` before large builds. The host does not need a compiler or npm installation.
 
+## Native backup and restore
+
+Use `make backup-live` on the operator's computer for an off-host production backup. It uses the existing verified `waygon` SSH connection and the production checkout. Both ends need Python 3.10+ and GnuPG 2.2+ with `gpgconf`. The database host needs Docker, the project's `waygon-postgis:16` image and space for a second database during the restore test. Run `make backup-help` for a summary.
+
+| Command | Result |
+| --- | --- |
+| `make backup-live` | Capture and test production on the server, download encrypted files and verify them again on this computer |
+| `make backup` | Capture and test this checkout's running stack. When run directly on the server, the files stay on the server |
+| `make backup-verify BACKUP="$folder"` | Check all encrypted checksums, decrypt every file and compare the source hashes without Docker |
+| `make backup-check BACKUP="$folder"` | Verify the files, restore both databases in isolation and discard the test cluster |
+| `make restore BACKUP="$folder"` | Verify and retain a fresh detached Docker volume and private configuration directory |
+
+Backups go to `~/Downloads/Waygon-Live-…` or `~/Downloads/Waygon-Local-…`. The command prints the exact directory and a separate key path under `~/.local/share/waygon/backup-keys/`. Save that key in a secure location separate from the files and the machine. Losing the key makes recovery impossible. For a moved key, pass `KEY_FILE="/private/path/to/key"` with file mode 0600. Never paste the key itself into a command.
+
+Set `folder` to the complete backup directory printed by the command. For a production recovery drill from the operator's computer, use the server's Docker engine so decrypted records stay there.
+
+```sh
+make backup-verify BACKUP="$folder"
+make backup-check BACKUP="$folder" SSH=1
+```
+
+**Scope.** Each database dump uses the same PostgreSQL snapshot as its own row counts. The two snapshots start in succession and can differ slightly in time. Captures include the active fleet, Keycloak, cluster roles and grants, private environment files and provider configuration. They preserve place IDs and omit temporary `ride_place_points` rows. Disconnected historical databases, public map files and Docker images are outside the archive. The encrypted manifest records the code revision and image IDs. Keep the matching code and compatible PostGIS image available. The [EverTransit CSV importer](../docs/trip-import.md) remains a separate merge workflow.
+
+**Recovery.** Only restore trusted archives. A restore executes PostgreSQL code from the backup. Use `make restore BACKUP="$folder" SSH=1` to retain the recovered data on Waygon, or omit `SSH=1` for a separate recovery host. Both modes start a fresh container with networking disabled, check every table count, large-object counts, role names, database access, indexes, PostGIS and the Waygon realm, then stop the container. The retained volume and files contain sensitive plaintext. The command prints the volume name and a private directory under `~/.local/share/waygon/recoveries/` on the database host.
+
+No command replaces a running volume, edits the current credentials, starts delivery workers or merges records. Plan any cutover separately. Match the saved release and environment, review provider activation, restore the required file ownership and permissions, and retain the previous volume until access and service health are verified. A routine `make docker-deploy` leaves backups and detached recoveries alone.
+
 ## Recovery and a later clean launch
 
 - If the pull or build fails, leave the running services intact. Inspect `make docker-ps` and service logs privately. Fix the cause and retry the same command. A rejected health check requires investigation, since containers may already have changed.
 - For an application regression, revert the bad change on the developer machine, review and push the revert, then run `make docker-deploy`. Verify schema compatibility before reverting any database changes. Git cannot undo stored data.
-- Before storing real operational records, arrange encrypted off-host backups of both PostgreSQL databases, roles and the matching private configuration. Verify a restore in isolation. Avoid destructive volume cleanup.
-- Exclude the temporary coordinates in `ride_place_points` from database exports. For a logical backup with `pg_dump`, use `--exclude-table-data=ride_place_points`. Keep the table definition and ride place IDs. See [reservation locations](../src/server/README.md#reservation-locations-and-permissions).
+- Keep regular [encrypted off-host backups](#native-backup-and-restore). Verify recovery in isolation and avoid destructive volume cleanup. Follow the [reservation location policy](../src/server/README.md#reservation-locations-and-permissions) for any manual exports.
 - For a future empty launch, get explicit approval for the cutover, record the deployed revision, preserve a restorable backup and start with a new private environment and empty database volume. Verify both roles and logout before accepting real work. Keep the old volume disconnected until retention is decided. Routine deployment never does a reset.
 
 ## Local operations

@@ -9,6 +9,7 @@ Run from the repository root. Test projects use disposable synthetic records and
 | `make check-generated` | Compare the Go schema and the declarations in Dispatch and Driver with regeneration |
 | `make lint` | Go, Dispatch and Driver dependency boundaries and client checks |
 | `make test-setup` | Temporary installs, credential rotation, redaction, simulated vendor APIs and the Compose environment passed to a compiled Go server |
+| `make test-backup` | Real GnuPG and PostGIS, synthetic data, simulated SSH, damaged archives, offline restore and source isolation. Requires GnuPG and the image built by `make docker-db` |
 | `make test` | Setup tests, Go race tests with real PostGIS, browser unit checks, Expo UI and bridge checks |
 | `make check` | Isolated Compose stack, Chrome SSO, roles, two-tab logout, both ride drawers, real Driver sync through the Metro bridge, local examples, WebSocket and Driver browser approval |
 | `make test-keycloak` | Separate identity database, repeated bootstrap, PKCE enforcement and signing keys across restart |
