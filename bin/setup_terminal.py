@@ -1,4 +1,4 @@
-"""Rich progress and inline Textual questions for OpenWagon setup."""
+"""Rich progress and inline Textual questions for OpenWagon Setup."""
 
 from rich.align import Align
 from rich.console import Console, Group
@@ -16,7 +16,7 @@ from setup_display import SetupDisplay, SkipStep
 
 
 class Question(App):
-    """A single inline prompt. The previous steps stay in the terminal's scrollback."""
+    """Keep the current heading visible above the steps and inline prompt."""
 
     ENABLE_COMMAND_PALETTE = False
     BINDINGS = [
@@ -26,6 +26,7 @@ class Question(App):
     CSS = """
     Screen { height: auto; background: ansi_default; color: ansi_default; }
     Static { height: auto; }
+    #heading { dock: top; height: 1; }
     #question { margin: 1 0 0 3; text-style: bold; }
     Input, OptionList { margin: 0 1 0 3; height: auto; max-width: 84; background: ansi_default; }
     Input { border: tall ansi_cyan; padding: 0 1; }
@@ -44,7 +45,9 @@ class Question(App):
         self.choices = choices
 
     def compose(self) -> ComposeResult:
-        yield Static(self.phase)
+        heading, *steps = self.phase.renderables
+        yield Static(heading, id="heading")
+        yield Static(Group(*steps))
         yield Static(Text(self.label), id="question")
         if self.choices:
             yield OptionList(*(Text(f" {key}   {name}") for key, name in self.choices), compact=True)
@@ -93,13 +96,28 @@ class LiveDisplay(SetupDisplay):
         super().__init__()
         self.console = console or Console(highlight=False)
         self.live = None
+        self.history = []
+        self.show_heading()
+
+    def show_heading(self, status=""):
+        self.header = Text(self.heading, style="bold")
+        if status:
+            self.header.append(" - ")
+            self.header.append(status, style="green" if status == self.complete else "cyan")
+
+    def __exit__(self, exc_type, error, tb):
+        super().__exit__(exc_type, error, tb)
+        self.pause()
+        self.console.print(Group(self.header, *self.history))
 
     def line(self, message, style=""):
-        self.console.print(Text(message, style=style))
+        # Redraw collapsed steps with the heading, then commit the whole frame once on exit.
+        self.history.append(Text(message, style=style))
 
     def render(self, *, waiting=False):
         title = Text(self.title, style="bold cyan")
-        rows = [Text.assemble(("› ", "cyan"), title) if waiting else Spinner("dots", title, style="cyan")]
+        rows = [self.header, *self.history]
+        rows.append(Text.assemble(("› ", "cyan"), title) if waiting else Spinner("dots", title, style="cyan"))
         for message in self.output:
             rows.append(Text("   " + message, style="dim", overflow="ellipsis", no_wrap=True))
         if self.links:

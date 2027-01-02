@@ -33,7 +33,7 @@ if [ -z "$uv" ]; then
 elif [ -n "$runtime" ]; then
     packages="Python 3.13, $packages"
 fi
-printf '\033[1mOpenWagon setup\033[0m\n'
+printf '\033[1mSetup tools\033[0m\n'
 printf '   The full terminal interface needs %s.\n' "$packages"
 printf '   Setup removes its temporary tools on exit. Existing installations stay in place.\n'
 if [ -n "$python" ]; then
@@ -41,7 +41,6 @@ if [ -n "$python" ]; then
 fi
 printf '   Allow a temporary download and installation? [y/N] '
 read -r answer || exit 1
-export WAYGON_SETUP_HEADING_SHOWN=1
 case "$answer" in
     y|Y|yes|YES|Yes) ;;
     *) if [ -n "$python" ]; then export NO_COLOR=1; run_installed "$@"; fi

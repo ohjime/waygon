@@ -236,7 +236,7 @@ def setup(args, directory, production, env, active, origin, ui=None, google=None
     for index, provider in enumerate(targets, 1):
         label = LABELS[provider]
         if ui:
-            ui.start(f"{index}/{len(targets)}  {label}" if len(targets) > 1 else label)
+            ui.start(label, progress=f"{index}/{len(targets)}" if len(targets) > 1 else None)
             ui.note("Looking for saved credentials")
         known = env.credentials(provider, legacy=production)
         if args.from_env:
@@ -377,6 +377,7 @@ def main():
                     ui.end("failed", "Some settings need attention")
                 else:
                     ui.end()
+                    ui.show_heading(ui.complete)
                 ui.line("Service switches are unchanged. No services were restarted.", "dim")
                 ui.line("Run make setup-check to review settings. See SETUP.md for activation.", "dim")
                 return int(errors)
@@ -384,6 +385,8 @@ def main():
             if args.command == "setup" and not production:
                 print("Run make server to start local Dispatch.")
             print("See SETUP.md for activation and how to apply changes to a running server.")
+            if args.command == "setup" and not errors:
+                print(f"{SetupDisplay.heading} - {SetupDisplay.complete}")
         return int(errors)
 
 

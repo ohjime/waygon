@@ -33,7 +33,7 @@ make setup-check
 make server
 ```
 
-Run `make setup` from the repository root. **OpenWagon setup** prepares the database, session and Keycloak credentials once, then walks through each optional service. Press Enter to skip a service or choose **Finish setup** to leave the rest unchanged. Use `make setup ONLY=maps` to configure one service and `make setup-check` to check saved settings offline.
+Run `make setup` from the repository root. **OpenWagon Setup** prepares the database, session and Keycloak credentials once, then walks through each optional service. Press Enter to skip a service or choose **Finish setup** to leave the rest unchanged. Use `make setup ONLY=maps` to configure one service and `make setup-check` to check saved settings offline.
 
 The [setup guide](SETUP.md) covers [terminal dependencies](requirements.txt), temporary tools, optional provisioning and activation. Setup asks before downloading or installing tools. Use `NO_COLOR=1 make setup` for basic prompts with an existing Python installation.
 

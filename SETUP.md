@@ -8,7 +8,7 @@ make setup-check
 make server
 ```
 
-**OpenWagon setup** checks the installation, then visits Google Maps, Firebase driver push, Stripe sandbox, Twilio SMS, Twilio SendGrid, Resend and SMTP in order. The production host also offers Stripe live. A green check replaces each completed step. The active step shows the latest four actions and links to the relevant dashboard. A dash marks a skipped service.
+**OpenWagon Setup** checks the installation, then visits Google Maps, Firebase driver push, Stripe sandbox, Twilio SMS, Twilio SendGrid, Resend and SMTP in order. The production host also offers Stripe live. The heading tracks progress, for example **OpenWagon Setup - 2/7**. A green check replaces each completed step. Once the final checks pass, the heading reads **OpenWagon Setup - Complete!** The active step shows the latest four actions and links to the relevant dashboard. A dash marks a skipped service.
 
 - Use the arrow keys and Enter, or press the letter beside a choice. Press Enter on **Skip this service** or press Escape to move on. Choose **Finish setup** to skip all remaining services.
 - Choose **Use existing credentials** to enter private values locally. A blank field skips the whole service. **Set up with the provider** opens the [optional provisioning flow](#optional-vendor-provisioning). A provider change has its own confirmation.

@@ -149,7 +149,7 @@ class Terminal(unittest.IsolatedAsyncioTestCase):
         self.ui.authorization = ("https://www.google.com/device", "ABCD-1234")
         self.ui.links.append(("Project", "https://console.firebase.google.com/"))
         view = self.ui.render()
-        self.assertIsInstance(view.renderables[0], Spinner)
+        self.assertIsInstance(view.renderables[1], Spinner)
         with self.console.capture() as capture:
             self.console.print(view)
         raw = capture.get()
@@ -160,10 +160,31 @@ class Terminal(unittest.IsolatedAsyncioTestCase):
         self.assertIn("ABCD-1234", raw)
         self.assertEqual(raw.count("Action "), 4)
         self.assertNotIn("Action 4", raw)
-        self.ui.end()
+        with self.ui:
+            self.ui.end()
         self.assertIn("✓ Firebase", self.log.getvalue())
         self.assertNotIn("ABCD-1234", self.log.getvalue())
         self.assertIsNone(self.ui.authorization)
+
+    def test_live_heading_replaces_the_counter_and_colors_only_the_completion_text(self):
+        with self.ui, patch.object(self.ui, "update"):
+            self.ui.start("Google Maps", progress="1/7")
+            self.assertEqual(self.ui.render().renderables[0].plain, "OpenWagon Setup - 1/7")
+            self.ui.end()
+            self.ui.start("Firebase", progress="2/7")
+            with self.console.capture() as capture:
+                self.console.print(self.ui.render(waiting=True))
+            frame = capture.get()
+            self.assertIn("2/7", frame)
+            self.assertNotIn("1/7", frame)
+            self.assertIn("✓ Google Maps", frame)
+            self.ui.end("skipped", "Skipped")
+            self.ui.show_heading(self.ui.complete)
+        self.assertEqual(self.ui.header.plain, "OpenWagon Setup - Complete!")
+        self.assertIsNone(self.ui.header.get_style_at_offset(self.console, 0).color)
+        self.assertEqual(self.ui.header.get_style_at_offset(self.console, -1).color.name, "green")
+        self.assertEqual(self.log.getvalue().count("OpenWagon Setup"), 1)
+        self.assertNotRegex(self.log.getvalue(), r"\d+/\d+")
 
     async def test_arrow_keys_skip_and_cancel(self):
         for keys, expected, code in [(["enter"], "s", 0), (["down", "enter"], "y", 0),
@@ -187,12 +208,15 @@ class Terminal(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(prompt.return_value, "abc")
 
     async def test_small_terminals_keep_the_choices_visible(self):
+        self.ui.show_heading("6/7")
         self.ui.output.extend(["Waiting for input"] * 4)
         self.ui.links.append(("Cloud", "https://console.cloud.google.com/"))
         prompt = Question(self.ui.render(waiting=True), "Configure Google Maps?",
                           choices=[("s", "Skip"), ("y", "Existing"), ("p", "Provision"), ("q", "Finish")])
         async with prompt.run_test(size=(50, 12)) as pilot:
             await pilot.pause()
+            self.assertEqual(prompt.query_one("#heading").region.y, 0)
+            self.assertEqual(prompt.query_one("#heading").content.plain, "OpenWagon Setup - 6/7")
             region = prompt.query_one(OptionList).region
             self.assertGreaterEqual(region.y, 0)
             self.assertLessEqual(region.bottom, 12)

@@ -272,6 +272,7 @@ class Installation(unittest.TestCase):
             ("Configure Twilio SMS? > ", "\n"), ("Configure Twilio SendGrid? > ", "y\n"),
             ("(hidden) > ", "\x04")], fail=True)
         self.assertNotIn(key, log + self.summary.read_text())
+        self.assertNotIn("Complete!", log)
         self.assertIn("configured, off", self.summary.read_text())
         self.assertEqual(config.ServiceEnv(self.settings).values, MAPS)
         log = self.setup_terminal([("Configure Firebase · Driver push? > ", "q\n")])
@@ -285,7 +286,11 @@ class Installation(unittest.TestCase):
                   "Twilio SendGrid", "Resend", "SMTP"]
         log = self.setup_terminal([("Configure Google Maps? > ", "bogus\n")] +
                                   [(f"Configure {label}? > ", "\n") for label in labels])
-        self.assertIn("OpenWagon setup", log)
+        headings = [row for row in log.splitlines() if row.startswith("OpenWagon Setup")]
+        self.assertEqual(headings, ["OpenWagon Setup", *(f"OpenWagon Setup - {n}/7" for n in range(1, 8)),
+                                    "OpenWagon Setup - Complete!"])
+        self.assertNotRegex(log, r"[›✓–✗!] \d+/\d+")
+        self.assertLess(log.index("✓ Review settings"), log.index("OpenWagon Setup - Complete!"))
         self.assertNotIn("Services >", log)
         self.assertNotIn("Stripe live", log)
         self.assertEqual(log.count("· Skipped"), 7)
@@ -297,6 +302,8 @@ class Installation(unittest.TestCase):
         log = self.setup_terminal([("(hidden) > ", MAIL["SENDGRID_API_KEY"] + "\n"),
                                    ("(hidden) > ", "\n")], "ONLY=email")
         self.assertNotIn("Google Maps", log)
+        self.assertNotIn("1/1", log)
+        self.assertIn("OpenWagon Setup - Complete!", log)
         self.assertNotIn(MAIL["SENDGRID_API_KEY"], log)
         self.assertIn("Twilio SendGrid · Skipped", log)
         self.assertEqual(config.ServiceEnv(self.settings).values, {})
@@ -314,7 +321,10 @@ class Installation(unittest.TestCase):
             ui.start("Production settings")
             setup.setup(args, self.providers, True, config.ServiceEnv(self.settings),
                         config.read_activation(self.switches), "https://dispatch.example.test", ui)
-        self.assertIn("1/8  Google Maps · Already configured", log.getvalue())
+        self.assertIn("OpenWagon Setup - 1/8", log.getvalue())
+        self.assertIn("✓ Google Maps · Already configured", log.getvalue())
+        self.assertIn("OpenWagon Setup - 8/8", log.getvalue())
+        self.assertNotRegex(log.getvalue(), r"[›✓–✗!] \d+/\d+")
         self.assertEqual(choose.call_count, 7)
         self.assertEqual(choose.call_args.args[0], "Configure Stripe live?")
         self.assertEqual(before, self.snapshot())
@@ -396,7 +406,7 @@ fi
         self.assertFalse((self.root / "ran-uv").exists())
         log = self.setup_terminal([(permission, "y\n"), finish])
         self.assertIn("Preparing Rich, Textual and Typer", log)
-        self.assertEqual(log.count("OpenWagon setup"), 1)
+        self.assertEqual(log.splitlines().count("OpenWagon Setup"), 1)
         self.assertNotIn("hidden installer output", log)
         self.assertTrue((self.root / "ran-uv").exists())
         self.assertFalse(list(self.root.glob("waygon-setup.*")))

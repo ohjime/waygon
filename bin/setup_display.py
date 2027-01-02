@@ -16,7 +16,8 @@ class SkipStep(ConfigError):
 class SetupDisplay:
     """Line-oriented prompts also work over a basic SSH connection."""
 
-    heading = "OpenWagon setup"
+    heading = "OpenWagon Setup"
+    complete = "Complete!"
 
     def __init__(self):
         self.title = None
@@ -25,8 +26,7 @@ class SetupDisplay:
         self.authorization = None
 
     def __enter__(self):
-        if not os.environ.get("WAYGON_SETUP_HEADING_SHOWN"):
-            self.line(self.heading, "bold")
+        self.show_heading()
         return self
 
     def __exit__(self, exc_type, error, tb):
@@ -41,7 +41,13 @@ class SetupDisplay:
     def line(self, message, style=""):
         print(message, flush=True)
 
-    def start(self, title):
+    def show_heading(self, status=""):
+        # A basic terminal has no live region to redraw, so emit each heading in order.
+        self.line(self.heading + (f" - {status}" if status else ""), "bold")
+
+    def start(self, title, *, progress=None):
+        if progress:
+            self.show_heading(progress)
         self.title = title
         self.output.clear()
         self.links.clear()
