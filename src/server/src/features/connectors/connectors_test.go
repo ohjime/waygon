@@ -50,7 +50,14 @@ func TestProviderSelectionIsExplicit(t *testing.T) {
 	write("smtp", smtpRelay{Host: "relay.example.test", Port: "587", Username: "test", Password: "example", From: "sender@example.test"})
 	write("twilio", twilio{Account: "AC" + strings.Repeat("1", 32), Key: "SK" + strings.Repeat("2", 32), Secret: strings.Repeat("3", 20)})
 	write("maps", map[string]string{"browserKey": strings.Repeat("d", 35)})
-	load := func() core.Providers { return Load(dir, "https://example.test") }
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s := settings(nil)
+	s.root = root
+	load := func() core.Providers { return s.providers("https://example.test") }
 	p := load()
 	if p.Email != nil || p.SMS != nil || p.MapsBrowserKey != "" || !p.Status.Email.Configured || p.Status.SMS.Configured || !p.Status.SMS.Credential {
 		t.Fatal("unsafe default or status")

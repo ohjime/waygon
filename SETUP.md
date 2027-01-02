@@ -1,0 +1,81 @@
+# Set up Waygon
+
+Run these commands in the checkout that will run Waygon. For local development, use the [tools listed in the README](README.md#run-locally). A new production host also needs the [production marker and host setup](docker/README.md#one-time-host-setup).
+
+```sh
+make setup
+make setup-check
+make server
+```
+
+Press Enter at **Services** for an offline local installation, or enter one or more names separated by spaces. Setup hides credential prompts and saves each complete group. You can stop and rerun it. Without a terminal it prepares the local files and leaves optional services alone. No vendor account, network access or running Docker daemon is needed for this step.
+
+- `env/.env` holds database credentials, the session key and the local port. `env/.env.keycloak` holds Keycloak settings. Keep them with their database volume. Restore missing credentials on an existing installation before running setup.
+- Local service settings live in the private `env/providers/` directory. Production uses `/opt/waygon-providers/` on the dedicated host. The redacted `summary.txt` records the last setup. Use `make setup-check` to reread the current files.
+- [`services.env`](env/services.env.example) supplies the HTTP server's environment. [`activation.json`](env/activation.json.example) selects which services can run. New installations start with every switch off. Reconfiguring an enabled service preserves its switch.
+- For a second local checkout, set a unique `WAYGON_LOCAL_PROJECT` and free `PORT` in `env/.env` and a free `KEYCLOAK_PORT` in `env/.env.keycloak` **before first startup**. The defaults are `evertransit-demo`, 8190 and 8191. The project name identifies the database volume. A custom project has separate login files under `~/.local/share/waygon/local/<project>/`.
+
+## Configure and activate a service
+
+For example, to use an existing restricted Maps key, run the following before starting the server.
+
+```sh
+make setup ONLY=maps
+make setup-check ONLY=maps
+python3 -B bin/setup.py enable maps
+```
+
+Use `python3 -B bin/setup.py disable maps` to turn it off while retaining credentials. Enabling one mail or payment provider replaces the selection for that channel. `ONLY=google` groups Maps and push for setup and checks. Activate them separately.
+
+`make setup-check` validates required core values, file permissions, credentials and switches offline. It exits unsuccessfully for a malformed or incomplete group, a selected service without credentials, or a missing group named with `ONLY`. It cannot verify billing, permissions, delivery or whether a credential has been revoked.
+
+To rotate credentials, run `make setup ONLY=maps REPLACE=1`. To import a complete group already exported by a secret manager, use `make setup ONLY=maps FROM_ENV=1`. Add `REPLACE=1` for a rotation. Avoid pasting secrets into shell commands. The same options are available under `python3 -B bin/setup.py setup --help`.
+
+Setup never deploys or restarts a service. For a running installation, recreate only the HTTP container so it picks up new environment variables. Use the Docker context for that installation.
+
+```sh
+sh bin/compose.sh up -d --wait --no-build --no-deps --force-recreate server
+sh bin/compose.sh exec -T server /dispatch providers
+```
+
+The second command prints status flags. Avoid sharing raw Compose configuration or container inspection output, which can include secrets. `make provider-status`, `make maps-on` and `make maps-off` target **production**.
+
+## Services and server environment
+
+| `ONLY` | Switch in `activation.json` | Server environment |
+| --- | --- | --- |
+| `maps` | `"maps": "google"` | `GOOGLE_MAPS_WEB_KEY` |
+| `push` | `"push": "fcm"` | `FIREBASE_SERVICE_ACCOUNT_JSON` or a private file at `GOOGLE_APPLICATION_CREDENTIALS` |
+| `stripe` | `"payment": "stripe-test"` | `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_WEBHOOK_SECRET` |
+| `stripe-live` | `"payment": "stripe-live"` | `STRIPE_LIVE_SECRET_KEY`, `STRIPE_LIVE_WEBHOOK_SECRET` |
+| `sms` | `"sms": "twilio"` | `TWILIO_ACCOUNT_SID`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_PHONE_NUMBER` |
+| `email` | `"email": "sendgrid"` | `SENDGRID_API_KEY`, `EMAIL_FROM_ADDRESS` |
+| `resend` | `"email": "resend"` | `RESEND_API_KEY`, `RESEND_FROM_ADDRESS` |
+| `smtp` | `"email": "smtp"` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_ADDRESS` |
+
+**Maps.** Restrict the [browser key](https://docs.cloud.google.com/sdk/gcloud/reference/services/api-keys/create) to the Dispatch origin and Maps JavaScript, Places API (New) and Routes. For the default local port the referrer is `http://127.0.0.1:8190/*`. Use the actual port if changed. Check restrictions when changing origins. Only authenticated Dispatch users receive this client key when enabled. Set quotas separately.
+
+**Driver push.** Use a dedicated [FCM sender](https://firebase.google.com/docs/cloud-messaging/send/v1-api) for the Driver Firebase project. Setup imports the private service account JSON from a file with mode 0600 and checks its RSA key with OpenSSL. The [native build](src/driver/README.md#publish-a-driver-update) uses separate Firebase client files. Keep the sender key off the phone. Waygon stores photos in PostgreSQL. The Android release uses its own restricted Maps SDK key as described in the [Driver build instructions](src/driver/README.md#publish-a-driver-update).
+
+**Stripe.** Use a restricted `rk_test_` key for development. Live credentials belong only on the production host. Waygon uses hosted Checkout in CAD and needs HTTPS for the Dispatch return URL. Review the [saved-card permissions](src/server/README.md#saved-cards-in-test-mode) for sandbox use. Register [Checkout webhooks](https://docs.stripe.com/api/webhook_endpoints/create) at `https://api.waygon.dev/api/hooks/stripe` in production. Use the matching mode, API version `2026-12-16.endive` and events `checkout.session.completed` and `checkout.session.expired`. For local forwarding use the local `/api/hooks/stripe` path and the forwarder's signing secret. Disabling new Checkout sessions keeps both configured verifiers available for pending orders.
+
+**SMS and email.** Twilio needs a [restricted API key](https://www.twilio.com/docs/iam/api-keys/key-resource-v1) with [message creation permission](https://docs-resources.prod.twilio.com/documents/Twilio_Restricted_API_Keys_Permissions_-_Messaging_Permissions.pdf) and an existing approved E.164 number or Messaging Service SID. SendGrid needs a Mail Send key and a verified sender. Resend uses a sending-only key. SMTP uses TLS on 465 or STARTTLS on 587.
+
+## Optional vendor provisioning
+
+To have setup configure resources in an existing account, use an interactive terminal and add `PROVISION=1`, for example `make setup ONLY=maps PROVISION=1`. Check the account, project and origin at the prompts. This mode can make remote changes after confirmation.
+
+- Google uses an authenticated `gcloud` CLI. Maps enables the required APIs and creates or reuses an origin-restricted key. Push enables FCM, grants the dedicated `waygon-fcm` sender the [FCM API Admin role](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging) and creates a private key. If that sender already has a user-managed key, import it instead.
+- Stripe checks for an existing HTTPS endpoint and offers to create a missing one. Existing endpoints stay intact. Supply a separate temporary webhook management key.
+- Twilio can create a restricted sending key for an existing sender. Supply a provisioning key with permission to create keys.
+- SendGrid can request [domain authentication](https://www.twilio.com/docs/sendgrid/api-reference/domain-authentication/authenticate-a-domain). Add the records from the private `email-dns-records.txt` at your DNS provider and rerun after propagation if needed. Supply a separate domain management key.
+
+Setup keeps only runtime credentials. Revoke temporary management keys after use. If a request is interrupted, review the account before retrying. Setup does not buy numbers, change billing, send test messages or charge cards. For Resend and SMTP, supply existing credentials.
+
+## Running without the wizard and upgrading
+
+The Go server reads its environment and optional private JSON at startup. Any supervisor can inject the variables above. Set `WAYGON_PROVIDER_DIR` to the directory containing `activation.json`, or supply the same object as `WAYGON_ACTIVATION_JSON` for a mount-free container. An explicitly supplied inline value takes precedence. Missing or invalid selections leave all channels off. The Go binary never parses dotenv or invokes setup.
+
+Existing production files such as `maps.json`, `firebase.json`, `stripe.json` and `stripe-live.json` continue to work. A single supplied variable, even an empty one, overrides the **entire** corresponding legacy credential group. Supply all fields together. To migrate one group use `REPLACE=1` on that host, check readiness and recreate the HTTP container. Legacy files remain untouched. Deploying code never copies local settings to production.
+
+Keep private files out of Git, Docker build contexts, logs and screenshots. Run `make test-setup` for synthetic installations and simulated provisioning. `make check` still runs the isolated browser workflow with service credentials excluded.

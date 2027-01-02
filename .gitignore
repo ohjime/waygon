@@ -1,8 +1,13 @@
 .DS_Store
 /tmp/
-/env/.env
-/env/.env.*
-!/env/.env.*.example
+/env/*
+.env
+.env.*
+!/env/.env.dev.example
+!/env/.env.keycloak.example
+!/env/.env.production.example
+!/env/activation.json.example
+!/env/services.env.example
 **/node_modules/
 **/dist/
 **/__pycache__/
@@ -17,22 +22,13 @@
 /docs/plan/gemini/01-v1-scope-and-constraints.md
 /output/
 /media/
-.env
-.env.*
-!/env/.env.dev.example
-!/env/.env.keycloak.example
 *.pem
 *.key
 
 # Private historical handoff and owner observations
 /docs/plan/gemini/04-skydive-deployment.md
-!/env/.env.production.example
-/env/.deploy.lock
-/env/.accounts-ready
-
-# Replaceable public postal boundaries and legacy map files
-/env/map/
-/env/providers/
+**/services.env
+**/google-service-account.json
 **/GoogleService-Info.plist
 **/google-services.json
 *.p8

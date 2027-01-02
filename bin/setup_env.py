@@ -1,23 +1,49 @@
 """Initialize secrets once. Never silently reset credentials on an existing host."""
 import os
 from pathlib import Path
+import re
 import secrets
 import sys
 
 
-def create(path, example, passwords, settings=None):
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read_settings(path):
+    values = {}
+    for row in path.read_text(encoding="utf-8").splitlines():
+        if "=" not in row or row.lstrip().startswith("#"):
+            continue
+        name, value = row.split("=", 1)
+        if name in values:
+            sys.exit(f"Duplicate setting in {path.name}. Keep one assignment per key.")
+        values[name] = value.strip().strip("\"'")
+    return values
+
+
+def create(path, example, passwords, production, settings=None, *, check=False):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        sys.exit(f"Expected a regular file at {path}.")
     if path.exists():
-        values = dict(row.split("=", 1) for row in path.read_text().splitlines()
-                      if "=" in row and not row.lstrip().startswith("#"))
+        if path.stat().st_mode & 0o077:
+            sys.exit(f"Keep {path.name} private. Use chmod 600 on the file.")
+        values = read_settings(path)
+        project = values.get("WAYGON_LOCAL_PROJECT")
+        if project and (project == "waygon-production" or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project)):
+            sys.exit("Choose a valid, separate local Compose name for WAYGON_LOCAL_PROJECT.")
         for key in passwords:
             # Upgrade the original local stack without touching its passwords.
-            if key == "SESSION_KEY" and key not in values and not production:
+            if key == "SESSION_KEY" and key not in values and not production and not check:
                 with path.open("a") as f:
                     f.write("\nSESSION_KEY=" + secrets.token_hex(32) + "\n")
                 continue
-            if not values.get(key, "").strip().strip("\"'"):
+            if not values.get(key):
                 sys.exit(f"Missing {key} in {path}. Restore the matching credentials.")
+            if key == "SESSION_KEY" and not re.fullmatch("[0-9a-fA-F]{64}", values[key]):
+                sys.exit("Restore the original 64-character hexadecimal SESSION_KEY.")
         return
+    if check:
+        sys.exit(f"Missing {path.name}. Run make setup or restore the original credentials.")
     template = Path(example).read_text()
     for key in passwords:
         template = template.replace(f"{key}=\n", f"{key}={secrets.token_hex(32)}\n")
@@ -28,11 +54,22 @@ def create(path, example, passwords, settings=None):
     print(f"Created {path}. Keep it with its Postgres volume.")
 
 
-production = "--production" in sys.argv
-marker = Path("env/.env.production")
-if production != marker.exists():
-    sys.exit("Use a separate checkout for the production stack.")
-create(Path("env/.env"), "env/.env.dev.example", ("POSTGRES_PASSWORD", "POSTGRES_APP_PASSWORD", "SESSION_KEY"))
-create(Path("env/.env.keycloak"), "env/.env.keycloak.example",
-       ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_PASSWORD"),
-       {"local-admin": "waygon-admin", "8191": "18193", "1000000000": "2000000000"} if production else {})
+def initialize(production=False, *, check=False):
+    env = ROOT / "env"
+    marker = env / ".env.production"
+    if env.is_symlink() or marker.is_symlink() or production != marker.is_file():
+        sys.exit("Use a separate checkout for the production stack.")
+    if (env / ".env.keycloak").exists() and not (env / ".env").exists():
+        sys.exit("Restore env/.env for the existing stack before continuing.")
+    if production and (env / ".accounts-ready").exists() and not (env / ".env.keycloak").exists():
+        sys.exit("Restore the production Keycloak credentials before continuing.")
+    create(env / ".env", env / ".env.dev.example",
+           ("POSTGRES_PASSWORD", "POSTGRES_APP_PASSWORD", "SESSION_KEY"), production, check=check)
+    create(env / ".env.keycloak", env / ".env.keycloak.example",
+           ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_PASSWORD"), production,
+           {"local-admin": "waygon-admin", "8191": "18193", "1000000000": "2000000000"}
+           if production else {}, check=check)
+
+
+if __name__ == "__main__":
+    initialize("--production" in sys.argv)

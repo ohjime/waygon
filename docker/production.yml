@@ -2,6 +2,7 @@
 services:
   server:
     environment:
+      ENABLE_EXAMPLES: "false"
       WAYGON_PROVIDER_DIR: /providers
     volumes:
       - /opt/waygon-providers:/providers:ro

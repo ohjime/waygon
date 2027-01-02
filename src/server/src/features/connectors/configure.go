@@ -4,10 +4,8 @@ package connectors
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -15,62 +13,28 @@ import (
 	"github.com/ohjime/waygon/src/server/src/core"
 )
 
-// Provisioning a secret never enables delivery by itself.
-type activation struct {
-	Email   string `json:"email"`
-	SMS     string `json:"sms"`
-	Push    string `json:"push"`
-	Payment string `json:"payment"`
-	Maps    string `json:"maps"`
-}
-
-func load(root *os.Root, file string, v any) bool {
-	if root == nil {
-		return false
-	}
-	f, err := root.Open(file + ".json")
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 65536 || st.Mode().Perm()&0007 != 0 {
-		return false
-	}
-	dec := json.NewDecoder(io.LimitReader(f, 65537))
-	if file != "firebase" {
-		dec.DisallowUnknownFields()
-	}
-	return dec.Decode(v) == nil && dec.Decode(new(any)) == io.EOF
-}
-
 func status(provider string, configured, enabled bool) core.Connection {
 	return core.Connection{Provider: provider, Credential: configured, Configured: configured, Enabled: configured && enabled}
 }
 
 var browserKey = regexp.MustCompile(`^[a-zA-Z0-9_-]{30,100}$`)
 
-// Load reads private files once. Missing or invalid settings disable only the
-// affected integration. No credential is interpolated into errors or logs.
-func Load(dir, dispatchOrigin string) core.Providers {
+type configuration struct {
+	active        activation
+	grid          sendGrid
+	resend        resend
+	relay         smtpRelay
+	sms           twilio
+	push          *fcm
+	sandbox, live stripe
+	mapsKey       string
+}
+
+func (c configuration) providers(dispatchOrigin string) core.Providers {
 	p := core.Providers{ReturnURL: dispatchOrigin + "/payment/return"}
-	var cfg activation
-	var root *os.Root
-	if dir != "" {
-		root, _ = os.OpenRoot(dir)
-		if root != nil {
-			defer root.Close()
-		}
-	}
-	if !load(root, "activation", &cfg) {
-		cfg = activation{}
-	}
-	var mail sendGrid
-	var alternate resend
-	var relay smtpRelay
-	keyed := load(root, "sendgrid", &mail) && mail.ready()
-	resendOK := load(root, "resend", &alternate) && alternate.ready()
-	smtpOK := load(root, "smtp", &relay) && relay.ready()
+	cfg := c.active
+	mail, alternate, relay := c.grid, c.resend, c.relay
+	keyed, resendOK, smtpOK := mail.ready(), alternate.ready(), relay.ready()
 	switch {
 	case cfg.Email == "resend" || cfg.Email == "" && resendOK && !keyed:
 		p.Status.Email = status("Resend", resendOK, cfg.Email == "resend")
@@ -90,24 +54,22 @@ func Load(dir, dispatchOrigin string) core.Providers {
 			p.Email = mail
 		}
 	}
-	var text twilio
-	p.Status.SMS = status("Twilio", load(root, "twilio", &text) && text.ready(), cfg.SMS == "twilio")
+	text := c.sms
+	p.Status.SMS = status("Twilio", text.ready(), cfg.SMS == "twilio")
 	p.Status.SMS.Credential = sid.MatchString(text.Account) && sid.MatchString(text.Key) && len(text.Secret) >= 16
 	if p.Status.SMS.Enabled {
 		p.SMS = text
 	}
-	var firebase serviceAccount
-	loaded := load(root, "firebase", &firebase)
-	pusher := firebase.sender()
-	p.Status.Push = status("Firebase Cloud Messaging", loaded && pusher != nil, cfg.Push == "fcm")
+	pusher := c.push
+	p.Status.Push = status("Firebase Cloud Messaging", pusher != nil, cfg.Push == "fcm")
 	if p.Status.Push.Enabled {
 		p.Push = pusher
 	}
 	// Store live and sandbox credentials independently. Turning off checkout
 	// creation must not discard verifiers for existing orders.
-	var sandbox, production stripe
-	testOK := load(root, "stripe", &sandbox) && sandbox.ready() && !sandbox.Live()
-	liveOK := load(root, "stripe-live", &production) && production.ready() && production.Live()
+	sandbox, production := c.sandbox, c.live
+	testOK := sandbox.ready() && !sandbox.Live()
+	liveOK := production.ready() && production.Live()
 	if testOK {
 		p.PaymentEvents = append(p.PaymentEvents, sandbox)
 	}
@@ -126,12 +88,9 @@ func Load(dir, dispatchOrigin string) core.Providers {
 	if p.Status.Payment.Enabled {
 		p.Payment = pay
 	}
-	var maps struct {
-		BrowserKey string `json:"browserKey"`
-	}
-	p.Status.Maps = status("Google Maps", load(root, "maps", &maps) && browserKey.MatchString(maps.BrowserKey), cfg.Maps == "google")
+	p.Status.Maps = status("Google Maps", browserKey.MatchString(c.mapsKey), cfg.Maps == "google")
 	if p.Status.Maps.Enabled {
-		p.MapsBrowserKey = maps.BrowserKey
+		p.MapsBrowserKey = c.mapsKey
 	}
 	return p
 }

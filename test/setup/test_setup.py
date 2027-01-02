@@ -1,0 +1,351 @@
+"""Disposable installations with synthetic credentials. No vendor requests or live Docker stack."""
+from contextlib import redirect_stdout
+import fcntl
+import io
+import json
+import os
+from pathlib import Path
+import select
+import shutil
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "bin"))
+import service_config as config
+import setup
+import maps_switch
+
+
+MAPS = {"GOOGLE_MAPS_WEB_KEY": "synthetic_" + "b" * 32}
+MAIL = {"SENDGRID_API_KEY": "SG." + "g" * 30, "EMAIL_FROM_ADDRESS": "ops@example.test"}
+STRIPE = {"STRIPE_TEST_SECRET_KEY": "rk_test_" + "s" * 25, "STRIPE_TEST_WEBHOOK_SECRET": "whsec_" + "h" * 26}
+SMS = {"TWILIO_ACCOUNT_SID": "AC" + "0" * 32, "TWILIO_API_KEY_SID": "SK" + "1" * 32,
+       "TWILIO_API_KEY_SECRET": "t" * 25, "TWILIO_PHONE_NUMBER": "+17805550100"}
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name) / "test checkout"
+        self.env = self.root / "env"
+        self.providers = self.env / "providers"
+        self.settings = self.providers / "services.env"
+        self.switches = self.providers / "activation.json"
+        self.summary = self.providers / "summary.txt"
+        self.env.mkdir(parents=True)
+        (self.root / "bin").mkdir()
+        (self.root / "docker").mkdir()
+        for source in ("Makefile", ".gitignore", "bin/setup.py", "bin/setup_env.py",
+                       "bin/service_config.py", "bin/provision_services.py", "bin/compose.sh"):
+            shutil.copy(ROOT / source, self.root / source)
+        for example in (ROOT / "env").glob("*.example"):
+            shutil.copy(example, self.env)
+        for compose in (ROOT / "docker").glob("*.yml"):
+            shutil.copy(compose, self.root / "docker")
+        self.shell = {"PATH": os.environ["PATH"], "HOME": str(self.root)}
+
+    def call(self, *command, extra=None, fail=False, cwd=None):
+        result = subprocess.run(command, cwd=cwd or self.root,
+                                env={**self.shell, **(extra or {})}, stdin=subprocess.DEVNULL,
+                                text=True, capture_output=True, timeout=30)
+        for name, value in (extra or {}).items():
+            if name in config.ENV_FIELDS and len(value) > 15:
+                self.assertFalse(value in result.stdout + result.stderr, "private input echoed")
+        self.assertEqual(result.returncode != 0, fail, f"{command[0]} returned {result.returncode}")
+        return result.stdout
+
+    def cli(self, *args, **kwargs):
+        return self.call(sys.executable, "-B", str(self.root / "bin/setup.py"), *args, **kwargs)
+
+    def save(self, name, env, *args, **kwargs):
+        self.cli("setup", "--only", name, "--from-env", *args, extra=env, **kwargs)
+
+    def snapshot(self):
+        return {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in self.env.rglob("*") if p.is_file()}
+
+    def test_make_setup_is_repeatable_and_check_is_read_only(self):
+        self.cli("check", fail=True)
+        self.assertFalse(self.providers.exists())
+        self.call("git", "init", "-q")
+        self.call("make", "setup", extra=MAPS)
+        self.assertNotIn(MAPS["GOOGLE_MAPS_WEB_KEY"], self.settings.read_text())
+        self.assertEqual(json.loads(self.switches.read_text()), {})
+        initial = self.snapshot()
+        for path in [self.env / ".env", self.env / ".env.keycloak", self.settings, self.switches, self.summary]:
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.call("git", "check-ignore", "-q", str(path))
+        self.assertEqual(self.providers.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((self.env / "map").stat().st_mode & 0o777, 0o755)
+        self.call("make", "setup-check")
+        self.call("make", "setup-check", "ONLY=maps", fail=True)
+        self.assertEqual(initial, self.snapshot())
+        self.cli("setup", "--non-interactive", cwd=self.root.parent)
+        self.call("make", "docker-env")
+        for path, data in initial.items():
+            if path != self.summary:
+                self.assertEqual(data, self.snapshot()[path])
+        self.assertFalse((self.root / "bin/env").exists())
+
+    def test_legacy_db_upgrade_keeps_passwords_and_aborts_on_blanks(self):
+        db = self.env / ".env"
+        db.write_text("# preserved\nPOSTGRES_PASSWORD=example1\nPOSTGRES_APP_PASSWORD=example2\n")
+        db.chmod(0o600)
+        original = db.read_bytes()
+        self.cli("setup")
+        self.assertTrue(db.read_bytes().startswith(original))
+        self.assertEqual(db.read_text().count("SESSION_KEY="), 1)
+        db.write_text("POSTGRES_PASSWORD=\nPOSTGRES_APP_PASSWORD=example2\n")
+        old = db.read_bytes()
+        self.cli("setup", fail=True)
+        self.assertEqual(old, db.read_bytes())
+        db.unlink()
+        self.cli("setup", fail=True)
+        self.assertFalse(db.exists())
+
+    def test_interactive_input_is_hidden_and_resumable(self):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        cmd = [sys.executable, "-B", "bin/setup.py", "setup"]
+        process = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
+                                   cwd=self.root, env=self.shell)
+        try:
+            log = b""
+            # Interrupt on the first email prompt after storing a complete Maps key.
+            key = MAPS["GOOGLE_MAPS_WEB_KEY"].encode()
+            for prompt, answer in [(b"Services > ", b"maps,email\n"), (b"(hidden) > ", key + b"\n"),
+                                   (b"(hidden) > ", b"\x04")]:
+                output = b""
+                while prompt not in output:
+                    self.assertTrue(select.select([master], [], [], 10)[0], "Missing setup prompt")
+                    output += os.read(master, 4096)
+                log += output
+                os.write(master, answer)
+            self.assertNotEqual(process.wait(timeout=10), 0)
+            while select.select([master], [], [], 0)[0]:
+                log += os.read(master, 4096)
+            self.assertFalse(key in log or key in self.summary.read_bytes())
+            self.assertIn("configured, off", self.summary.read_text())
+            self.assertEqual(config.ServiceEnv(self.settings).values, MAPS)
+            self.save("email", MAIL)
+            self.assertEqual(config.ServiceEnv(self.settings).values, {**MAPS, **MAIL})
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
+
+    def test_make_flags_and_noninteractive_import_guards(self):
+        self.call("make", "setup", "PROVISION=1", "ONLY=maps", fail=True)
+        self.call("make", "setup", "FROM_ENV=1", fail=True)
+        self.assertFalse(self.settings.exists())
+        self.call("make", "setup", "ONLY=google", "FROM_ENV=1", extra=MAPS, fail=True)
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+        self.call("make", "setup", "ONLY=maps", "FROM_ENV=1", extra={**MAPS, **MAIL})
+        self.assertEqual(config.ServiceEnv(self.settings).values, MAPS)
+        changed = {"GOOGLE_MAPS_WEB_KEY": "changed_" + "a" * 30}
+        self.call("make", "setup", "ONLY=maps", "FROM_ENV=1", "REPLACE=1", extra=changed)
+        self.assertEqual(config.ServiceEnv(self.settings).values, changed)
+        self.call("make", "setup-check", "ONLY=maps")
+
+    def test_setup_honors_deployment_lock_and_private_core_settings(self):
+        self.cli("setup")
+        before = self.snapshot()
+        with (self.env / ".deploy.lock").open() as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.save("maps", MAPS, fail=True)
+        self.assertEqual(before, self.snapshot())
+        db = self.env / ".env"
+        db.chmod(0o644)
+        self.cli("check", fail=True)
+        db.chmod(0o600)
+        for extra in ("SESSION_KEY=other", "WAYGON_LOCAL_PROJECT=waygon-production",
+                      "WAYGON_LOCAL_PROJECT=../other", "DISPATCH_ORIGIN=https://user@example.test",
+                      "DISPATCH_ORIGIN=http://127.0.0.1:70001"):
+            db.write_bytes(before[db][0] + b"\n" + extra.encode())
+            self.cli("check", fail=True)
+        db.write_text("POSTGRES_PASSWORD=test\nPOSTGRES_APP_PASSWORD=test2\nSESSION_KEY=malformed\n")
+        self.cli("check", fail=True)
+        self.cli("setup", fail=True)
+        self.assertIn("SESSION_KEY=malformed", db.read_text())
+
+    def test_redacted_independent_service_updates_and_activation(self):
+        self.save("maps", MAPS)
+        self.save("email", MAIL)
+        self.save("sms", SMS)
+        self.save("stripe", STRIPE)
+        self.assertEqual(json.loads(self.switches.read_text()), {})
+        self.cli("enable", "stripe", fail=True)  # local HTTP
+        self.cli("enable", "maps")
+        self.cli("enable", "email")
+        self.assertEqual(json.loads(self.switches.read_text()), {"maps": "google", "email": "sendgrid"})
+        original = self.settings.read_bytes()
+        self.save("email", MAIL)
+        rotated = dict(MAIL, SENDGRID_API_KEY="SG." + "w" * 30)
+        self.save("email", rotated, fail=True)
+        self.save("email", {"SENDGRID_API_KEY": rotated["SENDGRID_API_KEY"]}, "--replace", fail=True)
+        self.save("sms", dict(SMS, TWILIO_API_KEY_SID=SMS["TWILIO_ACCOUNT_SID"]), "--replace", fail=True)
+        self.save("stripe", dict(STRIPE, STRIPE_TEST_SECRET_KEY="sk_test_" + "x" * 25), "--replace", fail=True)
+        self.save("stripe-live", {}, fail=True)
+        self.assertEqual(original, self.settings.read_bytes())
+        self.save("email", rotated, "--replace")
+        self.assertEqual(self.settings.read_bytes(), original.replace(MAIL["SENDGRID_API_KEY"].encode(),
+                                                                      rotated["SENDGRID_API_KEY"].encode()))
+        self.cli("disable", "maps")
+        self.assertEqual(json.loads(self.switches.read_text()), {"email": "sendgrid"})
+        output = self.cli("check") + self.summary.read_text()
+        for secret in {**MAPS, **SMS, **STRIPE, **rotated}.values():
+            self.assertFalse(secret in output)
+        self.cli("check", "--only", "google", fail=True)
+        self.cli("check", "--only", "maps")
+
+    def test_fail_closed_on_invalid_config_and_symlinks(self):
+        self.cli("setup")
+        self.cli("enable", "maps", fail=True)
+        for value in ['{"maps":"google","maps":""}', '{"unknown":"google"}', '{"maps":null}',
+                      '{"maps":"google"}', '{"maps":["google"]}', 'null']:
+            self.switches.write_text(value)
+            self.cli("check", fail=True)
+            self.assertEqual(self.switches.read_text(), value)
+        self.switches.write_text("{}")
+        self.settings.write_text("UNSUPPORTED_SETTING=secret\n")
+        self.cli("setup", fail=True)
+        self.settings.write_text("GOOGLE_MAPS_WEB_KEY='first'\nGOOGLE_MAPS_WEB_KEY='second'\n")
+        self.cli("check", fail=True)
+        self.settings.chmod(0o644)
+        self.cli("check", fail=True)
+        self.settings.unlink()
+        other = self.root / "other"
+        other.write_text("unrelated")
+        self.settings.symlink_to(other)
+        self.save("maps", MAPS, fail=True)
+        self.assertEqual(other.read_text(), "unrelated")
+
+    def test_git_and_production_guards_before_credentials(self):
+        (self.env / ".env.production").touch(mode=0o600)
+        self.cli("setup", fail=True)
+        (self.env / ".env.production").unlink()
+        self.call("git", "init", "-q")
+        (self.root / ".gitignore").write_text("")
+        self.cli("setup", fail=True)
+        self.assertFalse((self.env / ".env").exists())
+
+    def test_mail_alternatives_and_literal_round_trip(self):
+        self.save("resend", {"RESEND_API_KEY": "re_" + "a" * 20, "RESEND_FROM_ADDRESS": "sender@example.test"})
+        self.cli("enable", "resend")
+        for password in ["a #$b! c", "synthetic'pass", "quote\\", "a'\"$b\\"]:
+            self.save("smtp", {"SMTP_HOST": "relay.example.test", "SMTP_PORT": "587",
+                               "SMTP_USERNAME": "relay", "SMTP_PASSWORD": password,
+                               "SMTP_FROM_ADDRESS": "o'neill@example.test"}, "--replace")
+            self.assertEqual(config.ServiceEnv(self.settings).values["SMTP_PASSWORD"], password)
+        self.cli("enable", "smtp")
+        self.cli("disable", "resend")
+        self.assertEqual(json.loads(self.switches.read_text()), {"email": "smtp"})
+
+    def test_legacy_files_and_production_maps_switch(self):
+        self.cli("setup")
+        legacy = self.providers / "maps.json"
+        legacy.write_text(json.dumps({"browserKey": MAPS["GOOGLE_MAPS_WEB_KEY"]}))
+        legacy.chmod(0o440)
+        self.assertIsNone(config.ServiceEnv(self.settings).credentials("maps"))
+        with patch.object(os, "fchown"):
+            maps_switch.switch(self.providers, True)
+            self.assertEqual(self.switches.stat().st_mode & 0o777, 0o440)
+            self.assertEqual(config.read_activation(self.switches), {"maps": "google"})
+            maps_switch.switch(self.providers, False)
+            legacy.unlink()
+            self.save("maps", MAPS)
+            maps_switch.switch(self.providers, True)
+            self.assertEqual(config.read_activation(self.switches), {"maps": "google"})
+
+    def test_existing_production_values_can_migrate_without_rotating(self):
+        self.cli("setup")
+        legacy = self.providers / "maps.json"
+        value = json.dumps({"browserKey": MAPS["GOOGLE_MAPS_WEB_KEY"]})
+        legacy.write_text(value)
+        legacy.chmod(0o440)
+        self.switches.write_text('{"maps":"google"}')
+        original = self.switches.read_bytes()
+        args = SimpleNamespace(only="maps", from_env=True, non_interactive=True, replace=True)
+        live = {"STRIPE_LIVE_SECRET_KEY": "rk_live_" + "l" * 24,
+                "STRIPE_LIVE_WEBHOOK_SECRET": "whsec_" + "y" * 24}
+        active = config.read_activation(self.switches)
+        origin = "https://dispatch.example.test"
+        with patch.dict(os.environ, {**MAPS, **live}, clear=True), redirect_stdout(io.StringIO()):
+            env = setup.setup(args, self.providers, True, config.ServiceEnv(self.settings), active, origin)
+            self.assertEqual(env.values, MAPS)
+            self.assertEqual(legacy.read_text(), value)
+            args.only = "stripe-live"
+            env = setup.setup(args, self.providers, True, env, active, origin)
+            self.assertEqual(self.switches.read_bytes(), original)
+            with patch.object(os, "fchown") as owner:
+                setup.switch(SimpleNamespace(command="enable", service="stripe-live"), env, active, origin, True)
+                owner.assert_called_once()
+                self.assertEqual(owner.call_args.args[1:], (0, 65532))
+            self.assertEqual(config.read_activation(self.switches), {"maps": "google", "payment": "stripe-live"})
+            self.assertTrue(setup.report(env, active, origin, False)[1])
+            self.assertFalse(setup.report(env, active, origin, True)[1])
+
+    def test_compose_to_server_contract(self):
+        if not shutil.which("go") or not (shutil.which("docker-compose") or shutil.which("docker")):
+            self.skipTest("Requires Go and Compose")
+        self.cli("setup")
+        with (self.env / ".env").open("a") as f:
+            f.write("WAYGON_LOCAL_PROJECT=isolated-waygon\nDISPATCH_ORIGIN=https://dispatch.example.test\n")
+        key = subprocess.check_output(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                                       "rsa_keygen_bits:2048"], stderr=subprocess.DEVNULL, text=True)
+        account = self.root / "sender.json"
+        account.write_text(json.dumps({"type": "service_account", "project_id": "demo-project",
+                                       "client_email": "sender@demo-project.iam.gserviceaccount.com",
+                                       "token_uri": "https://oauth2.googleapis.com/token", "private_key": key}))
+        account.chmod(0o600)
+        self.save("push", {"GOOGLE_APPLICATION_CREDENTIALS": str(account),
+                           "FIREBASE_SERVICE_ACCOUNT_JSON": ""}, fail=True)
+        self.save("google", {**MAPS, "GOOGLE_APPLICATION_CREDENTIALS": str(account)})
+        self.save("stripe", STRIPE)
+        self.save("sms", SMS)
+        self.save("email", MAIL)
+        for name in ("maps", "push", "sms", "stripe", "email"):
+            self.cli("enable", name)
+
+        def compose(**variables):
+            return json.loads(self.call("sh", "bin/compose.sh", "config", "--format", "json", extra=variables))
+
+        model = compose()
+        self.assertEqual(model["name"], "isolated-waygon")
+        server = model["services"]["server"]["environment"]
+        self.assertEqual(json.loads(server["FIREBASE_SERVICE_ACCOUNT_JSON"])["private_key"], key)
+        private = set(config.ENV_FIELDS)
+        for name, service in model["services"].items():
+            if name != "server":
+                self.assertFalse(private.intersection(service["environment"]))
+        self.assertFalse({"POSTGRES_PASSWORD", "KC_BOOTSTRAP_ADMIN_PASSWORD"} & server.keys())
+        isolated = compose(DEMO_NAME="waygon-check-local")["services"]["server"]
+        self.assertEqual(isolated["container_name"], "waygon-check-local")
+        self.assertFalse(private.intersection(isolated["environment"]))
+        self.assertFalse(isolated["environment"].get("WAYGON_ACTIVATION_JSON"))
+
+        binary = self.root / "dispatch"
+        subprocess.run(["go", "build", "-buildvcs=false", "-o", binary, "./src"],
+                       cwd=ROOT / "src/server", check=True)
+        result = subprocess.run([binary, "providers"], env=server, capture_output=True, text=True, check=True)
+        for secret in config.ServiceEnv(self.settings).values.values():
+            self.assertFalse(secret in result.stdout + result.stderr)
+        status = json.loads(result.stdout)
+        self.assertFalse(status["livePayments"])
+        for name in ["maps", "email", "sms", "push", "payment"]:
+            self.assertTrue(status[name]["enabled"], name)
+        self.assertFalse(any("PRIVATE KEY" in p.read_text() for p in (self.summary, self.switches)))
+        self.assertEqual(set(setup.STRIPE_EVENTS), {"checkout.session.completed", "checkout.session.expired"})
+        sdk = subprocess.check_output(["go", "doc", "github.com/stripe/stripe-go/v87.APIVersion"],
+                                      cwd=ROOT / "src/server", text=True)
+        self.assertIn('"' + setup.STRIPE_WEBHOOK_VERSION + '"', sdk)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,16 @@
+.git
+.codex-attachments
+env
+tmp
+output
+**/node_modules
+**/.env*
+**/services.env
+**/google-service-account.json
+**/google-services.json
+**/GoogleService-Info.plist
+**/sender.json
+**/firebase-adminsdk*.json
+**/*-firebase-adminsdk-*.json
+**/*.pem
+**/*.key

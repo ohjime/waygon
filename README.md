@@ -26,8 +26,12 @@ Start with [the Dispatch guide](src/dispatch/README.md#operations). Assign rides
 Use Docker with Compose v2.20.2 or newer, Python 3, Go 1.27, Node 24 or newer, npm and Make. Browser checks use a locally installed Chrome. In a non-interactive SSH shell, Make can find Go in `~/.local/bin` and the default Node from nvm when they are missing from PATH.
 
 ```sh
+make setup
+make setup-check
 make server
 ```
+
+Run `make setup` from the repository root. Press Enter at the services prompt to run locally without vendor accounts. Setup creates private database, session and Keycloak credentials once. Run it again to add a service, for example `make setup ONLY=maps`. [The setup guide](SETUP.md) covers credentials, optional provisioning, activation and rotation. `make setup-check` checks the saved settings offline.
 
 Open [local Dispatch](http://127.0.0.1:8190/). Use the username `dispatch`. First startup writes random **local** passwords to `~/.local/share/waygon/local/dispatch.txt` and `driver.txt`. Keep them outside Git. Enter the password on the Keycloak page. The Go application never receives it.
 

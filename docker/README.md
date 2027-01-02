@@ -54,10 +54,12 @@ install -d -m 700 /opt/waygon-production
 git clone https://github.com/ohjime/waygon.git /opt/waygon-production
 cd /opt/waygon-production
 install -m 600 env/.env.production.example env/.env.production
+make setup
+make setup-check
 make docker-deploy
 ```
 
-[Setup](../bin/setup_env.py) generates fresh database, Keycloak admin and session secrets in private environment files. First boot creates two restricted [initial accounts](keycloak/README.md). Store passwords in a password manager. Application updates preserve these accounts. Keep all credentials, the deploy lock, the account marker and backups outside Git.
+[Setup](../SETUP.md) generates fresh database, Keycloak admin and session secrets in private environment files. First boot creates two restricted [initial accounts](keycloak/README.md). Store passwords in a password manager. Application updates preserve these accounts. Keep all credentials, the deploy lock, the account marker and backups outside Git.
 
 The 4 GB host caps PostgreSQL at 600 MB, Go at 400 MB, Keycloak at 2 GB and Caddy at 128 MB. The build limits Go and Node concurrency or memory. Check `df -h /`, `docker system df` and `docker stats --no-stream` before large builds. The host does not need a compiler or npm installation.
 
@@ -75,20 +77,13 @@ The 4 GB host caps PostgreSQL at 600 MB, Go at 400 MB, Keycloak at 2 GB and Cadd
 
 ## Service configuration
 
-Secrets live outside the checkout and images. The server mounts `/opt/waygon-providers` read-only. Its files belong to root and group 65532 with mode 0440. Run `make provider-status` from the developer checkout for redacted readiness and activation. A valid configuration alone does not enable a channel. Only administrators can open the web integration view.
+Run [`make setup`](../SETUP.md) in the checkout that will use the credentials. On production, run as the release operator on `waygon` in `/opt/waygon-production`. A deploy never copies developer credentials. `make setup-check` validates files on the current host without contacting vendors. From a developer checkout `make provider-status` connects to **production** over SSH for redacted status. Only administrators can open the web integration view.
 
-| Function | Private configuration | Activation value |
-| --- | --- | --- |
-| Email | `sendgrid.json` or `resend.json` with a restricted sending key and verified From address | `email` set to `sendgrid` or `resend` |
-| Other mail hosts | `smtp.json` with a TLS endpoint and credentials on a host that permits SMTP | `email` set to `smtp` |
-| SMS | `twilio.json` with account SID, restricted key SID, secret and approved sender | `sms` set to `twilio` |
-| Push | `firebase.json` with the dedicated FCM sender service account | `push` set to `fcm` |
-| Hosted payment | `stripe.json` with restricted test key and matching webhook signing secret | `payment` set to `stripe-test` |
-| Optional mapping | `maps.json` with a Dispatch-origin browser key restricted to Maps JavaScript, Places API (New) and Routes | `maps` set to `google` |
+The production directory `/opt/waygon-providers` belongs to root and group 65532 with mode 0750. Compose reads the root-only `services.env` (0600) into the HTTP server environment. The server reads `activation.json` and any existing provider JSON files (0440, root:65532) through the read-only directory mount. Each environment credential group takes precedence over its legacy file. Preserve both the private files and the matching database when upgrading.
 
-To change the email provider, prepare the matching restricted account. Run `python3 -B bin/provider.py save resend` and then `python3 -B bin/provider.py install resend`, substituting `sendgrid` when appropriate. The first command serves a short-lived loopback form and stores the credentials in `~/.local/share/waygon/providers`. The second sends the file over SSH. Both refuse to replace an existing file unless given `--replace`. Standard SMTP ports are [blocked on DigitalOcean Droplets](https://docs.digitalocean.com/support/why-is-smtp-blocked/). Both email API adapters use HTTPS.
+For existing installations, `python3 -B bin/provider.py save resend` and `python3 -B bin/provider.py install resend` still support the legacy JSON workflow. The first command serves a loopback form and stores a private file under `~/.local/share/waygon/providers`. The second sends the file over SSH. Use `make setup ONLY=resend REPLACE=1` on the host after migrating that group to environment variables. Both HTTPS mail adapters work without SMTP ports. Review [DigitalOcean's SMTP restrictions](https://docs.digitalocean.com/support/why-is-smtp-blocked/) before configuring a relay.
 
-For a deliberate change, atomically update the relevant field in `activation.json` on the host, preserving other fields and file permissions. An absent field keeps its channel off. Plan for any in-flight deliveries before switching. After a configuration change, recreate just the server with `sh bin/compose.sh up -d --wait --no-build --no-deps --force-recreate server` and verify `make provider-status`. Keep secrets and raw webhook bodies out of logs. Never enable payments using a live key during development. The signed Stripe callback endpoint is `https://api.waygon.dev/api/hooks/stripe`. The return URL alone cannot settle a transaction.
+Plan for in-flight deliveries before switching. Use `python3 -B bin/setup.py enable email` to select a configured SendGrid account, for example. After a configuration change, recreate just the HTTP server with `sh bin/compose.sh up -d --wait --no-build --no-deps --force-recreate server` and verify `make provider-status`. Keep secrets and raw webhook bodies out of logs. The signed Stripe callback endpoint is `https://api.waygon.dev/api/hooks/stripe`. The return URL alone cannot settle a transaction.
 
 For Google, `make maps-on` and `make maps-off` update only the Maps field, under the deployment lock, and restart the HTTP server. Restrict the key, configure quotas at Google and check usage separately. Dispatch uses Google exclusively for automatic estimates. A saved reservation displays pins only. It uses recent coordinates first and requests missing positions by place ID. Driver locations, pricing zones and address searches also use this provider. Signing in and opening a blank booking issue no Google request. New Booking estimates the drive once all stops are linked. The optional pin editor opens on demand. Public request forms never load Google.
 

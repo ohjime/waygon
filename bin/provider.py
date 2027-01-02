@@ -9,7 +9,6 @@ import html
 import json
 import os
 from pathlib import Path
-import re
 import secrets
 import subprocess
 import sys
@@ -19,42 +18,9 @@ from http.server import BaseHTTPRequestHandler
 from socketserver import TCPServer
 from urllib.parse import parse_qs
 
+from service_config import FIELDS, validate
+
 DIRECTORY = Path.home() / ".local/share/waygon/providers"
-# A sender or webhook may be provisioned separately, after the one-time key.
-# A blank field is preserved on update. The application checks completeness.
-FIELDS = {
-    "twilio": {"account": "Account SID", "key": "Restricted key SID", "secret": "API secret", "from": "Sender number or Messaging Service SID"},
-    "sendgrid": {"key": "Mail Send API key", "from": "Verified sender email"},
-    "resend": {"key": "Sending-only key", "from": "Verified sender email"},
-    "smtp": {"host": "SMTP host", "port": "TLS port (465 or 587)", "username": "Username", "password": "Password", "from": "Verified sender email"},
-    "stripe": {"key": "Restricted sandbox Checkout key", "signingSecret": "Webhook signing secret"},
-    "stripe-live": {"key": "Restricted live Checkout key", "signingSecret": "Live webhook signing secret"},
-    "maps": {"browserKey": "Restricted browser key"},
-}
-FORMATS = {
-    ("twilio", "account"): r"AC[0-9a-fA-F]{32}",
-    ("twilio", "key"): r"SK[0-9a-fA-F]{32}",
-    ("twilio", "secret"): r"[!-~]{16,200}",
-    ("twilio", "from"): r"(?:\+[1-9]\d{7,14}|MG[0-9a-fA-F]{32})",
-    ("resend", "key"): r"re_[a-zA-Z0-9_-]{18,250}",
-    ("sendgrid", "key"): r"SG\.[\w.\-]{20,}",
-    ("stripe", "key"): r"rk_test_[a-zA-Z0-9]{15,}",
-    ("stripe-live", "key"): r"rk_live_[a-zA-Z0-9]{15,}",
-    ("stripe-live", "signingSecret"): r"whsec_[a-zA-Z0-9]{15,}",
-    ("stripe", "signingSecret"): r"whsec_[a-zA-Z0-9]{15,}",
-    ("smtp", "port"): r"465|587",
-    ("maps", "browserKey"): r"[a-zA-Z0-9_-]{30,100}",
-}
-
-
-def check(provider, data):
-    if set(data) != set(FIELDS[provider]):
-        raise ValueError
-    for name, value in data.items():
-        if not value and name in {"from", "signingSecret"}:
-            continue
-        if not re.fullmatch(FORMATS.get((provider, name), r"[^\x00-\x1f]{1,512}"), value, re.ASCII):
-            raise ValueError
 
 
 def save(path, data, replace):
@@ -99,8 +65,8 @@ def collect(provider, path, replace):
             if not self.valid():
                 return self.reply(404, "Unavailable")
             inputs = "".join(
-                f'<label>{html.escape(label)}<input type="password" name="{key}" autocomplete="new-password"></label>'
-                for key, label in fields.items()
+                f'<label>{html.escape(field.label)}<input type="password" name="{key}" autocomplete="new-password"></label>'
+                for key, field in fields.items()
             )
             self.reply(200, f"""<!doctype html><title>Waygon · {provider}</title>
             <style>body{{margin:6vh auto;width:min(480px,92%);font:16px system-ui;color:#162b42}}
@@ -124,7 +90,7 @@ def collect(provider, path, replace):
                 if raw.pop("form", []) != [token] or not raw or not raw.keys() <= fields.keys() or any(len(v) != 1 for v in raw.values()):
                     raise ValueError
                 data = {k: raw.get(k, [known.get(k, "")])[0] for k in fields}
-                check(provider, data)
+                validate(provider, data, partial=True)
                 save(path, data, replace)
             except (ValueError, OSError):
                 return self.reply(400, "Check the fields, then go back and try again.")
@@ -154,13 +120,20 @@ def collect(provider, path, replace):
 
 def install(provider, path, replace):
     data = json.loads(path.read_text())
-    check(provider, data)
+    validate(provider, data, partial=True)
     # Only fixed choices enter the remote shell. Do not reuse a development host.
     target = f"/opt/waygon-providers/{provider}.json"
+    names = "|".join(field.env for field in FIELDS[provider].values())
     remote = f"""set -eu
     test "$(hostname -s)" = waygon
     test -f /opt/waygon-production/env/.env.production
     umask 077
+    exec 9>/opt/waygon-production/env/.deploy.lock
+    flock -n 9 || {{ echo "Wait for the active deployment or setup." >&2; exit 1; }}
+    if test -f /opt/waygon-providers/services.env && grep -Eq '^({names})=' /opt/waygon-providers/services.env; then
+        echo "This service uses environment settings. Rotate it with make setup on the Waygon host." >&2
+        exit 1
+    fi
     install -d -o root -g 65532 -m 0750 /opt/waygon-providers
     f=$(mktemp /opt/waygon-providers/.provider-XXXXXX)
     trap 'rm -f -- "$f"' EXIT
@@ -177,7 +150,7 @@ def install(provider, path, replace):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["save", "install"])
-    parser.add_argument("provider", choices=FIELDS)
+    parser.add_argument("provider", choices=[name for name in FIELDS if name != "firebase"])
     parser.add_argument("--replace", action="store_true", help="Update a previously saved file")
     args = parser.parse_args()
     os.umask(0o077)

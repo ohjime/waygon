@@ -1,0 +1,6 @@
+# Only the HTTP process needs provider credentials. Never load this as a
+# project-wide --env-file or pass the database admin environment to the server.
+services:
+  server:
+    env_file:
+      - ${WAYGON_SERVICES_ENV:?use bin/compose.sh}

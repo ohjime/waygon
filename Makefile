@@ -50,7 +50,7 @@ dispatch-dev: demo-ready
 		WAYGON_LOCAL_PORT=$${port##*:} npm run dev
 
 demo-ready: docker-env
-	@if [ "$$(docker inspect -f '{{.State.Running}}' evertransit-demo 2>/dev/null)" != true ]; then $(MAKE) docker-up; fi
+	@if ! $(DC) ps --status running --services | grep -qx server; then $(MAKE) docker-up; fi
 
 driver-deps:
 	@cd src/driver && if [ ! -x node_modules/.bin/expo ] || [ package-lock.json -nt node_modules/.package-lock.json ]; then npm ci --no-fund --no-audit; fi
@@ -90,7 +90,19 @@ lint-server:
 lint-dispatch:
 	sh bin/vite.sh lint
 
-test: check-generated test-server test-dispatch test-driver
+test: check-generated test-setup test-server test-dispatch test-driver
+
+.PHONY: setup setup-check test-setup
+setup:
+	@python3 -B bin/setup.py setup $(if $(ONLY),--only "$$ONLY") \
+		$(if $(filter 1,$(FROM_ENV)),--from-env) $(if $(filter 1,$(REPLACE)),--replace) \
+		$(if $(filter 1,$(PROVISION)),--provision)
+
+setup-check:
+	@python3 -B bin/setup.py check $(if $(ONLY),--only "$$ONLY")
+
+test-setup:
+	@python3 -B -m unittest discover -s test/setup
 
 test-server: docker-db
 	cd src/server && test -z "$$(gofmt -l src test)" && go vet -buildvcs=false ./...
@@ -105,7 +117,8 @@ check: docker-build
 .PHONY: preview
 preview: server
 	@PORT=$$(sed -n 's/^PORT=//p' env/.env) KEYCLOAK_PORT=$$(sed -n 's/^KEYCLOAK_PORT=//p' env/.env.keycloak) \
-		WAYGON_CREDENTIAL_DIR="$$HOME/.local/share/waygon/local" PREVIEW_DIR="$$PWD/output/png" sh bin/vite.sh browser
+		WAYGON_CREDENTIAL_DIR="$$HOME/.local/share/waygon/local/$$(sed -n 's/^WAYGON_LOCAL_PROJECT=//p' env/.env)" \
+		PREVIEW_DIR="$$PWD/output/png" sh bin/vite.sh browser
 
 docker-env:
 	@python3 -B bin/setup_env.py

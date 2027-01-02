@@ -17,6 +17,17 @@ def read_env(path):
                 if "=" in row and not row.lstrip().startswith("#"))
 
 
+def credential_directory():
+    base = Path.home() / ".local/share/waygon"
+    if Path("env/.env.production").exists():
+        return base / "initial"
+    env = Path("env/.env")
+    project = read_env(env).get("WAYGON_LOCAL_PROJECT", "") if env.exists() else ""
+    if project and not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
+        sys.exit("Use a simple Compose name for WAYGON_LOCAL_PROJECT.")
+    return base / "local" / project
+
+
 def administrator(env):
     port = int(os.getenv("KEYCLOAK_PORT", env["KEYCLOAK_PORT"]))
     origin = f"http://127.0.0.1:{port}"
@@ -90,12 +101,13 @@ def provision(env, directory, member=None, *, theme_only=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    location = "initial" if Path("env/.env.production").exists() else "local"
-    parser.add_argument("--directory", type=Path, default=Path.home() / ".local/share/waygon" / location)
+    parser.add_argument("--directory", type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--theme-only", action="store_true", help="Apply the login theme without provisioning any users")
     mode.add_argument("--member", action="store_true", help="Provision one named member with a temporary password")
     args = parser.parse_args()
+    if args.directory is None:
+        args.directory = credential_directory()
     account = None
     if args.member:
         username = input("Keycloak username from the pending profile: ").strip().lower()

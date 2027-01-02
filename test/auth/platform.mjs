@@ -397,6 +397,7 @@ export async function checkPlatform(context, base) {
   await goto('settings/integrations')
   await p.getByText(/Google Maps is disabled on this server/).waitFor()
   assert.equal(await p.getByRole('combobox', { name: /Map and address search/ }).count(), 0)
+  assert.equal(await p.locator('.desk-connections').getByText('not connected', { exact: true }).count(), 5)
   assert.equal(await button(p, 'Preview Google Maps').count(), 0)
   await checkDirectorySheets(p, goto, api)
   await goto('customers')
