@@ -15,6 +15,7 @@ from service_config import (ConfigError, FIELDS, SWITCHES, ServiceEnv, read_acti
                             read_private, unique, validate, write_private)
 from provision_services import STRIPE_EVENTS, STRIPE_WEBHOOK_PATH, STRIPE_WEBHOOK_VERSION, hidden, provision
 from reset_services import reset
+from setup_clis import check_clis
 from setup_display import SetupDisplay, SkipStep, display
 from setup_google import GoogleSession
 from setup_env import ROOT, initialize, read_settings
@@ -306,7 +307,8 @@ def main():
     if args.command == "setup" and not interactive:
         print(SetupDisplay.heading)
     with (display() if interactive else nullcontext()) as ui, \
-            installation(write, create=args.command != "reset") as (directory, production):
+            installation(write, create=args.command != "reset",
+                         prerequisites=check_clis(ui, args.only) if ui else None) as (directory, production):
         if ui:
             ui.start("Production settings" if production else "Local settings")
             ui.note("Checking the installation and private directories")

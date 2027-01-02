@@ -157,9 +157,9 @@ class LiveDisplay(SetupDisplay):
             raise SkipStep("Skipped")
         return answer
 
-    def end(self, state="complete", detail=None):
+    def end(self, state="complete", detail=None, *, title=None):
         self.pause()
-        super().end(state, detail)
+        super().end(state, detail, title=title)
         if state in ("stopped", "failed"):
             for message in self.output:
                 self.line("   " + message, "dim")

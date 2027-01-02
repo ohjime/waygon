@@ -15,9 +15,20 @@ make server
 - Each complete credential group is saved immediately. Ctrl+C stops the walkthrough. Rerun it to resume. Setup keeps existing credentials and service switches. Skipping does not undo a change already confirmed with a provider.
 - Use `make setup ONLY=maps` to go directly to one service. `make setup ONLY=google` covers both Maps and push. Run `make setup </dev/null` to prepare the core files without prompts, downloads or provider calls.
 
+### Checking CLIs
+
+Interactive setup starts with **Checking CLIs**. The progress area shows each check, download, verification and installation. When all required tools can start, the step collapses to **✓ CLIs found.** The service counter starts with the first service.
+
+- A full run and `ONLY=maps`, `ONLY=push` or `ONLY=google` check for `gcloud` on your PATH, then in `env/tools/google-cloud-sdk/`. If missing, setup downloads a pinned [Google Cloud CLI archive](https://docs.cloud.google.com/sdk/docs/downloads-versioned-archives), checks SHA-256, and tests the executable with an empty temporary profile before installing it in that checkout. Subsequent runs reuse it. There is no shell profile change, sign-in or provider setup during this step.
+- The Linux archive includes its Python runtime. If the checkout's macOS SDK cannot launch with the available interpreter, setup can use a verified [temporary Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) for that session. It leaves existing installations intact.
+- Git protects private files in Git checkouts. OpenSSL validates Firebase sender keys. If either required command is missing, setup can install it through the host's existing package manager, using APT as root on Debian or Ubuntu, or Homebrew on macOS. These are host packages. Setup never invokes `sudo`. Without an available package manager or the necessary permissions, install the named tool and retry.
+- Stripe, Twilio SMS and Twilio SendGrid use HTTPS directly. Selecting only a non-Google service skips the Google download. Checks, resets, environment imports, noninteractive setup and deployments never invoke the CLI installer.
+
+If verification fails, setup stops before creating credentials. Fix the reported problem and rerun `make setup`. The CLI cache stays out of Git, container images, service resets and private configuration backups.
+
 ### Terminal requirements
 
-`make setup`, `make setup-check` and `make setup-reset` check the host executable and its inputs before running it. Git ships `bin/setup-linux-x86_64` for Waygon and `bin/setup-darwin-arm64` for Apple silicon. The executables contain Python, Rich, Textual and Typer. No build or runtime installer runs. A missing or stale build stops with an error before configuration changes. Use `NO_COLOR=1 make setup` for basic prompts. External commands such as Git, OpenSSL for sender validation and the optional Google Cloud CLI are still separate.
+`make setup`, `make setup-check` and `make setup-reset` check the host executable and its inputs before running it. Git ships `bin/setup-linux-x86_64` for Waygon and `bin/setup-darwin-arm64` for Apple silicon. The executables contain Python, Rich, Textual and Typer. No setup build tools or Python packages are installed on the host. A missing or stale build stops with an error before configuration changes. Use `NO_COLOR=1 make setup` for basic prompts.
 
 ### Developer setup
 
@@ -29,7 +40,7 @@ python3 bin/setup.py
 uv run bin/setup.py --only maps
 ```
 
-The source wizard uses Python 3.10 or newer. In an interactive terminal it checks the [UI requirements](requirements.txt). If needed it automatically installs the libraries in a temporary directory with uv when present, otherwise with pip. The directory is removed on exit. Existing Python environments are left intact. `make setup-dev` can ask before downloading temporary uv and Python when tooling is missing. Running `uv run` itself requires uv. Use `NO_COLOR=1` for basic prompts without package installation. Developer setup is disabled on production.
+The source wizard uses a patched Python 3.10 or newer with safe tar extraction. In an interactive terminal it checks the [UI requirements](requirements.txt). If needed it automatically installs the libraries in a temporary directory with uv when present, otherwise with pip. The directory is removed on exit. Existing Python environments are left intact. `make setup-dev` can ask before downloading temporary uv and Python when tooling is missing. Running `uv run` itself requires uv. Use `NO_COLOR=1` for basic prompts without installing UI packages. The same CLI checks apply. Developer setup is disabled on production.
 
 ### Publishing the setup executables
 
@@ -112,7 +123,7 @@ Run `make setup` to enter fresh credentials and `make setup-check` to review the
 
 Choose **Set up with the provider** in the walkthrough, or go directly to a service with `make setup ONLY=maps PROVISION=1`. Check the account, project and origin at the prompts. This mode can make remote changes after confirmation. Progress describes the current action without printing provider responses, commands or private inputs.
 
-- **Google Cloud.** Use an existing project. Create accounts and manage billing in the linked Google Cloud console. If `gcloud` is missing, setup offers the [installation guide](https://cloud.google.com/sdk/docs/install), a retry and a skip option. It never installs the CLI. Setup checks the active account and project access. Without an active account it offers [browser sign-in](https://docs.cloud.google.com/sdk/gcloud/reference/auth/login) in a temporary profile shared by Maps and push. Follow the sign-in link and paste the browser’s reply only into the hidden prompt. Setup removes its temporary profile on exit.
+- **Google Cloud.** Use an existing project. Create accounts and manage billing in the linked Google Cloud console. After the [CLI check](#checking-clis), choosing provider setup checks the active account and project access. Without an active account it offers [browser sign-in](https://docs.cloud.google.com/sdk/gcloud/reference/auth/login) in a temporary profile shared by Maps and push. Follow the sign-in link and paste the browser’s reply only into the hidden prompt. Setup removes its temporary profile on exit.
 - **Maps and Firebase.** Maps enables the required APIs and creates or reuses an origin-restricted key. Driver push uses Google project access to enable Firebase Cloud Messaging, find or create the dedicated `waygon-fcm` sender, grant the [FCM API Admin role](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging) and create a private key. If the sender already has a key, import the private file with `make setup ONLY=push`. Keycloak remains responsible for Waygon sign-ins.
 - Stripe checks for an existing HTTPS endpoint and offers to create a missing one. Existing endpoints stay intact. Supply a separate temporary webhook management key.
 - Twilio can create a restricted sending key for an existing sender. Supply a provisioning key with permission to create keys.

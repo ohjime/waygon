@@ -1,5 +1,5 @@
 """Private, checkout-relative configuration and the shared deployment lock."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import fcntl
 import os
 from pathlib import Path
@@ -30,7 +30,8 @@ def keep_private(root=ROOT):
         return
     paths = ["env/.env", "env/.env.keycloak", "env/.env.production", "env/providers",
              "env/providers/services.env", "env/providers/activation.json", "env/providers/summary.txt",
-             "env/providers/email-dns-records.txt", "env/accounts", "env/provider-staging", "env/driver"]
+             "env/providers/email-dns-records.txt", "env/accounts", "env/provider-staging", "env/driver",
+             "env/tools"]
     tracked = subprocess.run(["git", "ls-files", "--", *paths], cwd=root, capture_output=True)
     ignored = subprocess.run(["git", "check-ignore", "--", *paths], cwd=root, capture_output=True)
     if tracked.returncode or tracked.stdout or ignored.returncode or len(ignored.stdout.splitlines()) != len(paths):
@@ -76,16 +77,20 @@ def provider_directory(root, production, *, create=False):
 
 
 @contextmanager
-def installation(write, *, create=True):
+def installation(write, *, create=True, prerequisites=None):
     production = (ROOT / "env/.env.production").is_file()
     if production:
         require_production()
     if not write:
         yield provider_directory(ROOT, production), production
         return
-    keep_private()
     with config_lock():
-        yield provider_directory(ROOT, production, create=create), production
+        # Reject a pending migration before any download. Keep the same lock
+        # through tool preparation and the wizard, including first-time setup.
+        provider_directory(ROOT, production)
+        with prerequisites or nullcontext():
+            keep_private()
+            yield provider_directory(ROOT, production, create=create), production
 
 
 if __name__ == "__main__":

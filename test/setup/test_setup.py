@@ -53,7 +53,11 @@ class Installation(unittest.TestCase):
             shutil.copy(example, self.env)
         for compose in (ROOT / "docker").glob("*.yml"):
             shutil.copy(compose, self.root / "docker")
-        self.shell = {"PATH": os.environ["PATH"], "HOME": str(self.root)}
+        # Interactive tests must never reach a real SDK or start a download.
+        self.gcloud = self.root / "bin/gcloud"
+        self.gcloud.write_text('#!/bin/sh\ntest "$1" = --version\n')
+        self.gcloud.chmod(0o700)
+        self.shell = {"PATH": str(self.gcloud.parent) + os.pathsep + os.environ["PATH"], "HOME": str(self.root)}
 
     def call(self, *command, extra=None, fail=False, cwd=None):
         result = subprocess.run(command, cwd=cwd or self.root,
@@ -291,6 +295,10 @@ class Installation(unittest.TestCase):
                   "Twilio SendGrid", "Resend", "SMTP"]
         log = self.setup_terminal([("Configure Google Maps? > ", "bogus\n")] +
                                   [(f"Configure {label}? > ", "\n") for label in labels])
+        self.assertLess(log.index("› Checking CLIs"), log.index("✓ CLIs found."))
+        self.assertLess(log.index("✓ CLIs found."), log.index("› Local settings"))
+        self.assertLess(log.index("› Local settings"), log.index("OpenWagon Setup - 1/7"))
+        self.assertNotIn("Downloading", log)
         headings = [row for row in log.splitlines() if row.startswith("OpenWagon Setup")]
         self.assertEqual(headings, ["OpenWagon Setup", *(f"OpenWagon Setup - {n}/7" for n in range(1, 8)),
                                     "OpenWagon Setup - Complete!"])
@@ -304,8 +312,10 @@ class Installation(unittest.TestCase):
         self.assertEqual(config.read_activation(self.switches), {})
 
     def test_only_goes_straight_to_one_service_and_can_skip_a_partial_group(self):
+        self.gcloud.write_text("#!/bin/sh\nexit 1\n")
         log = self.setup_terminal([("(hidden) > ", MAIL["SENDGRID_API_KEY"] + "\n"),
                                    ("(hidden) > ", "\n")], "ONLY=email")
+        self.assertNotIn("Google Cloud CLI", log)
         self.assertNotIn("Google Maps", log)
         self.assertNotIn("1/1", log)
         self.assertIn("OpenWagon Setup - Complete!", log)
@@ -313,6 +323,21 @@ class Installation(unittest.TestCase):
         self.assertIn("Twilio SendGrid · Skipped", log)
         self.assertEqual(config.ServiceEnv(self.settings).values, {})
         self.call("make", "setup-check", "ONLY=email", fail=True)
+
+    def test_failed_cli_stops_before_credentials_and_offline_commands_never_probe_it(self):
+        self.gcloud.write_text('#!/bin/sh\necho called >> "$HOME/probes"\necho private-diagnostic >&2\nexit 1\n')
+        log = self.setup_terminal([], fail=True)
+        self.assertIn("Checking CLIs", log)
+        for text in ("CLIs found.", "Local settings", "private-diagnostic", "Complete!"):
+            self.assertNotIn(text, log)
+        self.assertFalse((self.env / ".env").exists())
+        self.assertFalse(self.providers.exists())
+        self.call("make", "setup")
+        self.call("make", "setup", "ONLY=maps", "FROM_ENV=1", extra=MAPS)
+        self.call("make", "setup-check")
+        self.call("make", "setup-reset", "PREVIEW=1")
+        self.assertEqual((self.root / "probes").read_text(), "called\n")
+        self.assertFalse((self.env / "tools").exists())
 
     def test_production_walkthrough_keeps_enabled_services_and_offers_live_stripe_last(self):
         self.save("maps", MAPS)
@@ -344,7 +369,9 @@ from pathlib import Path
 args = sys.argv[1:]
 profile = os.environ.get("CLOUDSDK_CONFIG")
 print("unfiltered diagnostics", file=sys.stderr)
-if args[:2] == ["auth", "login"]:
+if args == ["--version"]:
+    assert profile
+elif args[:2] == ["auth", "login"]:
     assert profile and "--no-launch-browser" in args
     print("https://accounts.google.com/o/oauth2/auth?state=synthetic", flush=True)
     assert input() == "synthetic-browser-reply"
@@ -386,15 +413,18 @@ else:
     def test_native_wizard_needs_no_python_uv_or_installer(self):
         tools = self.root / "tools"
         tools.mkdir()
-        for name in ("make", "git", "sh", "cat", "dirname", "tr", "uname", "sha256sum", "shasum"):
+        for name in ("make", "git", "sh", "cat", "dirname", "tr", "uname", "sha256sum", "shasum", "openssl"):
             if exe := shutil.which(name):
                 (tools / name).symlink_to(exe)
+        (tools / "gcloud").symlink_to(self.gcloud)
         self.shell.update(PATH=str(tools), TERM="xterm-256color", TMPDIR=str(self.root))
         self.call("git", "init", "-q")
         for name in ("setup-dev.sh", "setup_dev.py"):
             (self.root / "bin" / name).unlink()
         log = self.setup_terminal([("Skip this service", "q")])
         self.assertIn("OpenWagon Setup", log)
+        self.assertIn("Checking CLIs", log)
+        self.assertIn("CLIs found.", log)
         self.assertIn("1/7", log)
         self.assertIn("Complete!", log)
         self.assertNotIn("download", log.lower())
@@ -408,7 +438,8 @@ else:
         manifest = self.root / f"{self.native}.sha256"
         before = self.snapshot()
         self.call("make", "require-setup-binary")
-        for path in (binary, manifest, self.root / "bin/setup_google.py", self.root / "requirements.txt"):
+        for path in (binary, manifest, self.root / "bin/setup_google.py", self.root / "bin/setup_clis.py",
+                     self.root / "requirements.txt"):
             initial = path.read_bytes()
             path.write_bytes(initial + b"changed")
             self.call("make", "setup", fail=True)

@@ -77,12 +77,12 @@ class SetupDisplay:
         if message:
             self.line(message)
 
-    def end(self, state="complete", detail=None):
+    def end(self, state="complete", detail=None, *, title=None):
         marker, style = {
             "complete": ("✓", "bold green"), "skipped": ("–", "dim"),
             "stopped": ("!", "bold yellow"), "failed": ("✗", "bold red"),
         }[state]
-        label = self.title + (f" · {detail}" if detail else "")
+        label = (title or self.title) + (f" · {detail}" if detail else "")
         self.line(f"{marker} {label}", style)
         self.title = None
         self.authorization = None

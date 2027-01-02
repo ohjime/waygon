@@ -1,4 +1,5 @@
 bin/setup.py
+bin/setup_clis.py
 bin/setup_env.py
 bin/config_paths.py
 bin/setup_display.py
