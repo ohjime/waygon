@@ -15,6 +15,7 @@ import sys
 from service_config import (ConfigError, FIELDS, SWITCHES, ServiceEnv, read_activation,
                             read_private, unique, validate, write_private)
 from provision_services import STRIPE_EVENTS, STRIPE_WEBHOOK_PATH, STRIPE_WEBHOOK_VERSION, hidden, provision
+from reset_services import reset
 from setup_env import ROOT, initialize, read_settings
 
 
@@ -49,7 +50,7 @@ def keep_private():
 
 
 @contextmanager
-def installation(write):
+def installation(write, *, create=True):
     production = (ROOT / "env/.env.production").is_file()
     directory = PRODUCTION_DIR if production else ROOT / "env/providers"
     if production and (ROOT != Path("/opt/waygon-production") or socket.gethostname().split(".")[0] != "waygon"):
@@ -69,7 +70,7 @@ def installation(write):
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise ConfigError("Another setup or deployment is running. Try again after it finishes.") from None
-        if not directory.exists():
+        if create and not directory.exists():
             directory.mkdir(mode=0o700)
             if production:
                 os.chown(directory, 0, 65532)
@@ -262,6 +263,8 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     configure = commands.add_parser("setup", help="Initialize the stack and save optional credentials.")
     check = commands.add_parser("check", help="Check the saved files offline, without changing anything.")
+    clear = commands.add_parser("reset", help="Clear all optional service settings after interactive confirmation.")
+    clear.add_argument("--preview", action="store_true", help="Show affected files without changing anything.")
     for command in (configure, check):
         command.add_argument("--only", choices=[*SERVICES, "google"], help="Select one service. Google includes maps and push.")
     configure.add_argument("--from-env", action="store_true", help="Import a complete --only group from the current environment.")
@@ -280,8 +283,12 @@ def main():
         if args.provision and args.only in {"smtp", "resend"}:
             parser.error("Use existing credentials for SMTP or Resend.")
     os.umask(0o077)
-    with installation(args.command != "check") as (directory, production):
+    write = args.command != "check" and not getattr(args, "preview", False)
+    with installation(write, create=args.command != "reset") as (directory, production):
         initialize(production, check=args.command != "setup")
+        if args.command == "reset":
+            reset(directory, production, args.preview)
+            return 0
         origin = dispatch_origin(production)
         env = ServiceEnv(directory / "services.env")
         active = read_activation(directory / "activation.json")

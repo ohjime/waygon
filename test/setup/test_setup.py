@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "bin"))
 import service_config as config
 import setup
 import maps_switch
+import reset_services
 
 
 MAPS = {"GOOGLE_MAPS_WEB_KEY": "synthetic_" + "b" * 32}
@@ -42,7 +43,7 @@ class Installation(unittest.TestCase):
         (self.root / "bin").mkdir()
         (self.root / "docker").mkdir()
         for source in ("Makefile", ".gitignore", "bin/setup.py", "bin/setup_env.py",
-                       "bin/service_config.py", "bin/provision_services.py", "bin/compose.sh"):
+                       "bin/service_config.py", "bin/provision_services.py", "bin/reset_services.py", "bin/compose.sh"):
             shutil.copy(ROOT / source, self.root / source)
         for example in (ROOT / "env").glob("*.example"):
             shutil.copy(example, self.env)
@@ -91,6 +92,132 @@ class Installation(unittest.TestCase):
             if path != self.summary:
                 self.assertEqual(data, self.snapshot()[path])
         self.assertFalse((self.root / "bin/env").exists())
+
+    def reset_terminal(self, answer):
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        with subprocess.Popen(["make", "setup-reset"], cwd=self.root, env=self.shell,
+                              stdin=slave, stdout=slave, stderr=slave, start_new_session=True) as child:
+            try:
+                output = b""
+                while b"press Enter to cancel > " not in output:
+                    self.assertTrue(select.select([master], [], [], 10)[0], "Missing reset prompt")
+                    output += os.read(master, 4096)
+                self.assertIn(b"RESET LOCAL", output)
+                os.write(master, answer.encode() + b"\n")
+                self.assertEqual(child.wait(timeout=10), 0)
+                while select.select([master], [], [], 0)[0]:
+                    output += os.read(master, 4096)
+                return output.decode()
+            finally:
+                if child.poll() is None:
+                    child.terminate()
+
+    def test_reset_confirmation_preview_and_fresh_setup(self):
+        self.save("maps", MAPS)
+        self.save("email", MAIL)
+        self.cli("enable", "maps")
+        for provider in config.FIELDS:
+            (self.providers / f"{provider}.json").write_text("legacy-private-value")
+        (self.providers / "email-dns-records.txt").write_text("dns-private-value")
+        (self.providers / "unrelated.json").write_text("untouched")
+        (self.env / ".accounts-ready").touch()
+        (self.env / "map/postal-v1.zip").write_bytes(b"map")
+        before = self.snapshot()
+        preview = self.call("make", "setup-reset", "PREVIEW=1")
+        self.assertIn("Preview only", preview)
+        self.call("make", "setup-reset", fail=True)
+        self.call("make", "setup-reset", "PREVIEW=1", "ONLY=maps", fail=True)
+        with (self.env / ".deploy.lock").open() as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.cli("reset", fail=True)
+        self.assertIn("Cancelled", self.reset_terminal("RESET PRODUCTION"))
+        self.assertEqual(self.snapshot(), before)
+        # A damaged provider file must not prevent a fresh start.
+        self.switches.write_text("{")
+        self.settings.write_text("invalid credential file")
+        output = self.reset_terminal("RESET LOCAL")
+        for key in [*MAPS.values(), *MAIL.values(), "legacy-private-value", "dns-private-value"]:
+            self.assertNotIn(key, preview + output)
+        self.assertEqual(self.snapshot(), {p: v for p, v in before.items()
+                                           if p.parent != self.providers or p.name == "unrelated.json"})
+        self.assertIn("No saved service files", self.cli("reset"))
+        self.call("make", "setup-check")
+        self.call("make", "setup")
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+        self.assertEqual(config.read_activation(self.switches), {})
+        self.save("maps", MAPS)
+        self.assertIn("configured, off", self.cli("check", "--only", "maps"))
+
+    def test_reset_rejects_links_before_moving_any_files(self):
+        self.save("maps", MAPS)
+        legacy = self.providers / "maps.json"
+        legacy.symlink_to(self.env / ".env")
+        before = self.snapshot()
+        self.cli("reset", "--preview", fail=True)
+        self.assertEqual(before, self.snapshot())
+        legacy.unlink()
+        os.link(self.env / ".env", legacy)
+        self.cli("reset", "--preview", fail=True)
+        self.assertEqual(before, self.snapshot())
+
+    def test_reset_preserves_concurrent_changes_and_recovers_partial_moves(self):
+        self.save("maps", MAPS)
+        files = reset_services.managed_files(self.providers)
+        self.switches.write_text('{"maps":"google"}')
+        before = self.snapshot()
+        with self.assertRaisesRegex(config.ConfigError, "changed during the preview"):
+            reset_services.clear(self.providers, files, False)
+        self.assertEqual(before, self.snapshot())
+        replace = os.replace
+
+        def fail_second_move(source, target):
+            if source == self.settings:
+                raise OSError("simulated disk error")
+            return replace(source, target)
+
+        files = reset_services.managed_files(self.providers)
+        with patch.object(os, "replace", side_effect=fail_second_move):
+            with self.assertRaisesRegex(config.ConfigError, "Previous service files restored"):
+                reset_services.clear(self.providers, files, False)
+        self.assertEqual(before, self.snapshot())
+        self.assertFalse(list(self.env.glob(".waygon-reset-*")))
+
+    def test_production_reset_preflight_rollback_and_restart(self):
+        self.save("maps", MAPS)
+        self.cli("enable", "maps")
+        (self.providers / "stripe-live.json").write_text("legacy-private-value")
+        original = self.snapshot()
+        off = {field: False for field in ("enabled", "configured", "credential")}
+        status = {key: off for key in ("push", "sms", "payment", "maps", "email")}
+        status["livePayments"] = False
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="RESET PRODUCTION"), \
+                patch.object(reset_services, "compose") as compose, redirect_stdout(io.StringIO()):
+            reset_services.reset(self.providers, True, True)
+            compose.assert_not_called()
+            compose.return_value = b"t"
+            with self.assertRaisesRegex(config.ConfigError, "pending"):
+                reset_services.reset(self.providers, True, False)
+            self.assertEqual(self.snapshot(), original)
+            self.assertIn(b"BEGIN READ ONLY", compose.call_args.kwargs["data"])
+            restart = config.ConfigError("restart failed")
+            for responses in ([b"f", b"", b"t", b""], [b"f", b"", b"f", restart, b""],
+                              [b"f", b"", b"f", b"", b"{}", b""],
+                              [b"f", b"", b"f", b"", json.dumps(dict(status, livePayments=True)), b""]):
+                compose.side_effect = responses
+                with self.assertRaisesRegex(config.ConfigError, "Previous service files restored"):
+                    reset_services.reset(self.providers, True, False)
+                self.assertEqual(self.snapshot(), original)
+                self.assertIn("--no-deps", compose.call_args.args)
+                self.assertEqual(compose.call_args.args[-1], "server")
+            compose.reset_mock()
+            compose.side_effect = [b"f", b"", b"f", b"", json.dumps(status)]
+            reset_services.reset(self.providers, True, False)
+            self.assertEqual([call.args[0] for call in compose.call_args_list], ["exec", "stop", "exec", "up", "exec"])
+            self.assertFalse(list(self.providers.iterdir()))
+            self.assertFalse(list(self.env.glob(".waygon-reset-*")))
+            self.assertEqual(self.snapshot(), {p: v for p, v in original.items() if p.parent != self.providers})
 
     def test_legacy_db_upgrade_keeps_passwords_and_aborts_on_blanks(self):
         db = self.env / ".env"
@@ -341,6 +468,15 @@ class Installation(unittest.TestCase):
         for name in ["maps", "email", "sms", "push", "payment"]:
             self.assertTrue(status[name]["enabled"], name)
         self.assertFalse(any("PRIVATE KEY" in p.read_text() for p in (self.summary, self.switches)))
+        self.reset_terminal("RESET LOCAL")
+        clean = compose()["services"]["server"]["environment"]
+        self.assertFalse(private.intersection(clean))
+        self.assertTrue(account.exists())
+        result = subprocess.run([binary, "providers"], env=clean, capture_output=True, text=True, check=True)
+        status = json.loads(result.stdout)
+        for name in ["maps", "email", "sms", "push", "payment"]:
+            for field in ["credential", "configured", "enabled"]:
+                self.assertIs(status[name][field], False, name)
         self.assertEqual(set(setup.STRIPE_EVENTS), {"checkout.session.completed", "checkout.session.expired"})
         sdk = subprocess.check_output(["go", "doc", "github.com/stripe/stripe-go/v87.APIVersion"],
                                       cwd=ROOT / "src/server", text=True)

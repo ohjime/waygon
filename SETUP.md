@@ -31,7 +31,7 @@ Use `python3 -B bin/setup.py disable maps` to turn it off while retaining creden
 
 To rotate credentials, run `make setup ONLY=maps REPLACE=1`. To import a complete group already exported by a secret manager, use `make setup ONLY=maps FROM_ENV=1`. Add `REPLACE=1` for a rotation. Avoid pasting secrets into shell commands. The same options are available under `python3 -B bin/setup.py setup --help`.
 
-Setup never deploys or restarts a service. For a running installation, recreate only the HTTP container so it picks up new environment variables. Use the Docker context for that installation.
+`make setup` never deploys or restarts a service. For a running installation, recreate only the HTTP container so it picks up new environment variables. Use the Docker context for that installation.
 
 ```sh
 sh bin/compose.sh up -d --wait --no-build --no-deps --force-recreate server
@@ -39,6 +39,19 @@ sh bin/compose.sh exec -T server /dispatch providers
 ```
 
 The second command prints status flags. Avoid sharing raw Compose configuration or container inspection output, which can include secrets. `make provider-status`, `make maps-on` and `make maps-off` target **production**.
+
+## Reset optional services
+
+Run `make setup-reset PREVIEW=1` in the checkout you want to reset. For production, use the SSH terminal in `/opt/waygon-production`. The preview lists managed filenames without showing their contents, changing settings or restarting anything.
+
+To start over, run `make setup-reset` and review the target. Press Enter to cancel. Clearing requires a terminal and the exact confirmation printed for that host. It applies to **all** optional services. To change one credential group, use `make setup ONLY=maps REPLACE=1` with the appropriate service name instead.
+
+- Clears optional credentials in `services.env`, the activation switches, older provider JSON files, the setup summary and generated email DNS instructions. This includes inactive services and both Stripe modes. Keep a [verified backup](docker/README.md#native-backup-and-restore) if you need the old settings.
+- Keeps the fleet, user accounts, database and session secrets, map data, backups and unrelated files. Vendor accounts, keys, webhooks, DNS and CLI sign-ins remain with their providers. Revoke a key separately if needed.
+- On production, finish outstanding payments and deliveries first. The command checks for pending work, briefly stops only the HTTP server and checks again. It recreates that server and verifies every channel is unconfigured and off. If the restart or verification fails, it restores the saved files and attempts to restart with the previous settings.
+- In development, the reset works offline. Recreate a running HTTP container as shown above to discard its old settings.
+
+Run `make setup` to enter fresh credentials and `make setup-check` to review them. Enable each service separately and recreate the HTTP container when ready. See [optional vendor provisioning](#optional-vendor-provisioning) for supported sign-in and key workflows.
 
 ## Services and server environment
 

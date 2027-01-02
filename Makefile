@@ -92,7 +92,7 @@ lint-dispatch:
 
 test: check-generated test-setup test-server test-dispatch test-driver
 
-.PHONY: setup setup-check test-setup
+.PHONY: setup setup-check setup-reset test-setup
 setup:
 	@python3 -B bin/setup.py setup $(if $(ONLY),--only "$$ONLY") \
 		$(if $(filter 1,$(FROM_ENV)),--from-env) $(if $(filter 1,$(REPLACE)),--replace) \
@@ -100,6 +100,9 @@ setup:
 
 setup-check:
 	@python3 -B bin/setup.py check $(if $(ONLY),--only "$$ONLY")
+
+setup-reset:
+	@python3 -B bin/setup.py reset $(if $(filter 1,$(PREVIEW)),--preview)
 
 test-setup:
 	@python3 -B -m unittest discover -s test/setup
