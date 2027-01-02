@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bin"))
@@ -20,8 +20,10 @@ class Provision(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.directory = Path(temp.name)
         self.origin = "https://dispatch.example.test"
-        for name in ("http.client.HTTPSConnection", "subprocess.run"):
-            blocked = patch("provision_services." + name, side_effect=AssertionError("external access"))
+        self.ui = Mock(spec=provision.SetupDisplay)
+        for name in ("provision_services.http.client.HTTPSConnection", "setup_google.subprocess.run",
+                     "setup_google.subprocess.Popen"):
+            blocked = patch(name, side_effect=AssertionError("external access"))
             blocked.start()
             self.addCleanup(blocked.stop)
 
@@ -35,7 +37,13 @@ class Provision(unittest.TestCase):
                    {"data": [], "has_more": False}, hook]
         with patch.object(provision, "request", side_effect=replies) as send, \
                 patch.object(provision, "hidden", side_effect=accounts), patch("builtins.input", return_value="yes"):
-            data = provision.provision("stripe", self.directory, self.origin, True)
+            data = provision.provision("stripe", self.directory, self.origin, True, ui=self.ui)
+        notes = str(self.ui.note.call_args_list)
+        self.assertIn("page 2", notes)
+        self.assertIn("Registering Checkout", notes)
+        self.assertIn("subscribed events", notes)
+        for value in (*accounts, hook["secret"], "we_page1", "/v1/webhook_endpoints"):
+            self.assertNotIn(value, notes)
         validate("stripe", data)
         self.assertEqual(data, {"key": accounts[0], "signingSecret": hook["secret"]})
         self.assertEqual(send.call_count, 3)
@@ -68,7 +76,12 @@ class Provision(unittest.TestCase):
         result = {"sid": "SK" + "3" * 32, "secret": "b" * 22, "policy": policy}
         with patch.object(provision, "hidden", side_effect=values), patch("builtins.input", return_value="y"), \
                 patch.object(provision, "request", return_value=result) as send:
-            data = provision.twilio_key()
+            data = provision.twilio_key(ui=self.ui)
+        notes = str(self.ui.note.call_args_list)
+        self.assertIn("Creating the restricted SMS key", notes)
+        self.assertIn("messaging permission", notes)
+        for value in (*values, result["secret"], "/v1/Keys"):
+            self.assertNotIn(value, notes)
         validate("twilio", data)
         self.assertEqual(send.call_count, 1)
         self.assertEqual(send.call_args.args[:2], ("iam.twilio.com", "/v1/Keys"))
@@ -85,7 +98,12 @@ class Provision(unittest.TestCase):
                 patch.object(provision, "request", side_effect=[[], domain, {"valid": False}]) as send, \
                 patch("builtins.input", return_value="yes"), redirect_stdout(io.StringIO()):
             with self.assertRaises(ConfigError):
-                provision.sendgrid_domain(self.directory)
+                provision.sendgrid_domain(self.directory, ui=self.ui)
+        notes = str(self.ui.note.call_args_list)
+        self.assertIn("Requesting DNS records", notes)
+        self.assertIn("check the published DNS", notes)
+        for value in (sender, "sample.example.test", "/whitelabel/domains"):
+            self.assertNotIn(value, notes)
         self.assertFalse(send.call_args_list[1].kwargs["body"]["default"])
         self.assertTrue(send.call_args.args[1].endswith("/5/validate"))
         dns = self.directory / "email-dns-records.txt"
@@ -105,7 +123,13 @@ class Provision(unittest.TestCase):
         project = "sample-project"
         with patch.object(provision, "cloud", side_effect=[None, [], None, info, {"keyString": key}]) as cloud, \
                 patch("builtins.input", return_value="y"):
-            self.assertEqual(provision.maps_key(project, self.origin), {"browserKey": key})
+            self.assertEqual(provision.maps_key(project, self.origin, ui=self.ui), {"browserKey": key})
+        notes = str(self.ui.note.call_args_list)
+        self.assertIn("Enabling API Keys", notes)
+        self.assertIn("Creating a browser key", notes)
+        self.assertIn("Verifying the allowed website", notes)
+        self.assertNotIn(key, notes)
+        self.assertNotIn("api-keys", notes)
         self.assertEqual(cloud.call_args_list[1].args, (project, "services", "api-keys", "list"))
         create = cloud.call_args_list[2].args
         self.assertIn("--allowed-referrers=" + self.origin + "/*", create)
@@ -134,6 +158,20 @@ class Provision(unittest.TestCase):
             self.assertEqual(cloud.call_count, 3)
             self.assertIn("--managed-by=user", cloud.call_args.args)
 
+    def test_declining_a_provider_change_never_makes_a_write_request(self):
+        for provider, values, response in [
+            ("stripe", ["runtime", "admin"], {"data": [], "has_more": False}),
+            ("twilio", ["acct", "sender", "key", "secret"], None),
+            ("sendgrid", ["ops@example.test", "admin"], []),
+        ]:
+            with self.subTest(provider=provider), patch.object(provision, "hidden", side_effect=values), \
+                    patch.object(provision, "request", return_value=response) as send, \
+                    patch("builtins.input", return_value=""), self.assertRaises(ConfigError):
+                provision.provision(provider, self.directory, self.origin, False)
+            self.assertEqual(send.call_count, 0 if provider == "twilio" else 1)
+            for call in send.call_args_list:
+                self.assertFalse({"body", "form"} & call.kwargs.keys())
+
     def test_fcm_provisioning_uses_a_dedicated_sender(self):
         project = "sample-project"
         email = "waygon-fcm@" + project + ".iam.gserviceaccount.com"
@@ -152,7 +190,15 @@ class Provision(unittest.TestCase):
 
         with patch.object(provision, "cloud", side_effect=fake_cloud) as cloud, \
                 patch("builtins.input", return_value="yes"):
-            result = provision.firebase_sender(project)
+            result = provision.firebase_sender(project, ui=self.ui)
+        notes = str(self.ui.note.call_args_list)
+        self.assertIn("Enabling Identity", notes)
+        self.assertIn("Creating a dedicated Firebase sender", notes)
+        self.assertIn("Granting the sender", notes)
+        self.assertIn("Creating a private sender key", notes)
+        self.assertIn("Verifying the Firebase project", notes)
+        for value in (email, str(paths[0]), "add-iam-policy-binding"):
+            self.assertNotIn(value, notes)
         self.assertEqual(json.loads(result["account"]), account)
         self.assertFalse(paths[0].exists())
         cloud.assert_any_call(project, "projects", "add-iam-policy-binding", project,

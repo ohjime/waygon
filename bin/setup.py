@@ -2,7 +2,7 @@
 """Prepare Waygon and configure optional services on this host. No deployment or activation on setup."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, nullcontext
 import fcntl
 import json
 import os
@@ -16,6 +16,8 @@ from service_config import (ConfigError, FIELDS, SWITCHES, ServiceEnv, read_acti
                             read_private, unique, validate, write_private)
 from provision_services import STRIPE_EVENTS, STRIPE_WEBHOOK_PATH, STRIPE_WEBHOOK_VERSION, hidden, provision
 from reset_services import reset
+from setup_display import SetupDisplay, SkipStep, display
+from setup_google import GoogleSession
 from setup_env import ROOT, initialize, read_settings
 
 
@@ -25,8 +27,8 @@ SERVICES = {
     "email": "sendgrid", "resend": "resend", "smtp": "smtp", "stripe-live": "stripe-live",
 }
 LABELS = {
-    "maps": "Google Maps", "firebase": "Driver FCM", "twilio": "Twilio SMS",
-    "stripe": "Stripe sandbox", "stripe-live": "Stripe live", "sendgrid": "SendGrid",
+    "maps": "Google Maps", "firebase": "Firebase · Driver push", "twilio": "Twilio SMS",
+    "stripe": "Stripe sandbox", "stripe-live": "Stripe live", "sendgrid": "Twilio SendGrid",
     "resend": "Resend", "smtp": "SMTP",
 }
 
@@ -90,40 +92,53 @@ def dispatch_origin(production):
     return origin
 
 
-def guidance(provider, origin, production):
-    print("\n" + LABELS[provider])
+def guidance(ui, provider, origin, production):
+    """Show the resources for this step without opening a browser or contacting a provider."""
     if provider == "maps":
-        print("Open https://console.cloud.google.com/apis/credentials and restrict a browser key to")
-        print(f"{origin}/* and the Maps JavaScript, Places (New) and Routes APIs.")
+        ui.note("Use a Google Cloud project with billing enabled for Maps.")
+        ui.note("Allow only Maps JavaScript, Places (New) and Routes.")
+        ui.note(f"Restrict the browser key to {origin}/*")
+        ui.resources(("Google Cloud", "https://console.cloud.google.com/"),
+                     ("Billing", "https://console.cloud.google.com/billing"),
+                     ("API keys", "https://console.cloud.google.com/apis/credentials"))
     elif provider == "firebase":
-        print("Use a dedicated FCM sender from https://console.firebase.google.com/ for the Driver project.")
-        print("Keep the service account on the server. The native build uses its own client configuration.")
+        ui.note("Use the Driver app’s Firebase project for Cloud Messaging.")
+        ui.note("The server needs a dedicated sender. The phone uses its own client settings.")
+        ui.resources(("Firebase console", "https://console.firebase.google.com/"))
     elif provider.startswith("stripe"):
-        print("Open https://dashboard.stripe.com/apikeys in the matching mode. Use a restricted key.")
-        print("Waygon uses hosted Checkout in CAD. Saved-card charges are sandbox-only.")
+        mode = "live" if provider == "stripe-live" else "test"
+        ui.note(f"Restricted {mode} key · Checkout in CAD · Version {STRIPE_WEBHOOK_VERSION}")
         endpoint = "https://api.waygon.dev" if production else origin
-        print(f"Use {endpoint}{STRIPE_WEBHOOK_PATH} for Checkout events ({STRIPE_WEBHOOK_VERSION}).")
-        print("Subscribe to " + " and ".join(STRIPE_EVENTS) + ".")
+        ui.note(f"Webhook URL  {endpoint}{STRIPE_WEBHOOK_PATH}")
+        ui.note("Events  " + ", ".join(STRIPE_EVENTS))
         if not origin.startswith("https://"):
-            print("Local HTTP supports checking signatures only. Checkout requires an HTTPS Dispatch origin.")
+            ui.note("Local signatures can be checked. Checkout needs HTTPS.")
+        ui.resources(("API keys", "https://dashboard.stripe.com/apikeys"),
+                     ("Webhooks", "https://dashboard.stripe.com/webhooks"))
     elif provider == "twilio":
-        print("Open https://console.twilio.com/ and use a restricted messaging API key.")
-        print("Use an existing E.164 sender or Messaging Service SID. Leave the account Auth Token out.")
+        ui.note("Use a restricted messaging key and an approved number or Messaging Service SID.")
+        ui.note("Keep the account Auth Token out of this setup.")
+        ui.resources(("Twilio console", "https://console.twilio.com/"))
     elif provider == "sendgrid":
-        print("Verify the sender at https://app.sendgrid.com/settings/sender_auth")
-        print("Create a Mail Send key at https://app.sendgrid.com/settings/api_keys")
+        ui.note("Verify your sending domain or address and use a Mail Send key.")
+        ui.resources(("Sender authentication", "https://app.sendgrid.com/settings/sender_auth"),
+                     ("API keys", "https://app.sendgrid.com/settings/api_keys"))
     elif provider == "resend":
-        print("Use a verified sender and a sending-only key from https://resend.com/api-keys")
+        ui.note("Use a verified address and a sending-only API key.")
+        ui.resources(("API keys", "https://resend.com/api-keys"))
     else:
-        print("Use a TLS relay on port 465 or STARTTLS on 587.")
+        ui.note("Use a TLS relay on port 465 or STARTTLS on port 587.")
 
 
 def firebase_data(path):
-    raw = read_private(Path(path).expanduser())
-    return json.dumps(json.loads(raw, object_pairs_hook=unique), separators=(",", ":"))
+    try:
+        raw = read_private(Path(path).expanduser())
+        return json.dumps(json.loads(raw, object_pairs_hook=unique), separators=(",", ":"))
+    except (OSError, ValueError, ConfigError, RuntimeError):
+        raise ConfigError("Check the Firebase sender JSON file and its private permissions.") from None
 
 
-def collect(provider, from_env):
+def collect(provider, from_env, ui=None):
     data = {}
     for name, field in FIELDS[provider].items():
         if from_env:
@@ -134,10 +149,15 @@ def collect(provider, from_env):
                 elif field.env not in os.environ and os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
                     value = firebase_data(os.environ["GOOGLE_APPLICATION_CREDENTIALS"])
         elif provider == "firebase":
-            value = firebase_data(input("Path to the private service account JSON file > ").strip())
+            path = ui.ask("Path to the private Firebase sender JSON file").strip()
+            ui.note("Checking private file permissions and reading the sender identity")
+            value = firebase_data(path)
         else:
-            value = hidden(field)
+            value = hidden(field, ui=ui)
         data[name] = value
+    if ui:
+        ui.note("Checking the project, sender address and private signing key" if provider == "firebase"
+                else f"Checking the {LABELS[provider]} credential formats")
     try:
         validate(provider, data)
     except ValueError:
@@ -153,7 +173,7 @@ def valid(provider, data):
         return False
 
 
-def report(env, active, origin, production, only=None):
+def report(env, active, origin, production, only=None, *, require_selected=True):
     lines = ["Waygon service configuration (local checks only)"]
     errors = False
     for provider in providers(only):
@@ -161,8 +181,9 @@ def report(env, active, origin, production, only=None):
         on = active.get(channel) == mode
         data = env.credentials(provider, legacy=production)
         if data is None:
-            state = "missing" if on or only else "optional, off"
-            errors |= bool(on or only)
+            required = on or bool(only and require_selected)
+            state = "missing" if required else "optional, off"
+            errors |= required
         elif provider == "stripe-live" and not production:
             state = "remove live credentials from development"
             errors = True
@@ -174,44 +195,37 @@ def report(env, active, origin, production, only=None):
             errors |= on
         else:
             state = "configured, " + ("enabled" if on else "off")
-        lines.append(f"  {LABELS[provider]:18} {state}")
+        lines.append(f"  {LABELS[provider]:23} {state}")
     return "\n".join(lines) + "\n", errors
 
 
-def select(env, production):
-    available = [name for name in SERVICES if name != "stripe-live"]
-    pending = [name for name in available
-               if not valid(SERVICES[name], env.credentials(SERVICES[name], legacy=production))]
-    if not pending:
-        return []
-    print("Optional services you can configure now: " + ", ".join(pending))
-    print("Enter one or more names separated by spaces, or press Enter to leave them off.")
-    while True:
-        names = input("Services > ").replace(",", " ").lower().split()
-        if all(name in pending or name == "google" for name in names):
-            return list(dict.fromkeys(p for name in names for p in providers(name)))
-        print("Choose from the list above. Use --only to change a configured service.")
+def service_action(ui, provider, args, origin):
+    if args.only:
+        return "p" if args.provision else "y"
+    choices = [("s", "Skip this service"), ("y", "Use existing credentials")]
+    if provider not in {"resend", "smtp"} and (not provider.startswith("stripe") or origin.startswith("https://")):
+        choices.append(("p", "Set up with the provider"))
+    choices.append(("q", "Finish setup"))
+    return ui.choose(f"Configure {LABELS[provider]}?", choices)
 
 
-def setup(args, directory, production, env, active, origin):
-    interactive = sys.stdin.isatty() and not args.non_interactive and not args.from_env
+def setup(args, directory, production, env, active, origin, ui=None, google=None):
+    if ui:
+        ui.note("Preparing private service settings and reading activation switches")
     if not (directory / "activation.json").exists():
         write_private(directory / "activation.json", "{}\n", server=production)
     if not env.path.exists():
         write_private(env.path, (ROOT / "env/services.env.example").read_text())
         env = ServiceEnv(env.path)
-    if args.only:
-        targets = providers(args.only)
-    elif interactive:
-        print(report(env, active, origin, production)[0])
-        targets = select(env, production)
-    else:
-        targets = []
-    if "stripe-live" in targets and not production:
+    if args.only == "stripe-live" and not production:
         raise ConfigError("Keep live Stripe credentials on the production host.")
-    if not args.from_env and not interactive:
+    if ui:
+        ui.end()
+    elif not args.from_env:
         return env
-    # Validate a noninteractive import in full before changing any credentials.
+
+    targets = [p for p in providers(args.only) if production or p != "stripe-live"]
+    # Validate the full group before writing anything in a non-interactive import.
     imported = {}
     if args.from_env:
         for provider in targets:
@@ -219,22 +233,53 @@ def setup(args, directory, production, env, active, origin):
             known = env.credentials(provider, legacy=production)
             if known is not None and known != imported[provider] and not args.replace:
                 raise ConfigError(f"{LABELS[provider]} already has credentials. Use REPLACE=1 to rotate them.")
-    for provider in targets:
+    for index, provider in enumerate(targets, 1):
+        label = LABELS[provider]
+        if ui:
+            ui.start(f"{index}/{len(targets)}  {label}" if len(targets) > 1 else label)
+            ui.note("Looking for saved credentials")
         known = env.credentials(provider, legacy=production)
         if args.from_env:
             data = imported[provider]
         else:
             if known is not None and not args.replace:
-                print(f"{LABELS[provider]} already has settings. Use ONLY and REPLACE=1 to rotate them.")
+                if valid(provider, known):
+                    ui.end(detail="Already configured")
+                else:
+                    name = next(name for name, value in SERVICES.items() if value == provider)
+                    ui.note(f"Replace incomplete settings with make setup ONLY={name} REPLACE=1")
+                    ui.end("failed", "Incomplete settings")
                 continue
-            guidance(provider, origin, production)
-            data = provision(provider, directory, origin, production) if args.provision else collect(provider, False)
+            guidance(ui, provider, origin, production)
+            try:
+                action = service_action(ui, provider, args, origin)
+                if action == "q":
+                    ui.end("skipped", "Finished early")
+                    break
+                if action == "s":
+                    raise SkipStep("Skipped")
+                if action == "p":
+                    data = provision(provider, directory, origin, production, ui=ui, google=google)
+                else:
+                    data = collect(provider, False, ui)
+            except SkipStep as skipped:
+                ui.end("skipped", str(skipped))
+                continue
         # A deliberate migration can use the same values as a legacy file.
         if known == data and (not args.replace or env.credentials(provider) is not None):
+            if ui:
+                ui.end(detail="Unchanged")
             continue
+        if ui:
+            ui.note("Validating the complete group and saving only the server credentials")
         env = env.save(provider, data)
+        if ui:
+            ui.note("Updating the private summary without any secret values")
         write_private(directory / "summary.txt", report(env, active, origin, production)[0])
-        print(f"Saved {LABELS[provider]}. Activation unchanged.")
+        if ui:
+            ui.end(detail="Saved")
+        else:
+            print(f"Saved {label}. Activation unchanged.")
     return env
 
 
@@ -284,8 +329,16 @@ def main():
             parser.error("Use existing credentials for SMTP or Resend.")
     os.umask(0o077)
     write = args.command != "check" and not getattr(args, "preview", False)
-    with installation(write, create=args.command != "reset") as (directory, production):
-        initialize(production, check=args.command != "setup")
+    interactive = (args.command == "setup" and sys.stdin.isatty()
+                   and not args.non_interactive and not args.from_env)
+    if args.command == "setup" and not interactive:
+        print(SetupDisplay.heading)
+    with (display() if interactive else nullcontext()) as ui, \
+            installation(write, create=args.command != "reset") as (directory, production):
+        if ui:
+            ui.start("Production settings" if production else "Local settings")
+            ui.note("Checking the installation and private directories")
+        initialize(production, check=args.command != "setup", progress=ui.note if ui else None)
         if args.command == "reset":
             reset(directory, production, args.preview)
             return 0
@@ -301,17 +354,32 @@ def main():
             if not maps.exists():
                 maps.mkdir()
                 maps.chmod(0o755)
-            env = setup(args, directory, production, env, active, origin)
+            with closing(GoogleSession()) as google:
+                env = setup(args, directory, production, env, active, origin, ui, google)
+            if ui:
+                ui.start("Review settings")
+                ui.note("Checking saved credentials and service selections offline")
         elif args.command != "check":
             switch(args, env, active, origin, production)
+        # Interactive setup may deliberately skip a selected service. Checks still require it.
         only = getattr(args, "only", None)
-        summary, errors = report(env, active, origin, production, only)
-        print(summary, end="")
+        summary, errors = report(env, active, origin, production, only, require_selected=ui is None)
+        if not ui:
+            print(summary, end="")
         if args.command != "check":
             full = report(env, active, origin, production)[0] if only else summary
             path = directory / "summary.txt"
             if not path.exists() or read_private(path) != full:
                 write_private(path, full)
+            if ui:
+                if errors:
+                    ui.note("Run make setup-check to review incomplete or invalid settings.")
+                    ui.end("failed", "Some settings need attention")
+                else:
+                    ui.end()
+                ui.line("Service switches are unchanged. No services were restarted.", "dim")
+                ui.line("Run make setup-check to review settings. See SETUP.md for activation.", "dim")
+                return int(errors)
             print(f"Settings saved in {directory}. No services were restarted.")
             if args.command == "setup" and not production:
                 print("Run make server to start local Dispatch.")

@@ -21,7 +21,7 @@ def read_settings(path):
     return values
 
 
-def create(path, example, passwords, production, settings=None, *, check=False):
+def create(path, example, passwords, production, settings=None, *, check=False, notify=print):
     if path.is_symlink() or (path.exists() and not path.is_file()):
         sys.exit(f"Expected a regular file at {path}.")
     if path.exists():
@@ -51,10 +51,10 @@ def create(path, example, passwords, production, settings=None, *, check=False):
         template = template.replace(old, new)
     with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
         f.write(template)
-    print(f"Created {path}. Keep it with its Postgres volume.")
+    notify(f"Created {path.name}. Keep it with its Postgres volume.")
 
 
-def initialize(production=False, *, check=False):
+def initialize(production=False, *, check=False, progress=None):
     env = ROOT / "env"
     marker = env / ".env.production"
     if env.is_symlink() or marker.is_symlink() or production != marker.is_file():
@@ -63,12 +63,17 @@ def initialize(production=False, *, check=False):
         sys.exit("Restore env/.env for the existing stack before continuing.")
     if production and (env / ".accounts-ready").exists() and not (env / ".env.keycloak").exists():
         sys.exit("Restore the production Keycloak credentials before continuing.")
+    if progress:
+        progress("Checking the database passwords and session key")
     create(env / ".env", env / ".env.dev.example",
-           ("POSTGRES_PASSWORD", "POSTGRES_APP_PASSWORD", "SESSION_KEY"), production, check=check)
+           ("POSTGRES_PASSWORD", "POSTGRES_APP_PASSWORD", "SESSION_KEY"), production,
+           check=check, notify=progress or print)
+    if progress:
+        progress("Checking the Keycloak database and administrator settings")
     create(env / ".env.keycloak", env / ".env.keycloak.example",
            ("KC_DB_PASSWORD", "KC_BOOTSTRAP_ADMIN_PASSWORD"), production,
            {"local-admin": "waygon-admin", "8191": "18193", "1000000000": "2000000000"}
-           if production else {}, check=check)
+           if production else {}, check=check, notify=progress or print)
 
 
 if __name__ == "__main__":

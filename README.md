@@ -33,7 +33,9 @@ make setup-check
 make server
 ```
 
-Run `make setup` from the repository root. Press Enter at the services prompt to run locally without vendor accounts. Setup creates private database, session and Keycloak credentials once. Run it again to add a service, for example `make setup ONLY=maps`. [The setup guide](SETUP.md) covers credentials, optional provisioning, activation and rotation. `make setup-check` checks the saved settings offline.
+Run `make setup` from the repository root. **OpenWagon setup** prepares the database, session and Keycloak credentials once, then walks through each optional service. Press Enter to skip a service or choose **Finish setup** to leave the rest unchanged. Use `make setup ONLY=maps` to configure one service and `make setup-check` to check saved settings offline.
+
+The [setup guide](SETUP.md) covers [terminal dependencies](requirements.txt), temporary tools, optional provisioning and activation. Setup asks before downloading or installing tools. Use `NO_COLOR=1 make setup` for basic prompts with an existing Python installation.
 
 Open [local Dispatch](http://127.0.0.1:8190/). Use the username `dispatch`. First startup writes random **local** passwords to `~/.local/share/waygon/local/dispatch.txt` and `driver.txt`. Keep them outside Git. Enter the password on the Keycloak page. The Go application never receives it.
 

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import select
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ import service_config as config
 import setup
 import maps_switch
 import reset_services
+from setup_display import SetupDisplay
 
 
 MAPS = {"GOOGLE_MAPS_WEB_KEY": "synthetic_" + "b" * 32}
@@ -42,7 +44,8 @@ class Installation(unittest.TestCase):
         self.env.mkdir(parents=True)
         (self.root / "bin").mkdir()
         (self.root / "docker").mkdir()
-        for source in ("Makefile", ".gitignore", "bin/setup.py", "bin/setup_env.py",
+        for source in ("Makefile", ".gitignore", "requirements.txt", "bin/setup.sh", "bin/setup.py", "bin/setup_env.py",
+                       "bin/setup_display.py", "bin/setup_terminal.py", "bin/setup_google.py",
                        "bin/service_config.py", "bin/provision_services.py", "bin/reset_services.py", "bin/compose.sh"):
             shutil.copy(ROOT / source, self.root / source)
         for example in (ROOT / "env").glob("*.example"):
@@ -235,37 +238,172 @@ class Installation(unittest.TestCase):
         self.cli("setup", fail=True)
         self.assertFalse(db.exists())
 
-    def test_interactive_input_is_hidden_and_resumable(self):
+    def setup_terminal(self, responses, *options, fail=False):
         master, slave = os.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
-        cmd = [sys.executable, "-B", "bin/setup.py", "setup"]
+        cmd = ["make", "setup", *options]
         process = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
                                    cwd=self.root, env=self.shell)
         try:
             log = b""
-            # Interrupt on the first email prompt after storing a complete Maps key.
-            key = MAPS["GOOGLE_MAPS_WEB_KEY"].encode()
-            for prompt, answer in [(b"Services > ", b"maps,email\n"), (b"(hidden) > ", key + b"\n"),
-                                   (b"(hidden) > ", b"\x04")]:
+            for prompt, answer in responses:
                 output = b""
-                while prompt not in output:
-                    self.assertTrue(select.select([master], [], [], 10)[0], "Missing setup prompt")
+                while prompt.encode() not in output:
+                    self.assertTrue(select.select([master], [], [], 10)[0], f"Missing prompt {prompt}")
                     output += os.read(master, 4096)
                 log += output
-                os.write(master, answer)
-            self.assertNotEqual(process.wait(timeout=10), 0)
+                os.write(master, answer.encode())
+            self.assertEqual(process.wait(timeout=10) != 0, fail)
             while select.select([master], [], [], 0)[0]:
                 log += os.read(master, 4096)
-            self.assertFalse(key in log or key in self.summary.read_bytes())
-            self.assertIn("configured, off", self.summary.read_text())
-            self.assertEqual(config.ServiceEnv(self.settings).values, MAPS)
-            self.save("email", MAIL)
-            self.assertEqual(config.ServiceEnv(self.settings).values, {**MAPS, **MAIL})
+            return log.decode()
         finally:
             if process.poll() is None:
                 process.terminate()
                 process.wait(timeout=5)
+
+    def test_interactive_input_is_hidden_and_resumable(self):
+        key = MAPS["GOOGLE_MAPS_WEB_KEY"]
+        # Save Maps, skip three services, then interrupt during SendGrid credential entry.
+        log = self.setup_terminal([
+            ("Configure Google Maps? > ", "y\n"), ("(hidden) > ", key + "\n"),
+            ("Configure Firebase · Driver push? > ", "\n"), ("Configure Stripe sandbox? > ", "s\n"),
+            ("Configure Twilio SMS? > ", "\n"), ("Configure Twilio SendGrid? > ", "y\n"),
+            ("(hidden) > ", "\x04")], fail=True)
+        self.assertNotIn(key, log + self.summary.read_text())
+        self.assertIn("configured, off", self.summary.read_text())
+        self.assertEqual(config.ServiceEnv(self.settings).values, MAPS)
+        log = self.setup_terminal([("Configure Firebase · Driver push? > ", "q\n")])
+        self.assertIn("Already configured", log)
+        self.assertNotIn("Configure Google Maps?", log)
+        self.save("email", MAIL)
+        self.assertEqual(config.ServiceEnv(self.settings).values, {**MAPS, **MAIL})
+
+    def test_setup_walks_all_local_services_and_allows_skipping(self):
+        labels = ["Google Maps", "Firebase · Driver push", "Stripe sandbox", "Twilio SMS",
+                  "Twilio SendGrid", "Resend", "SMTP"]
+        log = self.setup_terminal([("Configure Google Maps? > ", "bogus\n")] +
+                                  [(f"Configure {label}? > ", "\n") for label in labels])
+        self.assertIn("OpenWagon setup", log)
+        self.assertNotIn("Services >", log)
+        self.assertNotIn("Stripe live", log)
+        self.assertEqual(log.count("· Skipped"), 7)
+        self.assertIn("✓ Review settings", log)
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+        self.assertEqual(config.read_activation(self.switches), {})
+
+    def test_only_goes_straight_to_one_service_and_can_skip_a_partial_group(self):
+        log = self.setup_terminal([("(hidden) > ", MAIL["SENDGRID_API_KEY"] + "\n"),
+                                   ("(hidden) > ", "\n")], "ONLY=email")
+        self.assertNotIn("Google Maps", log)
+        self.assertNotIn(MAIL["SENDGRID_API_KEY"], log)
+        self.assertIn("Twilio SendGrid · Skipped", log)
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+        self.call("make", "setup-check", "ONLY=email", fail=True)
+
+    def test_production_walkthrough_keeps_enabled_services_and_offers_live_stripe_last(self):
+        self.save("maps", MAPS)
+        self.cli("enable", "maps")
+        before = self.snapshot()
+        args = SimpleNamespace(only=None, replace=False, from_env=False, provision=False)
+        ui = SetupDisplay()
+        log = io.StringIO()
+        with redirect_stdout(log), patch.object(ui, "choose", return_value="s") as choose, \
+                patch.object(setup, "provision", side_effect=AssertionError("unexpected provider request")):
+            ui.start("Production settings")
+            setup.setup(args, self.providers, True, config.ServiceEnv(self.settings),
+                        config.read_activation(self.switches), "https://dispatch.example.test", ui)
+        self.assertIn("1/8  Google Maps · Already configured", log.getvalue())
+        self.assertEqual(choose.call_count, 7)
+        self.assertEqual(choose.call_args.args[0], "Configure Stripe live?")
+        self.assertEqual(before, self.snapshot())
+
+    def test_guided_google_setup_with_a_disposable_cli_and_operator_profile(self):
+        # This CLI is the only Google executable on the test path. Its diagnostics
+        # and the browser reply must never pass through to the operator's screen.
+        fake = self.root / "bin/gcloud"
+        fake.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+profile = os.environ.get("CLOUDSDK_CONFIG")
+print("unfiltered diagnostics", file=sys.stderr)
+if args[:2] == ["auth", "login"]:
+    assert profile and "--no-launch-browser" in args
+    print("https://accounts.google.com/o/oauth2/auth?state=synthetic", flush=True)
+    assert input() == "synthetic-browser-reply"
+    Path("temporary-profile").write_text(profile)
+    Path(profile, "login").touch()
+elif args[:2] == ["auth", "list"]:
+    print('[{"status":"ACTIVE"}]' if profile and Path(profile, "login").exists() else '[]')
+elif args[:2] == ["projects", "describe"]:
+    print(json.dumps({"projectId": "example-project"}))
+elif args[:3] == ["services", "api-keys", "list"]:
+    print("[]")
+elif args[:3] == ["services", "api-keys", "describe"]:
+    services = ["maps-backend.googleapis.com", "places.googleapis.com", "routes.googleapis.com"]
+    print(json.dumps({"restrictions": {"browserKeyRestrictions": {"allowedReferrers": ["http://127.0.0.1:8190/*"]},
+                                     "apiTargets": [{"service": item} for item in services]}}))
+elif args[:3] == ["services", "api-keys", "get-key-string"]:
+    print(json.dumps({"keyString": "synthetic_" + "b" * 32}))
+else:
+    assert args[:2] == ["services", "enable"] or args[:3] == ["services", "api-keys", "create"]
+""")
+        fake.chmod(0o700)
+        self.shell["PATH"] = str(fake.parent) + os.pathsep + self.shell["PATH"]
+        self.assertEqual(shutil.which("gcloud", path=self.shell["PATH"]), str(fake))
+        log = self.setup_terminal([
+            ("removed when setup ends. > ", "y\n"),
+            ("Authorization code from Google (hidden) > ", "synthetic-browser-reply\n"),
+            ("Existing Google Cloud project ID > ", "example-project\n"),
+            ("for http://127.0.0.1:8190? > ", "y\n")], "ONLY=maps", "PROVISION=1")
+        self.assertFalse(Path((self.root / "temporary-profile").read_text()).exists())
+        self.assertEqual(config.ServiceEnv(self.settings).values, MAPS)
+        self.assertEqual(config.read_activation(self.switches), {})
+        self.assertIn("Verifying Google authentication", log)
+        self.assertIn("Creating a browser key", log)
+        self.assertIn("✓ Google Maps · Saved", log)
+        for item in ("unfiltered diagnostics", "synthetic-browser-reply", MAPS["GOOGLE_MAPS_WEB_KEY"],
+                     "--no-launch-browser", "--project=", "get-key-string"):
+            self.assertNotIn(item, log + self.summary.read_text())
+
+    def test_temporary_tools_require_consent_and_are_removed_on_success_and_failure(self):
+        # Simulate Python without the UI packages and an existing uv. No installer or network.
+        tools = self.root / "fake tools"
+        tools.mkdir()
+        python = tools / "python3"
+        python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -S "$@"\n')
+        uv = tools / "uv"
+        uv.write_text("""#!/bin/sh
+set -eu
+echo "hidden installer output"
+touch "$HOME/ran-uv"
+if [ -f "$HOME/fail-uv" ]; then exit 1; fi
+if [ "$2" = venv ]; then
+    for env in "$@"; do :; done
+    mkdir -p "$env/bin"
+    ln -s "$(command -v python3)" "$env/bin/python"
+fi
+""")
+        for tool in (python, uv):
+            tool.chmod(0o700)
+        self.shell.update(PATH=str(tools) + os.pathsep + self.shell["PATH"], TERM="xterm-256color",
+                          TMPDIR=str(self.root), UV_OFFLINE="1", UV_PYTHON_DOWNLOADS="never")
+        permission = "Allow a temporary download and installation? [y/N] "
+        finish = ("Configure Google Maps? > ", "q\n")
+        self.setup_terminal([(permission, "\n"), finish])
+        self.assertFalse((self.root / "ran-uv").exists())
+        log = self.setup_terminal([(permission, "y\n"), finish])
+        self.assertIn("Preparing Rich, Textual and Typer", log)
+        self.assertEqual(log.count("OpenWagon setup"), 1)
+        self.assertNotIn("hidden installer output", log)
+        self.assertTrue((self.root / "ran-uv").exists())
+        self.assertFalse(list(self.root.glob("waygon-setup.*")))
+        (self.root / "fail-uv").touch()
+        self.setup_terminal([(permission, "y\n")], fail=True)
+        self.assertFalse(list(self.root.glob("waygon-setup.*")))
+        self.assertTrue(python.is_file() and uv.is_file())
 
     def test_make_flags_and_noninteractive_import_guards(self):
         self.call("make", "setup", "PROVISION=1", "ONLY=maps", fail=True)

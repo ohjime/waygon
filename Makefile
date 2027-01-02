@@ -94,7 +94,7 @@ test: check-generated test-setup test-server test-dispatch test-driver
 
 .PHONY: setup setup-check setup-reset test-setup
 setup:
-	@python3 -B bin/setup.py setup $(if $(ONLY),--only "$$ONLY") \
+	@sh bin/setup.sh $(if $(ONLY),--only "$$ONLY") \
 		$(if $(filter 1,$(FROM_ENV)),--from-env) $(if $(filter 1,$(REPLACE)),--replace) \
 		$(if $(filter 1,$(PROVISION)),--provision)
 

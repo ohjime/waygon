@@ -1,0 +1,4 @@
+# Operator tools for make setup. The Waygon server does not import these.
+rich>=13.7.0
+textual>=8.2.8,<9
+typer>=0.16.0

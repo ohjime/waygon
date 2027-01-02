@@ -1,0 +1,199 @@
+"""No real browser, Cloud account, network or credentials are used in these checks."""
+from contextlib import closing
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "bin"))
+from service_config import ConfigError
+from setup_display import SetupDisplay, SkipStep
+import setup_google as google
+
+try:
+    from rich.console import Console
+    from rich.spinner import Spinner
+    from textual.widgets import Input, OptionList
+    from setup_terminal import LiveDisplay, Question
+except ImportError:
+    LiveDisplay = None
+
+
+class ScriptedDisplay(SetupDisplay):
+    def __init__(self, *answers):
+        super().__init__()
+        self.answers = iter(answers)
+        self.lines = []
+        self.questions = []
+
+    def line(self, message, style=""):
+        self.lines.append(message)
+
+    def _read(self, label, *, secret=False, choices=()):
+        self.questions.append((label, secret))
+        return next(self.answers)
+
+
+class Progress(unittest.TestCase):
+    def test_completed_phases_drop_all_detail_and_failures_retain_four_actions(self):
+        with ScriptedDisplay() as ui:
+            ui.start("Google Maps")
+            ui.resources(("Keys", "https://example.test/keys"))
+            for i in range(7):
+                ui.note(f"Checking {i}")
+            self.assertEqual(list(ui.output), [f"Checking {i}" for i in range(3, 7)])
+            ui.end()
+            self.assertEqual(ui.lines[-1], "✓ Google Maps")
+            self.assertFalse(ui.output)
+            self.assertFalse(ui.links)
+            ui.start("Stripe")
+            for i in range(10):
+                ui.note(f"Page {i}")
+            ui.end("failed")
+            self.assertEqual(list(ui.output), [f"Page {i}" for i in range(6, 10)])
+            self.assertEqual(ui.lines[-1], "✗ Stripe")
+
+    def test_non_confirmation_never_defaults_to_accept(self):
+        ui = ScriptedDisplay("bad value", "")
+        ui.start("SendGrid")
+        with self.assertRaises(SkipStep):
+            ui.confirm("Create a domain?")
+        self.assertEqual(len(ui.questions), 2)
+
+    def test_challenges_only_accept_official_links_and_public_device_codes(self):
+        for message, expected in [
+            (b"Never display this line\nhttps://accounts.google.com/o/oauth2/v2/auth?state=example\n",
+             ("https://accounts.google.com/o/oauth2/v2/auth?state=example", None)),
+            (b"Visit https://www.google.com/device\nEnter the code: ABCD-1234\n",
+             ("https://www.google.com/device", "ABCD-1234")),
+            (b"https://accounts.google.com.invalid/o/oauth2/auth?state=bad\n", None),
+            (b"https://accounts.google.com/o/oauth2/auth?access_token=private\n", None),
+            (b"https://accounts.google.com/o/oauth2/auth?state=unfinished", None),
+            (b"Bad input\nhttps://www.google.com/device\naccess_token: sensitive\n", None),
+        ]:
+            with tempfile.TemporaryFile() as stream:
+                stream.write(message)
+                stream.seek(0)
+                if expected:
+                    self.assertEqual(google.challenge(stream), expected)
+                else:
+                    with self.assertRaises(ConfigError):
+                        google.challenge(stream)
+
+    def test_missing_cli_can_be_skipped_without_installing_or_logging_in(self):
+        ui = ScriptedDisplay("s")
+        ui.start("Firebase")
+        with patch.object(google.shutil, "which", return_value=None), \
+                patch.object(google.subprocess, "Popen", side_effect=AssertionError("unexpected process")), \
+                closing(google.GoogleSession()) as session, self.assertRaises(SkipStep):
+            session.project(ui, "firebase")
+        self.assertIn("https://cloud.google.com/sdk/docs/install", str(ui.links))
+        self.assertFalse(session.temporary)
+
+    def test_temporary_login_is_reused_and_only_its_own_profile_is_removed(self):
+        ui = ScriptedDisplay("wrong", "example-project", "example-project")
+        ui.start("Firebase")
+        account = [{"status": "ACTIVE", "account": "hidden@example.test"}]
+        project = {"projectId": "example-project"}
+        with patch.object(google.shutil, "which", return_value="fake"), \
+                patch.object(google, "cloud", side_effect=[[], account, project, account, project]) as cloud, \
+                patch.object(google, "sign_in") as login, closing(google.GoogleSession()) as session:
+            self.assertEqual(session.project(ui, "firebase"), "example-project")
+            self.assertEqual(session.project(ui, "maps"), "example-project")
+            login.assert_called_once()
+            profile = Path(login.call_args.args[1])
+            self.assertTrue(profile.is_dir())
+            self.assertIsNone(cloud.call_args_list[0].kwargs["profile"])
+            self.assertTrue(all(call.kwargs["profile"] == str(profile) for call in cloud.call_args_list[1:]))
+        self.assertFalse(profile.exists())
+        self.assertNotIn("hidden@example.test", str(ui.lines))
+        self.assertIn("Verifying Google authentication", str(ui.lines))
+
+    def test_sign_in_hides_browser_reply_and_discards_process_diagnostics(self):
+        for reply in ("synthetic-response", ""):
+            ui = ScriptedDisplay("y", reply)
+            ui.start("Google")
+            with patch.object(google.subprocess, "Popen") as popen, \
+                    patch.object(google, "challenge", return_value=("https://accounts.google.com/", None)):
+                login = popen.return_value.__enter__.return_value
+                login.returncode = 0
+                login.communicate.return_value = (b"do not display", None)
+                if reply:
+                    google.sign_in(ui, "/temporary/profile")
+                    self.assertTrue(ui.questions[-1][1])
+                    self.assertEqual(login.communicate.call_args.args[0], (reply + "\n").encode())
+                    self.assertNotIn(reply, str(popen.call_args) + str(ui.lines))
+                    self.assertEqual(popen.call_args.kwargs["env"]["CLOUDSDK_CONFIG"], "/temporary/profile")
+                else:
+                    login.poll.return_value = None
+                    with self.assertRaises(SkipStep):
+                        google.sign_in(ui, "/temporary/profile")
+                    login.kill.assert_called_once()
+                self.assertNotIn("do not display", str(ui.lines))
+                self.assertIsNone(ui.authorization)
+
+
+@unittest.skipUnless(LiveDisplay, "Requires Waygon's terminal packages")
+class Terminal(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.log = io.StringIO()
+        self.console = Console(file=self.log, width=80, force_terminal=True, color_system="standard", no_color=False)
+        self.ui = LiveDisplay(self.console)
+        self.ui.title = "Firebase"
+
+    def test_rolling_lines_spinner_and_centered_authorization_panel(self):
+        self.ui.output.extend(f"Action {n}" for n in range(9))
+        self.ui.authorization = ("https://www.google.com/device", "ABCD-1234")
+        self.ui.links.append(("Project", "https://console.firebase.google.com/"))
+        view = self.ui.render()
+        self.assertIsInstance(view.renderables[0], Spinner)
+        with self.console.capture() as capture:
+            self.console.print(view)
+        raw = capture.get()
+        self.assertIn("https://www.google.com/device", raw)
+        self.assertIn("]8;", raw)
+        self.assertIn("https://console.firebase.google.com/", raw)
+        self.assertIn("AUTHORIZATION CODE", raw)
+        self.assertIn("ABCD-1234", raw)
+        self.assertEqual(raw.count("Action "), 4)
+        self.assertNotIn("Action 4", raw)
+        self.ui.end()
+        self.assertIn("✓ Firebase", self.log.getvalue())
+        self.assertNotIn("ABCD-1234", self.log.getvalue())
+        self.assertIsNone(self.ui.authorization)
+
+    async def test_arrow_keys_skip_and_cancel(self):
+        for keys, expected, code in [(["enter"], "s", 0), (["down", "enter"], "y", 0),
+                                     (["p"], "p", 0), (["escape"], None, 0), (["ctrl+c"], None, 1)]:
+            prompt = Question(self.ui.render(waiting=True), "Configure?",
+                              choices=[("s", "Skip"), ("y", "Existing"), ("p", "Provision")])
+            async with prompt.run_test(size=(55, 18)) as pilot:
+                await pilot.press(*keys)
+            self.assertEqual((prompt.return_value, prompt.return_code), (expected, code))
+
+    async def test_secret_field_is_masked_and_never_copied(self):
+        prompt = Question(self.ui.render(waiting=True), "Enter a key", secret=True)
+        async with prompt.run_test(size=(60, 20)) as pilot:
+            field = prompt.query_one(Input)
+            self.assertTrue(field.password)
+            await pilot.press("a", "b", "c")
+            prompt.copy_to_clipboard(field.value)
+            self.assertFalse(prompt.clipboard)
+            self.assertNotIn("abc", field.render_line(0).text)
+            await pilot.press("enter")
+        self.assertEqual(prompt.return_value, "abc")
+
+    async def test_small_terminals_keep_the_choices_visible(self):
+        self.ui.output.extend(["Waiting for input"] * 4)
+        self.ui.links.append(("Cloud", "https://console.cloud.google.com/"))
+        prompt = Question(self.ui.render(waiting=True), "Configure Google Maps?",
+                          choices=[("s", "Skip"), ("y", "Existing"), ("p", "Provision"), ("q", "Finish")])
+        async with prompt.run_test(size=(50, 12)) as pilot:
+            await pilot.pause()
+            region = prompt.query_one(OptionList).region
+            self.assertGreaterEqual(region.y, 0)
+            self.assertLessEqual(region.bottom, 12)
+            await pilot.press("escape")

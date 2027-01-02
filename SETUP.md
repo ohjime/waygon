@@ -8,7 +8,20 @@ make setup-check
 make server
 ```
 
-Press Enter at **Services** for an offline local installation, or enter one or more names separated by spaces. Setup hides credential prompts and saves each complete group. You can stop and rerun it. Without a terminal it prepares the local files and leaves optional services alone. No vendor account, network access or running Docker daemon is needed for this step.
+**OpenWagon setup** checks the installation, then visits Google Maps, Firebase driver push, Stripe sandbox, Twilio SMS, Twilio SendGrid, Resend and SMTP in order. The production host also offers Stripe live. A green check replaces each completed step. The active step shows the latest four actions and links to the relevant dashboard. A dash marks a skipped service.
+
+- Use the arrow keys and Enter, or press the letter beside a choice. Press Enter on **Skip this service** or press Escape to move on. Choose **Finish setup** to skip all remaining services.
+- Choose **Use existing credentials** to enter private values locally. A blank field skips the whole service. **Set up with the provider** opens the [optional provisioning flow](#optional-vendor-provisioning). A provider change has its own confirmation.
+- Each complete credential group is saved immediately. Ctrl+C stops the walkthrough. Rerun it to resume. Setup keeps existing credentials and service switches. Skipping does not undo a change already confirmed with a provider.
+- Use `make setup ONLY=maps` to go directly to one service. `make setup ONLY=google` covers both Maps and push. Run `make setup </dev/null` with Python installed to prepare the core files without prompts, downloads or provider calls.
+
+### Terminal requirements
+
+[Waygon’s Python requirements](requirements.txt) include Rich, Textual and Typer. The launcher first checks the current Python environment. When packages are missing, it asks before downloading or installing anything. If you agree, it uses a temporary environment, including [uv from Astral](https://docs.astral.sh/uv/reference/installer/) and Python 3.13 only when needed. It removes the temporary tools on exit, including on cancellation. Existing installations stay in place.
+
+With Python already installed, decline the temporary install or run `NO_COLOR=1 make setup` to use basic prompts. For repeated use, install `requirements.txt` in your own Python environment and run Make with that environment active. Noninteractive setup, checks and resets use the existing Python interpreter. The server does not use the terminal packages.
+
+### Private files
 
 - `env/.env` holds database credentials, the session key and the local port. `env/.env.keycloak` holds Keycloak settings. Keep them with their database volume. Restore missing credentials on an existing installation before running setup.
 - Local service settings live in the private `env/providers/` directory. Production uses `/opt/waygon-providers/` on the dedicated host. The redacted `summary.txt` records the last setup. Use `make setup-check` to reread the current files.
@@ -76,9 +89,10 @@ Run `make setup` to enter fresh credentials and `make setup-check` to review the
 
 ## Optional vendor provisioning
 
-To have setup configure resources in an existing account, use an interactive terminal and add `PROVISION=1`, for example `make setup ONLY=maps PROVISION=1`. Check the account, project and origin at the prompts. This mode can make remote changes after confirmation.
+Choose **Set up with the provider** in the walkthrough, or go directly to a service with `make setup ONLY=maps PROVISION=1`. Check the account, project and origin at the prompts. This mode can make remote changes after confirmation. Progress describes the current action without printing provider responses, commands or private inputs.
 
-- Google uses an authenticated `gcloud` CLI. Maps enables the required APIs and creates or reuses an origin-restricted key. Push enables FCM, grants the dedicated `waygon-fcm` sender the [FCM API Admin role](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging) and creates a private key. If that sender already has a user-managed key, import it instead.
+- **Google Cloud.** Use an existing project. Create accounts and manage billing in the linked Google Cloud console. If `gcloud` is missing, setup offers the [installation guide](https://cloud.google.com/sdk/docs/install), a retry and a skip option. It never installs the CLI. Setup checks the active account and project access. Without an active account it offers [browser sign-in](https://docs.cloud.google.com/sdk/gcloud/reference/auth/login) in a temporary profile shared by Maps and push. Follow the sign-in link and paste the browser’s reply only into the hidden prompt. Setup removes its temporary profile on exit.
+- **Maps and Firebase.** Maps enables the required APIs and creates or reuses an origin-restricted key. Driver push uses Google project access to enable Firebase Cloud Messaging, find or create the dedicated `waygon-fcm` sender, grant the [FCM API Admin role](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging) and create a private key. If the sender already has a key, import the private file with `make setup ONLY=push`. Keycloak remains responsible for Waygon sign-ins.
 - Stripe checks for an existing HTTPS endpoint and offers to create a missing one. Existing endpoints stay intact. Supply a separate temporary webhook management key.
 - Twilio can create a restricted sending key for an existing sender. Supply a provisioning key with permission to create keys.
 - SendGrid can request [domain authentication](https://www.twilio.com/docs/sendgrid/api-reference/domain-authentication/authenticate-a-domain). Add the records from the private `email-dns-records.txt` at your DNS provider and rerun after propagation if needed. Supply a separate domain management key.
