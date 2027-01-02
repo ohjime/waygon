@@ -2,16 +2,15 @@
 """Prepare Waygon and configure optional services on this host. No deployment or activation on setup."""
 
 import argparse
-from contextlib import closing, contextmanager, nullcontext
-import fcntl
+from contextlib import closing, nullcontext
 import json
 import os
 from pathlib import Path
 import re
 import socket
-import subprocess
 import sys
 
+from config_paths import installation
 from service_config import (ConfigError, FIELDS, SWITCHES, ServiceEnv, read_activation,
                             read_private, unique, validate, write_private)
 from provision_services import STRIPE_EVENTS, STRIPE_WEBHOOK_PATH, STRIPE_WEBHOOK_VERSION, hidden, provision
@@ -21,7 +20,6 @@ from setup_google import GoogleSession
 from setup_env import ROOT, initialize, read_settings
 
 
-PRODUCTION_DIR = Path("/opt/waygon-providers")
 SERVICES = {
     "maps": "maps", "push": "firebase", "stripe": "stripe", "sms": "twilio",
     "email": "sendgrid", "resend": "resend", "smtp": "smtp", "stripe-live": "stripe-live",
@@ -37,47 +35,6 @@ def providers(name):
     if name == "google":
         return ["maps", "firebase"]
     return [SERVICES[name]] if name else list(SERVICES.values())
-
-
-def keep_private():
-    """Check the Git boundary before writing the first secret, including on upgrades."""
-    if not (ROOT / ".git").exists():
-        return
-    paths = ["env/.env", "env/.env.keycloak", "env/.env.production", "env/providers/services.env",
-             "env/providers/activation.json", "env/providers/summary.txt", "env/providers/email-dns-records.txt"]
-    tracked = subprocess.run(["git", "ls-files", "--", *paths], cwd=ROOT, capture_output=True)
-    ignored = subprocess.run(["git", "check-ignore", "--", *paths], cwd=ROOT, capture_output=True)
-    if tracked.returncode or tracked.stdout or ignored.returncode or len(ignored.stdout.splitlines()) != len(paths):
-        raise ConfigError("Private Waygon files must be untracked and ignored by Git.")
-
-
-@contextmanager
-def installation(write, *, create=True):
-    production = (ROOT / "env/.env.production").is_file()
-    directory = PRODUCTION_DIR if production else ROOT / "env/providers"
-    if production and (ROOT != Path("/opt/waygon-production") or socket.gethostname().split(".")[0] != "waygon"):
-        raise ConfigError("Use the dedicated Waygon host for production. Keep the production marker out of development.")
-    if directory.is_symlink() or (directory.exists() and
-            (not directory.is_dir() or directory.stat().st_mode & (0o027 if production else 0o077))):
-        raise ConfigError(f"Use a private directory at {directory}.")
-    if not write:
-        yield directory, production
-        return
-    keep_private()
-    lock = ROOT / "env/.deploy.lock"
-    if lock.is_symlink() or (ROOT / "env").is_symlink():
-        raise ConfigError("Check the env directory and deploy lock.")
-    with lock.open("a") as handle:
-        try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise ConfigError("Another setup or deployment is running. Try again after it finishes.") from None
-        if create and not directory.exists():
-            directory.mkdir(mode=0o700)
-            if production:
-                os.chown(directory, 0, 65532)
-                directory.chmod(0o750)
-        yield directory, production
 
 
 def dispatch_origin(production):
@@ -304,6 +261,13 @@ def switch(args, env, active, origin, production):
 
 
 def main():
+    # PyInstaller prepends its own libraries on Linux. External programs such
+    # as git, gcloud, openssl and Docker must use the host's library search path.
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        if "LD_LIBRARY_PATH_ORIG" in os.environ:
+            os.environ["LD_LIBRARY_PATH"] = os.environ.pop("LD_LIBRARY_PATH_ORIG")
+        else:
+            os.environ.pop("LD_LIBRARY_PATH", None)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     configure = commands.add_parser("setup", help="Initialize the stack and save optional credentials.")
@@ -319,7 +283,12 @@ def main():
     for action in ("enable", "disable"):
         command = commands.add_parser(action, help=f"Explicitly {action} a service on the next server start.")
         command.add_argument("service", choices=SERVICES)
-    args = parser.parse_args()
+    # Running bin/setup.py directly starts the wizard. Keep the maintenance
+    # subcommands and top-level --help available to both entry points.
+    argv = sys.argv[1:]
+    if not argv or (argv[0].startswith("-") and argv[0] not in ("-h", "--help")):
+        argv = ["setup", *argv]
+    args = parser.parse_args(argv)
     if args.command == "setup":
         if (args.from_env or args.replace or args.provision) and not args.only:
             parser.error("--from-env, --provision and --replace require --only")
@@ -331,6 +300,9 @@ def main():
     write = args.command != "check" and not getattr(args, "preview", False)
     interactive = (args.command == "setup" and sys.stdin.isatty()
                    and not args.non_interactive and not args.from_env)
+    if args.command == "setup" and not getattr(sys, "frozen", False) and (
+            (ROOT / "env/.env.production").exists() or socket.gethostname().split(".")[0] == "waygon"):
+        raise ConfigError("Run make setup on the production host. Developer setup is disabled there.")
     if args.command == "setup" and not interactive:
         print(SetupDisplay.heading)
     with (display() if interactive else nullcontext()) as ui, \

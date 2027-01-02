@@ -18,7 +18,7 @@ def read_env(path):
 
 
 def credential_directory():
-    base = Path.home() / ".local/share/waygon"
+    base = Path("env/accounts")
     if Path("env/.env.production").exists():
         return base / "initial"
     env = Path("env/.env")
@@ -26,6 +26,13 @@ def credential_directory():
     if project and not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
         sys.exit("Use a simple Compose name for WAYGON_LOCAL_PROJECT.")
     return base / "local" / project
+
+
+def check_handoff_path():
+    group = "initial" if Path("env/.env.production").exists() else "local"
+    old = Path.home() / ".local/share/waygon" / group
+    if (old.exists() or old.is_symlink()) and not (Path("env/accounts") / group).exists():
+        sys.exit(f"Review make migrate-config GROUP={group} before issuing new credentials.")
 
 
 def administrator(env):
@@ -60,7 +67,11 @@ def provision(env, directory, member=None, *, theme_only=False):
     if theme_only:
         return
 
+    if directory.is_symlink() or (not directory.is_absolute() and any(p.is_symlink() for p in directory.parents)):
+        sys.exit("Use a private account directory without links.")
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if not directory.is_dir() or directory.stat().st_mode & 0o077:
+        sys.exit("Account directories must be private (0700).")
     accounts = [member] if member else [("dispatch", "dispatch-admin"), ("driver", "driver")]
     for name, role in accounts:
         query = "users?" + urlencode({"username": name, "exact": "true"})
@@ -100,6 +111,7 @@ def provision(env, directory, member=None, *, theme_only=False):
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", type=Path)
     mode = parser.add_mutually_exclusive_group()
@@ -107,6 +119,8 @@ if __name__ == "__main__":
     mode.add_argument("--member", action="store_true", help="Provision one named member with a temporary password")
     args = parser.parse_args()
     if args.directory is None:
+        if not args.theme_only:
+            check_handoff_path()
         args.directory = credential_directory()
     account = None
     if args.member:

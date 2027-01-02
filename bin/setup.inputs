@@ -1,0 +1,12 @@
+bin/setup.py
+bin/setup_env.py
+bin/config_paths.py
+bin/setup_display.py
+bin/setup_terminal.py
+bin/setup_google.py
+bin/provision_services.py
+bin/reset_services.py
+bin/service_config.py
+bin/build_setup.py
+requirements.txt
+requirements-build.txt

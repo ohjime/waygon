@@ -1,6 +1,7 @@
 """Interactive setup only. Display operator guidance, never subprocess output or credentials."""
 
 from collections import deque
+from contextlib import contextmanager, ExitStack
 import getpass
 import os
 import sys
@@ -135,15 +136,17 @@ class SetupDisplay:
             raise SkipStep("Declined")
 
 
+@contextmanager
 def display():
-    """Keep non-interactive maintenance commands independent of the UI dependencies."""
-    if (all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
-            and os.environ.get("TERM", "") not in ("", "dumb", "unknown")
-            and not os.environ.get("NO_COLOR")):
-        try:
+    """Only the interactive source entry point can prepare developer libraries."""
+    with ExitStack() as stack:
+        ui = SetupDisplay()
+        if (all(stream.isatty() for stream in (sys.stdin, sys.stdout, sys.stderr))
+                and os.environ.get("TERM", "") not in ("", "dumb", "unknown")
+                and not os.environ.get("NO_COLOR")):
+            if not getattr(sys, "frozen", False):
+                from setup_dev import prepare_terminal
+                prepare_terminal(stack)
             from setup_terminal import LiveDisplay
-        except ImportError:
-            pass
-        else:
-            return LiveDisplay()
-    return SetupDisplay()
+            ui = LiveDisplay()
+        yield stack.enter_context(ui)

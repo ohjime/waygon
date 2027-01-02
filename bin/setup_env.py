@@ -6,7 +6,9 @@ import secrets
 import sys
 
 
-ROOT = Path(__file__).resolve().parents[1]
+# A bundled module's __file__ lives in a temporary extraction directory.
+# Anchor private files and the production-host check to the executable in bin/.
+ROOT = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parents[1]
 
 
 def read_settings(path):

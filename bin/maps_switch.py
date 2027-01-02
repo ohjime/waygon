@@ -1,9 +1,8 @@
 """Change the Maps switch only, under services.sh's deployment lock."""
 import json
-from pathlib import Path
-import socket
 import sys
 
+from config_paths import ROOT, keep_private, provider_directory, require_production
 from service_config import ConfigError, ServiceEnv, read_activation, validate, write_private
 
 
@@ -20,10 +19,13 @@ def switch(directory, enabled):
 
 
 if __name__ == "__main__":
-    if (socket.gethostname().split(".")[0] != "waygon" or Path.cwd() != Path("/opt/waygon-production")
-            or sys.argv[1:] not in (["maps-on"], ["maps-off"])):
+    if sys.argv[1:] not in (["maps-on"], ["maps-off"]):
         sys.exit("Run make maps-on or make maps-off for the Waygon host.")
     try:
-        switch(Path("/opt/waygon-providers"), sys.argv[1] == "maps-on")
-    except (ConfigError, OSError, ValueError):
+        require_production()
+        keep_private()
+        switch(provider_directory(ROOT, True), sys.argv[1] == "maps-on")
+    except ConfigError as error:
+        sys.exit(str(error))
+    except (OSError, ValueError):
         sys.exit("Check the private activation file and Maps configuration.")

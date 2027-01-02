@@ -13,20 +13,41 @@ make server
 - Use the arrow keys and Enter, or press the letter beside a choice. Press Enter on **Skip this service** or press Escape to move on. Choose **Finish setup** to skip all remaining services.
 - Choose **Use existing credentials** to enter private values locally. A blank field skips the whole service. **Set up with the provider** opens the [optional provisioning flow](#optional-vendor-provisioning). A provider change has its own confirmation.
 - Each complete credential group is saved immediately. Ctrl+C stops the walkthrough. Rerun it to resume. Setup keeps existing credentials and service switches. Skipping does not undo a change already confirmed with a provider.
-- Use `make setup ONLY=maps` to go directly to one service. `make setup ONLY=google` covers both Maps and push. Run `make setup </dev/null` with Python installed to prepare the core files without prompts, downloads or provider calls.
+- Use `make setup ONLY=maps` to go directly to one service. `make setup ONLY=google` covers both Maps and push. Run `make setup </dev/null` to prepare the core files without prompts, downloads or provider calls.
 
 ### Terminal requirements
 
-[Waygon’s Python requirements](requirements.txt) include Rich, Textual and Typer. The launcher first checks the current Python environment. When packages are missing, it asks before downloading or installing anything. If you agree, it uses a temporary environment, including [uv from Astral](https://docs.astral.sh/uv/reference/installer/) and Python 3.13 only when needed. It removes the temporary tools on exit, including on cancellation. Existing installations stay in place.
+`make setup`, `make setup-check` and `make setup-reset` check the host executable and its inputs before running it. Git ships `bin/setup-linux-x86_64` for Waygon and `bin/setup-darwin-arm64` for Apple silicon. The executables contain Python, Rich, Textual and Typer. No build or runtime installer runs. A missing or stale build stops with an error before configuration changes. Use `NO_COLOR=1 make setup` for basic prompts. External commands such as Git, OpenSSL for sender validation and the optional Google Cloud CLI are still separate.
 
-With Python already installed, decline the temporary install or run `NO_COLOR=1 make setup` to use basic prompts. For repeated use, install `requirements.txt` in your own Python environment and run Make with that environment active. Noninteractive setup, checks and resets use the existing Python interpreter. The server does not use the terminal packages.
+### Developer setup
+
+From a developer checkout on macOS or Linux, use any of the following. These commands work independently of the packaged builds.
+
+```sh
+make setup-dev
+python3 bin/setup.py
+uv run bin/setup.py --only maps
+```
+
+The source wizard uses Python 3.10 or newer. In an interactive terminal it checks the [UI requirements](requirements.txt). If needed it automatically installs the libraries in a temporary directory with uv when present, otherwise with pip. The directory is removed on exit. Existing Python environments are left intact. `make setup-dev` can ask before downloading temporary uv and Python when tooling is missing. Running `uv run` itself requires uv. Use `NO_COLOR=1` for basic prompts without package installation. Developer setup is disabled on production.
+
+### Publishing the setup executables
+
+Build on each supported target OS and architecture in a developer checkout. The [build dependencies](requirements-build.txt) are only for packaging. To build one target with an isolated build environment, run the following on its developer host.
+
+```sh
+uv run --no-project --isolated --python 3.13 --with-requirements requirements-build.txt python -B bin/build_setup.py
+```
+
+Keep new bundled modules in [the input list](bin/setup.inputs). Bring the two native executables and their matching `.sha256` files together on the same revision. Run `make setup-verify` and `make test-setup`, then commit both builds and manifests with any source changes. The deploy command checks both before leaving the developer checkout and again after the server fast-forwards. Production also tests the Linux executable's help command before release. Checksums detect stale inputs or damaged builds. They do not authenticate an untrusted checkout.
 
 ### Private files
 
 - `env/.env` holds database credentials, the session key and the local port. `env/.env.keycloak` holds Keycloak settings. Keep them with their database volume. Restore missing credentials on an existing installation before running setup.
-- Local service settings live in the private `env/providers/` directory. Production uses `/opt/waygon-providers/` on the dedicated host. The redacted `summary.txt` records the last setup. Use `make setup-check` to reread the current files.
+- Each checkout owns its private `env/providers/` directory. Production uses `/opt/waygon-production/env/providers/`. On an existing host, follow the [migration and rollback procedure](docker/provider-migration.md) before the first release with this layout. The redacted `summary.txt` records the last setup. Use `make setup-check` to reread the current files.
 - [`services.env`](env/services.env.example) supplies the HTTP server's environment. [`activation.json`](env/activation.json.example) selects which services can run. New installations start with every switch off. Reconfiguring an enabled service preserves its switch.
-- For a second local checkout, set a unique `WAYGON_LOCAL_PROJECT` and free `PORT` in `env/.env` and a free `KEYCLOAK_PORT` in `env/.env.keycloak` **before first startup**. The defaults are `evertransit-demo`, 8190 and 8191. The project name identifies the database volume. A custom project has separate login files under `~/.local/share/waygon/local/<project>/`.
+- Existing developer accounts, staged credentials and Android signing files each have a [separate migration](docker/provider-migration.md#other-private-directories). Preview `make migrate-config GROUP=local` before starting a local stack that still has account files under `~/.local/share/waygon/local/`.
+- For a second local checkout, set a unique `WAYGON_LOCAL_PROJECT` and free `PORT` in `env/.env` and a free `KEYCLOAK_PORT` in `env/.env.keycloak` **before first startup**. The defaults are `evertransit-demo`, 8190 and 8191. The project name identifies the database volume. A custom project has separate login files under `env/accounts/local/<project>/`.
 
 ## Configure and activate a service
 
@@ -42,7 +63,7 @@ Use `python3 -B bin/setup.py disable maps` to turn it off while retaining creden
 
 `make setup-check` validates required core values, file permissions, credentials and switches offline. It exits unsuccessfully for a malformed or incomplete group, a selected service without credentials, or a missing group named with `ONLY`. It cannot verify billing, permissions, delivery or whether a credential has been revoked.
 
-To rotate credentials, run `make setup ONLY=maps REPLACE=1`. To import a complete group already exported by a secret manager, use `make setup ONLY=maps FROM_ENV=1`. Add `REPLACE=1` for a rotation. Avoid pasting secrets into shell commands. The same options are available under `python3 -B bin/setup.py setup --help`.
+To rotate credentials, run `make setup ONLY=maps REPLACE=1`. To import a complete group already exported by a secret manager, use `make setup ONLY=maps FROM_ENV=1`. Add `REPLACE=1` for a rotation. Avoid pasting secrets into shell commands. Use `bin/setup-linux-x86_64 setup --help` on Waygon or `python3 bin/setup.py setup --help` on a developer machine.
 
 `make setup` never deploys or restarts a service. For a running installation, recreate only the HTTP container so it picks up new environment variables. Use the Docker context for that installation.
 

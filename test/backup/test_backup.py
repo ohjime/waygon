@@ -10,14 +10,44 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "bin"))
 
-from backup_archive import BackupError, receive_archive, unpack_config
+from backup_archive import BackupError, ENV_FILES, LIVE_FILES, pack_config, receive_archive, unpack_config
+import config_paths
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_production_backup_uses_new_directory_and_restores_v1_member_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            providers = root / "env/providers"
+            providers.mkdir(parents=True)
+            for name in ENV_FILES + LIVE_FILES:
+                (root / "env" / name).write_text("synthetic")
+            (providers / "services.env").write_text("synthetic-provider")
+            (providers / "activation.json").write_text("{}")
+            accounts = root / "env/accounts"
+            accounts.mkdir()
+            (accounts / "private.txt").write_text("not-an-integration")
+            old = root / "old"
+            with patch.object(config_paths, "LEGACY_PROVIDERS", old):
+                backup = pack_config(root, production=True).getvalue()
+                restored = root / "restored"
+                restored.mkdir()
+                unpack_config(backup, restored)
+                self.assertEqual((restored / "waygon-providers/services.env").read_text(), "synthetic-provider")
+                self.assertNotIn(b"not-an-integration", backup)
+                old.mkdir()
+                with self.assertRaises(BackupError):
+                    pack_config(root, production=True)
+                old.rmdir()
+                providers.rename(old)
+                with self.assertRaises(BackupError):
+                    pack_config(root, production=True)
+
     def test_unsafe_entries(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name, kind in (("waygon-providers/../unsafe", tarfile.REGTYPE),
@@ -155,9 +185,12 @@ backup.main()
                                ("env/providers/activation.json", "waygon-providers/activation.json")):
             self.assertTrue((directory / target).read_bytes() == (self.root / source).read_bytes())
             self.assertEqual((directory / target).stat().st_mode & 0o777, 0o600)
-        cid = self.command("docker", "run", "--rm", "-d", "--network", "none", "--log-driver", "none",
+        # Wait for the test container to be removed before deleting its volume.
+        # With --rm the daemon can still hold the mount after docker stop returns.
+        cid = self.command("docker", "run", "-d", "--network", "none", "--log-driver", "none",
                            "--mount", f"type=volume,src={volume},dst=/var/lib/postgresql/data",
                            "waygon-postgis:16")
+        self.addCleanup(self.command, "docker", "rm", cid)
         self.addCleanup(self.command, "docker", "stop", cid)
         self.command("docker", "exec", cid, "sh", "-ec",
                      "until pg_isready -U postgres; do sleep 1; done")

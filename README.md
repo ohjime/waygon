@@ -27,6 +27,8 @@ Start with [the Dispatch guide](src/dispatch/README.md#operations). Assign rides
 
 Use Docker with Compose v2.20.2 or newer, Python 3, Go 1.27, Node 24 or newer, npm and Make. Browser checks use a locally installed Chrome. In a non-interactive SSH shell, Make can find Go in `~/.local/bin` and the default Node from nvm when they are missing from PATH.
 
+If you already have local account files in `~/.local/share/waygon/local/`, preview `make migrate-config GROUP=local` before starting the server. Follow the [migration guide](docker/provider-migration.md#other-private-directories) and check that the files belong to this checkout.
+
 ```sh
 make setup
 make setup-check
@@ -35,9 +37,9 @@ make server
 
 Run `make setup` from the repository root. **OpenWagon Setup** prepares the database, session and Keycloak credentials once, then walks through each optional service. Press Enter to skip a service or choose **Finish setup** to leave the rest unchanged. Use `make setup ONLY=maps` to configure one service and `make setup-check` to check saved settings offline.
 
-The [setup guide](SETUP.md) covers [terminal dependencies](requirements.txt), temporary tools, optional provisioning and activation. Setup asks before downloading or installing tools. Use `NO_COLOR=1 make setup` for basic prompts with an existing Python installation.
+On Linux x86_64 and Apple silicon, Make verifies and runs the checked-in setup executable. The wizard needs no installed Python or uv. Use `NO_COLOR=1 make setup` for basic prompts. Developers can run `make setup-dev` or `python3 bin/setup.py` from source. See the [setup guide](SETUP.md) for dependencies, provisioning and activation.
 
-Open [local Dispatch](http://127.0.0.1:8190/). Use the username `dispatch`. First startup writes random **local** passwords to `~/.local/share/waygon/local/dispatch.txt` and `driver.txt`. Keep them outside Git. Enter the password on the Keycloak page. The Go application never receives it.
+Open [local Dispatch](http://127.0.0.1:8190/). Use the username `dispatch`. First startup writes random **local** passwords to `env/accounts/local/dispatch.txt` and `driver.txt`. Keep them outside Git. Enter the password on the Keycloak page. The Go application never receives it.
 
 | Command | What it does |
 | --- | --- |

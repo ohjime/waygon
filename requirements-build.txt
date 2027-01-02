@@ -1,0 +1,22 @@
+# Developer-only native setup builds. Run with Python 3.13 on the target OS.
+-r requirements.txt
+rich==15.0.0
+textual==8.2.8
+typer==0.27.1
+annotated-doc==0.0.5
+linkify-it-py==2.1.1
+markdown-it-py==4.2.0
+mdit-py-plugins==0.6.1
+mdurl==0.1.2
+platformdirs==4.11.4
+pygments==2.21.0
+shellingham==1.5.4
+typing-extensions==4.16.0
+uc-micro-py==2.0.0
+
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+altgraph==0.17.5
+macholib==1.16.4 ; sys_platform == "darwin"
+packaging==26.4
+setuptools==84.2.1

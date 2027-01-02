@@ -7,12 +7,15 @@ test "$(git rev-parse HEAD)" = "$1"
 test "$(hostname -s)" = waygon
 test "$PWD" = /opt/waygon-production
 test -z "$(git status --porcelain)"
+# Validate the fetched revision before generating credentials or touching containers.
+sh bin/verify-setup.sh
+bin/setup-linux-x86_64 setup --help >/dev/null
 dc() { sh bin/compose.sh "$@"; }
 
 export WAYGON_IMAGE="waygon-server:$1"
+# Refuse a pending migration before generating credentials or touching containers.
+python3 -B bin/config_paths.py
 python3 -B bin/setup_env.py --production
-# Server access is read-only. This directory stays outside the repository and Docker build context.
-install -d -m 0750 -o root -g 65532 /opt/waygon-providers
 # BuildKit can emit a new manifest even for cached layers. Key the local images
 # by their Git inputs to avoid restarting PostgreSQL and Keycloak on app updates.
 inputs() { git ls-tree -r HEAD -- "$@" | git hash-object --stdin; }
@@ -41,7 +44,7 @@ dc config --quiet
 dc run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile
 dc up -d --wait --wait-timeout 240 --no-build keycloak
 if [ ! -f env/.accounts-ready ]; then
-    python3 -B docker/keycloak/provision.py --directory "$HOME/.local/share/waygon/initial"
+    python3 -B docker/keycloak/provision.py
     touch env/.accounts-ready
 else
     # Startup import skips existing realms. Do not provision users again on upgrades.

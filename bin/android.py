@@ -16,7 +16,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 APP = ROOT / "src" / "driver"
-PRIVATE = Path.home() / ".local/share/waygon"
+PRIVATE = ROOT / "env/driver"
 KEYS = PRIVATE / "android"
 MAPS = KEYS / "maps.key"
 FIREBASE = PRIVATE / "firebase/google-services.json"
@@ -75,6 +75,8 @@ def tools():
 
 
 def validate_private():
+    for directory in (ROOT / "env", PRIVATE, KEYS, FIREBASE.parent):
+        require(not directory.is_symlink(), "Use real project directories for private build inputs.")
     inputs = [KEYS / "driver.pass", KEYS / "driver.p12", FIREBASE, MAPS]
     for path in inputs:
         require(path.is_file() and not path.is_symlink() and not path.stat().st_mode & 0o077,

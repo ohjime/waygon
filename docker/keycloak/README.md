@@ -11,7 +11,7 @@
 
 ## Accounts and private administration
 
-[Provisioning](provision.py) creates `dispatch` and `driver` on first use with separate random passwords and one application role each. It checks existing accounts without resetting their passwords. Local secrets live in `~/.local/share/waygon/local/`. A [custom local project](../../SETUP.md) uses a subdirectory named after `WAYGON_LOCAL_PROJECT`. On a new production host, retrieve the initial password files privately from the operator's `~/.local/share/waygon/initial/`. Never include them in an issue, screenshot or shell command line.
+[Provisioning](provision.py) creates `dispatch` and `driver` on first use with separate random passwords and one application role each. It checks existing accounts without resetting their passwords. Local secrets live in `env/accounts/local/`. A [custom local project](../../SETUP.md) uses a subdirectory named after `WAYGON_LOCAL_PROJECT`. On a new production host, retrieve the initial password files privately from the operator's `env/accounts/initial/`. Never include them in an issue, screenshot or shell command line.
 
 For local administration start `make keycloak` and open [the local console](http://127.0.0.1:8191/admin/). Keep `env/.env.keycloak` private. Production administration requires host access. Use the loopback management API over SSH. The public host blocks the admin console and master realm. Users can change their own passwords from the [Waygon account page](https://auth.waygon.dev/realms/waygon/account/). Initial password files do not update after a change.
 

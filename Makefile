@@ -92,17 +92,36 @@ lint-dispatch:
 
 test: check-generated test-setup test-server test-dispatch test-driver
 
-.PHONY: setup setup-check setup-reset test-setup
-setup:
-	@sh bin/setup.sh $(if $(ONLY),--only "$$ONLY") \
-		$(if $(filter 1,$(FROM_ENV)),--from-env) $(if $(filter 1,$(REPLACE)),--replace) \
-		$(if $(filter 1,$(PROVISION)),--provision)
+# These are release artifacts. Never build or install tools on an operator's machine.
+SETUP_BIN = bin/setup-$(shell uname -s | tr '[:upper:]' '[:lower:]')-$(shell uname -m)
+SETUP_ARGS = $(if $(ONLY),--only "$$ONLY") $(if $(filter 1,$(FROM_ENV)),--from-env) \
+	$(if $(filter 1,$(REPLACE)),--replace) $(if $(filter 1,$(PROVISION)),--provision)
 
-setup-check:
-	@python3 -B bin/setup.py check $(if $(ONLY),--only "$$ONLY")
+.PHONY: setup setup-check setup-reset require-setup-binary setup-verify setup-dev test-setup
+require-setup-binary:
+	@sh bin/verify-setup.sh "$(SETUP_BIN)"
 
-setup-reset:
-	@python3 -B bin/setup.py reset $(if $(filter 1,$(PREVIEW)),--preview)
+setup-verify:
+	@sh bin/verify-setup.sh
+	@echo "Both setup executables match the source."
+
+setup: require-setup-binary
+	@"$(SETUP_BIN)" setup $(SETUP_ARGS)
+
+setup-dev:
+	@sh bin/setup-dev.sh $(SETUP_ARGS)
+
+setup-check: require-setup-binary
+	@"$(SETUP_BIN)" check $(if $(ONLY),--only "$$ONLY")
+
+setup-reset: require-setup-binary
+	@"$(SETUP_BIN)" reset $(if $(filter 1,$(PREVIEW)),--preview)
+
+.PHONY: migrate-providers migrate-config
+migrate-providers migrate-config:
+	@python3 -B bin/migrate_config.py $(if $(filter migrate-providers,$@),providers,"$$GROUP") \
+		$(if $(filter 1,$(APPLY)),--apply) $(if $(filter 1,$(ROLLBACK)),--rollback) \
+		$(if $(filter 1,$(VERIFY)),--verify)
 
 test-setup:
 	@python3 -B -m unittest discover -s test/setup
@@ -133,7 +152,7 @@ check: docker-build
 .PHONY: preview
 preview: server
 	@PORT=$$(sed -n 's/^PORT=//p' env/.env) KEYCLOAK_PORT=$$(sed -n 's/^KEYCLOAK_PORT=//p' env/.env.keycloak) \
-		WAYGON_CREDENTIAL_DIR="$$HOME/.local/share/waygon/local/$$(sed -n 's/^WAYGON_LOCAL_PROJECT=//p' env/.env)" \
+		WAYGON_CREDENTIAL_DIR="$$PWD/env/accounts/local/$$(sed -n 's/^WAYGON_LOCAL_PROJECT=//p' env/.env)" \
 		PREVIEW_DIR="$$PWD/output/png" sh bin/vite.sh browser
 
 docker-env:

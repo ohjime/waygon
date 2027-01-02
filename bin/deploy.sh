@@ -17,6 +17,7 @@ test -z "$(git status --porcelain)" || fail 'Commit your changes or move unrelat
 
 if [ ! -f env/.env.production ]; then
     test "$(git branch --show-current)" = "$branch" || fail 'Deploy from the matching local branch.'
+    sh bin/verify-setup.sh
     revision=$(git rev-parse HEAD)
     test "$(git ls-remote --exit-code origin "refs/heads/$branch" | cut -f1)" = "$revision" ||
         fail 'Push the reviewed commit first. The branch on GitHub does not match HEAD.'

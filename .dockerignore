@@ -3,6 +3,8 @@
 env
 tmp
 output
+bin/setup-linux-*
+bin/setup-darwin-*
 **/node_modules
 **/.env*
 **/services.env

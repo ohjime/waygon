@@ -144,7 +144,14 @@ def pack_config(root, production):
     prefix = "waygon-production" if production else "waygon-local"
     files = [(root / "env" / name, f"{prefix}/env/{name}")
              for name in ENV_FILES + (LIVE_FILES if production else ())]
-    providers = Path("/opt/waygon-providers") if production else root / "env/providers"
+    # Preserve the v1 archive member names for existing backup and restore tools.
+    # The live source is always the checkout, never a sibling host directory.
+    providers = root / "env/providers"
+    if production:
+        from config_paths import LEGACY_PROVIDERS
+        require(not LEGACY_PROVIDERS.exists() and not LEGACY_PROVIDERS.is_symlink(),
+                "The provider migration is pending. Do not back up an incomplete checkout.")
+    require(not (root / "env").is_symlink(), "Refusing a linked env directory.")
     require(not providers.is_symlink() and (providers.is_dir() or not production and not providers.exists()),
             "Expected the private provider directory.")
     if providers.exists():
@@ -155,7 +162,7 @@ def pack_config(root, production):
     data = io.BytesIO()
     with tarfile.open(mode="w", fileobj=data) as tar:
         for path, name in files:
-            require(path.is_file() and not path.is_symlink()
+            require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1
                     and data.tell() + path.stat().st_size < CONFIG_LIMIT,
                     "Missing, unsafe or oversized private configuration.")
             tar.add(path, arcname=name, recursive=False)

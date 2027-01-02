@@ -5,7 +5,12 @@ services:
       ENABLE_EXAMPLES: "false"
       WAYGON_PROVIDER_DIR: /providers
     volumes:
-      - /opt/waygon-providers:/providers:ro
+      - type: bind
+        source: ./env/providers
+        target: /providers
+        read_only: true
+        bind:
+          create_host_path: false
       - ./env/map:/map:ro
   keycloak:
     environment:

@@ -24,6 +24,8 @@ ssh -T -o RemoteCommand=none waygon 'cd /opt/waygon-production && git rev-parse 
 curl -fsS https://api.waygon.dev/api/health
 ```
 
+**Before upgrading an existing host**, follow the [provider migration and rollback procedure](provider-migration.md). Setup and deployment refuse to create replacement settings while the old directory exists. `make setup-verify` verifies both packaged executables against their source. The release checks them again before changing anything in the running stack.
+
 An interactive `ssh waygon` can also run `make docker-deploy` in `/opt/waygon-production`. The default branch is the checked-out branch. The gateway and both databases survive application releases. There is one Go instance, so a release may briefly interrupt requests.
 
 For intentional base-image maintenance, review the image versions and use `make docker-deploy REBUILD=1` during a maintenance window. A forced build can restart identity and database services. Ordinary releases use the cached images.
@@ -107,9 +109,9 @@ Run [`make setup`](../SETUP.md) in the checkout that will use the credentials. O
 
 To start over with external services, preview the [optional service reset](../SETUP.md#reset-optional-services) with `make setup-reset PREVIEW=1` on that host. A confirmed reset briefly restarts only the HTTP server. Routine deployments never run it.
 
-The production directory `/opt/waygon-providers` belongs to root and group 65532 with mode 0750. Compose reads the root-only `services.env` (0600) into the HTTP server environment. The server reads `activation.json` and any existing provider JSON files (0440, root:65532) through the read-only directory mount. Each environment credential group takes precedence over its legacy file. Preserve both the private files and the matching database when upgrading.
+The production directory `/opt/waygon-production/env/providers` belongs to root and group 65532 with mode 0750. Compose reads the root-only `services.env` (0600) into the HTTP server environment. The server reads `activation.json` and any existing provider JSON files (0440, root:65532) through the read-only directory mount. Each environment credential group takes precedence over its legacy file. Preserve both the private files and the matching database when upgrading.
 
-For existing installations, `python3 -B bin/provider.py save resend` and `python3 -B bin/provider.py install resend` still support the legacy JSON workflow. The first command serves a loopback form and stores a private file under `~/.local/share/waygon/providers`. The second sends the file over SSH. Use `make setup ONLY=resend REPLACE=1` on the host after migrating that group to environment variables. Both HTTPS mail adapters work without SMTP ports. Review [DigitalOcean's SMTP restrictions](https://docs.digitalocean.com/support/why-is-smtp-blocked/) before configuring a relay.
+For existing installations, `python3 -B bin/provider.py save resend` and `python3 -B bin/provider.py install resend` still support the legacy JSON workflow. The first command serves a loopback form and stores a private upload under `env/provider-staging/`, separate from local runtime settings. The second sends the file over SSH. Use `make setup ONLY=resend REPLACE=1` on the host after migrating that group to environment variables. Both HTTPS mail adapters work without SMTP ports. Review [DigitalOcean's SMTP restrictions](https://docs.digitalocean.com/support/why-is-smtp-blocked/) before configuring a relay.
 
 Plan for in-flight deliveries before switching. Use `python3 -B bin/setup.py enable email` to select a configured SendGrid account, for example. After a configuration change, recreate just the HTTP server with `sh bin/compose.sh up -d --wait --no-build --no-deps --force-recreate server` and verify `make provider-status`. Keep secrets and raw webhook bodies out of logs. The signed Stripe callback endpoint is `https://api.waygon.dev/api/hooks/stripe`. The return URL alone cannot settle a transaction.
 

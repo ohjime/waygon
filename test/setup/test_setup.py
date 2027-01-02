@@ -1,12 +1,12 @@
 """Disposable installations with synthetic credentials. No vendor requests or live Docker stack."""
 from contextlib import redirect_stdout
 import fcntl
+import time
 import io
 import json
 import os
 from pathlib import Path
 import select
-import shlex
 import shutil
 import subprocess
 import sys
@@ -44,9 +44,10 @@ class Installation(unittest.TestCase):
         self.env.mkdir(parents=True)
         (self.root / "bin").mkdir()
         (self.root / "docker").mkdir()
-        for source in ("Makefile", ".gitignore", "requirements.txt", "bin/setup.sh", "bin/setup.py", "bin/setup_env.py",
-                       "bin/setup_display.py", "bin/setup_terminal.py", "bin/setup_google.py",
-                       "bin/service_config.py", "bin/provision_services.py", "bin/reset_services.py", "bin/compose.sh"):
+        self.native = Path("bin") / f"setup-{sys.platform}-{os.uname().machine}"
+        inputs = (ROOT / "bin/setup.inputs").read_text().splitlines()
+        for source in ("Makefile", ".gitignore", "bin/verify-setup.sh", "bin/setup.inputs", *inputs,
+                       "bin/setup-dev.sh", "bin/setup_dev.py", "bin/compose.sh", self.native, f"{self.native}.sha256"):
             shutil.copy(ROOT / source, self.root / source)
         for example in (ROOT / "env").glob("*.example"):
             shutil.copy(example, self.env)
@@ -238,11 +239,11 @@ class Installation(unittest.TestCase):
         self.cli("setup", fail=True)
         self.assertFalse(db.exists())
 
-    def setup_terminal(self, responses, *options, fail=False):
+    def setup_terminal(self, responses, *options, fail=False, command=("make", "setup")):
         master, slave = os.openpty()
         self.addCleanup(os.close, master)
         self.addCleanup(os.close, slave)
-        cmd = ["make", "setup", *options]
+        cmd = [*command, *options]
         process = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
                                    cwd=self.root, env=self.shell)
         try:
@@ -254,9 +255,13 @@ class Installation(unittest.TestCase):
                     output += os.read(master, 4096)
                 log += output
                 os.write(master, answer.encode())
-            self.assertEqual(process.wait(timeout=10) != 0, fail)
-            while select.select([master], [], [], 0)[0]:
-                log += os.read(master, 4096)
+            # A full-screen redraw may fill the PTY while the last answer is handled.
+            deadline = time.monotonic() + 10
+            while process.poll() is None or select.select([master], [], [], 0)[0]:
+                self.assertLess(time.monotonic(), deadline, "Setup did not finish")
+                if select.select([master], [], [], 0.05)[0]:
+                    log += os.read(master, 16384)
+            self.assertEqual(process.returncode != 0, fail)
             return log.decode()
         finally:
             if process.poll() is None:
@@ -378,42 +383,56 @@ else:
                      "--no-launch-browser", "--project=", "get-key-string"):
             self.assertNotIn(item, log + self.summary.read_text())
 
-    def test_temporary_tools_require_consent_and_are_removed_on_success_and_failure(self):
-        # Simulate Python without the UI packages and an existing uv. No installer or network.
-        tools = self.root / "fake tools"
+    def test_native_wizard_needs_no_python_uv_or_installer(self):
+        tools = self.root / "tools"
         tools.mkdir()
-        python = tools / "python3"
-        python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -S "$@"\n')
-        uv = tools / "uv"
-        uv.write_text("""#!/bin/sh
-set -eu
-echo "hidden installer output"
-touch "$HOME/ran-uv"
-if [ -f "$HOME/fail-uv" ]; then exit 1; fi
-if [ "$2" = venv ]; then
-    for env in "$@"; do :; done
-    mkdir -p "$env/bin"
-    ln -s "$(command -v python3)" "$env/bin/python"
-fi
-""")
-        for tool in (python, uv):
-            tool.chmod(0o700)
-        self.shell.update(PATH=str(tools) + os.pathsep + self.shell["PATH"], TERM="xterm-256color",
-                          TMPDIR=str(self.root), UV_OFFLINE="1", UV_PYTHON_DOWNLOADS="never")
-        permission = "Allow a temporary download and installation? [y/N] "
+        for name in ("make", "git", "sh", "cat", "dirname", "tr", "uname", "sha256sum", "shasum"):
+            if exe := shutil.which(name):
+                (tools / name).symlink_to(exe)
+        self.shell.update(PATH=str(tools), TERM="xterm-256color", TMPDIR=str(self.root))
+        self.call("git", "init", "-q")
+        for name in ("setup-dev.sh", "setup_dev.py"):
+            (self.root / "bin" / name).unlink()
+        log = self.setup_terminal([("Skip this service", "q")])
+        self.assertIn("OpenWagon Setup", log)
+        self.assertIn("1/7", log)
+        self.assertIn("Complete!", log)
+        self.assertNotIn("download", log.lower())
+        self.assertNotIn("Preparing Rich", log)
+        self.call("make", "setup-check")
+        self.assertIn("Preview only", self.call("make", "setup-reset", "PREVIEW=1"))
+        self.assertFalse(list(self.root.glob("_MEI*")))
+
+    def test_binary_checks_block_incomplete_damaged_and_stale_checkouts_before_writes(self):
+        binary = self.root / self.native
+        manifest = self.root / f"{self.native}.sha256"
+        before = self.snapshot()
+        self.call("make", "require-setup-binary")
+        for path in (binary, manifest, self.root / "bin/setup_google.py", self.root / "requirements.txt"):
+            initial = path.read_bytes()
+            path.write_bytes(initial + b"changed")
+            self.call("make", "setup", fail=True)
+            path.write_bytes(initial)
+        binary.chmod(0o600)
+        self.call("make", "setup", fail=True)
+        binary.unlink()
+        self.call("make", "setup", fail=True)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_developer_commands_run_without_a_binary_and_refuse_production(self):
+        (self.root / self.native).unlink()
+        self.shell["NO_COLOR"] = "1"
         finish = ("Configure Google Maps? > ", "q\n")
-        self.setup_terminal([(permission, "\n"), finish])
-        self.assertFalse((self.root / "ran-uv").exists())
-        log = self.setup_terminal([(permission, "y\n"), finish])
-        self.assertIn("Preparing Rich, Textual and Typer", log)
-        self.assertEqual(log.splitlines().count("OpenWagon Setup"), 1)
-        self.assertNotIn("hidden installer output", log)
-        self.assertTrue((self.root / "ran-uv").exists())
-        self.assertFalse(list(self.root.glob("waygon-setup.*")))
-        (self.root / "fail-uv").touch()
-        self.setup_terminal([(permission, "y\n")], fail=True)
-        self.assertFalse(list(self.root.glob("waygon-setup.*")))
-        self.assertTrue(python.is_file() and uv.is_file())
+        for cmd in (("make", "setup-dev"), (sys.executable, "-B", "bin/setup.py")):
+            log = self.setup_terminal([finish], command=cmd)
+            self.assertIn("OpenWagon Setup - Complete!", log)
+        self.call("make", "setup-dev", "ONLY=maps", "FROM_ENV=1", extra=MAPS)
+        self.assertEqual(config.ServiceEnv(self.settings).values, MAPS)
+        (self.env / ".env.production").touch()
+        before = self.snapshot()
+        self.call("make", "setup-dev", fail=True)
+        self.cli(fail=True)
+        self.assertEqual(self.snapshot(), before)
 
     def test_make_flags_and_noninteractive_import_guards(self):
         self.call("make", "setup", "PROVISION=1", "ONLY=maps", fail=True)

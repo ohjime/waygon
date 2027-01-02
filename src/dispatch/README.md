@@ -1,6 +1,6 @@
 # Waygon Dispatch
 
-Run `make server` and open [Dispatch](http://127.0.0.1:8190/). Use `dispatch` at the local Keycloak page. The private local password is in `~/.local/share/waygon/local/dispatch.txt`. For live editing run `make dispatch run=dev` and use [Vite](http://127.0.0.1:5173/). Use the exact loopback host for cookies and callbacks.
+Run `make server` and open [Dispatch](http://127.0.0.1:8190/). Use `dispatch` at the local Keycloak page. The private local password is in `env/accounts/local/dispatch.txt`. For live editing run `make dispatch run=dev` and use [Vite](http://127.0.0.1:5173/). Use the exact loopback host for cookies and callbacks.
 
 [App](src/app/README.md) confirms the session with Go and renders the [Rides board](src/features/rides/README.md) for **Dispatcher Admin**. Use **New Booking** on the left to save a guest ride. Select a table row to open its Reservation on the right. A change made by Driver appears after the next live refresh. **Log out** ends the web session. The [API playground](src/examples/README.md) is available locally at `/#/examples` after login. Production has no playground route or example endpoints.
 

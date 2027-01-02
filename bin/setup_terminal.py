@@ -163,15 +163,3 @@ class LiveDisplay(SetupDisplay):
         if state in ("stopped", "failed"):
             for message in self.output:
                 self.line("   " + message, "dim")
-
-
-if __name__ == "__main__":
-    # The launcher probes the installed UI before offering a temporary environment.
-    from importlib.metadata import version
-
-    def release(name):
-        return tuple(int(part) for part in version(name).split(".")[:3])
-
-    if not (release("rich") >= (13, 7, 0) and (8, 2, 8) <= release("textual") < (9,)
-            and release("typer") >= (0, 16, 0)):
-        raise SystemExit(1)
