@@ -139,6 +139,7 @@ def validate_sender(raw):
         raise ConfigError("OpenSSL is required to verify the FCM sender.") from None
     if check.returncode:
         raise ValueError
+    return account
 
 
 def validate(provider, data, *, partial=False):

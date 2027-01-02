@@ -6,6 +6,7 @@ import re
 import select
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.parse import parse_qsl, urlsplit
@@ -34,7 +35,10 @@ def cloud(project, *args, profile=None):
         raise ConfigError("Check the Google Cloud CLI installation and sign-in before retrying.") from None
     if result.returncode:
         raise ConfigError("Google Cloud could not complete the request. Check project permissions, billing and policies.")
-    return json.loads(result.stdout or "null")
+    try:
+        return json.loads(result.stdout or "null")
+    except ValueError:
+        raise ConfigError("Google Cloud returned an unreadable response. Check the project before retrying.") from None
 
 
 def challenge(stream):
@@ -66,7 +70,28 @@ def challenge(stream):
 
 
 def sign_in(ui, profile):
-    ui.confirm("Sign in to Google for this setup? The temporary profile will be removed when setup ends.")
+    ui.note("Use an approved operator account. Waygon never saves this login for the server.")
+    ui.note("This run shares one login across Maps, push and rechecks. Restarting may require sign-in.")
+    ui.note("Over SSH, open Google's link on a trusted device and enter the code here only.")
+    ui.note("Google may request broad Cloud SDK access as you, across projects.")
+    choices = [("n", "No · skip this service"), ("y", "Yes · use a link and a hidden code")]
+    if (not any(os.environ.get(key) for key in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"))
+            and os.geteuid() != 0 and (sys.platform == "darwin" or os.environ.get("DISPLAY"))):
+        choices.insert(1, ("b", "Open a browser on this computer · automatic return"))
+    action = ui.choose("Sign in to Google? The temporary profile will be removed when setup ends.", choices)
+    if action == "n":
+        raise SkipStep("Google sign-in skipped")
+    if action == "b":
+        ui.note("Approve Google Cloud CLI in this computer's browser. Waiting for Google…")
+        try:
+            login = subprocess.run(["gcloud", "auth", "login", "--launch-browser"],
+                                   env=environment(profile), stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+            if not login.returncode:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        ui.note("The browser did not complete sign-in.")
+        ui.confirm("Try a Google sign-in link and hidden code instead?")
     ui.note("Requesting a Google sign-in link for this terminal")
     try:
         with subprocess.Popen(["gcloud", "auth", "login", "--no-launch-browser"],
@@ -74,7 +99,7 @@ def sign_in(ui, profile):
                               stderr=subprocess.STDOUT, start_new_session=True) as login:
             try:
                 url, code = challenge(login.stdout)
-                ui.note("Open the sign-in link and authorize the account for this project.")
+                ui.note("Open Google's link on a trusted device. Keep the reply out of chat and shell commands.")
                 ui.authorize(url, code)
                 reply = None if code else ui.ask("Authorization code from Google", secret=True)
                 if reply and not re.fullmatch(r"[!-~]{1,4096}", reply):
@@ -122,9 +147,18 @@ class GoogleSession:
         if not self.run(None, "auth", "list", "--filter=status:ACTIVE"):
             if not self.temporary:
                 self.temporary = tempfile.TemporaryDirectory(prefix="waygon-google-")
-            sign_in(ui, self.temporary.name)
-            if not self.run(None, "auth", "list", "--filter=status:ACTIVE"):
-                raise ConfigError("Google sign-in did not select an active account.")
+            while True:
+                try:
+                    sign_in(ui, self.temporary.name)
+                    if self.run(None, "auth", "list", "--filter=status:ACTIVE"):
+                        break
+                    ui.note("Google sign-in did not select an active account.")
+                except SkipStep:
+                    raise
+                except ConfigError as error:
+                    ui.note(str(error))
+                if ui.choose("Google sign-in incomplete", (("s", "Skip this service"), ("r", "Try again"))) != "r":
+                    raise SkipStep("Google sign-in incomplete")
         ui.note("Using the signed-in Google account for project access")
         if provider == "firebase":
             ui.note("Select the existing Firebase project used by the Driver app.")
@@ -132,10 +166,15 @@ class GoogleSession:
             ui.note("Check that billing is linked to your Maps project. Setup never changes billing.")
         while True:
             project = ui.ask("Existing Google Cloud project ID").strip()
-            if re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
-                break
-            ui.note("Enter the project ID shown in Google Cloud project settings.")
-        ui.note("Verifying Google authentication and access to the selected project")
-        if self.run(project, "projects", "describe", project).get("projectId") != project:
-            raise ConfigError("Google returned a different project. Check the project ID.")
-        return project
+            if not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", project):
+                ui.note("Enter the project ID shown in Google Cloud project settings.")
+                continue
+            ui.note("Verifying Google authentication and access to the selected project")
+            try:
+                info = self.run(project, "projects", "describe", project)
+            except ConfigError:
+                ui.note("Check the project ID and your access. Try again here or leave blank to skip.")
+                continue
+            if info.get("projectId") != project:
+                raise ConfigError("Google returned a different project. Check the project ID.")
+            return project

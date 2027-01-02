@@ -70,7 +70,7 @@ class CliStep(unittest.TestCase):
     def test_install_and_reuse_without_global_path_or_profile_changes(self):
         self.archive(sdk_archive())
         for selected in (None, "maps", "push", "google"):
-            with clis.check_clis(self.ui, selected):
+            with clis.check_clis(self.ui, selected, provision=True):
                 self.assertEqual(shutil.which("gcloud"), str(self.sdk / "bin/gcloud"))
                 self.assertEqual(os.environ["HOME"], str(self.root))
             self.assertEqual(os.environ["PATH"], str(self.bin))
@@ -194,10 +194,10 @@ class CliStep(unittest.TestCase):
         openssl.chmod(0o700)
         with patch.object(clis.sys, "platform", "darwin"), patch.object(os, "geteuid", return_value=1000), \
                 patch.object(clis, "run", wraps=clis.run) as run, patch.object(clis, "google_cli"):
-            with self.assertRaisesRegex(ConfigError, "Check Homebrew"), clis.check_clis(self.ui, "push"):
+            with self.assertRaisesRegex(ConfigError, "Check Homebrew"), clis.check_clis(self.ui, "push", provision=True):
                 self.fail("wizard entered after a failed install")
             brew.write_text('#!/bin/sh\ntest "$*" = "install openssl@3" && test "$HOMEBREW_NO_AUTO_UPDATE" = 1\n')
-            with clis.check_clis(self.ui, "push"):
+            with clis.check_clis(self.ui, "push", provision=True):
                 self.assertEqual(shutil.which("openssl"), str(openssl))
         self.assertEqual(run.call_args_list[0].args, ("brew", "install", "openssl@3"))
         self.assertEqual(os.environ["PATH"], str(self.bin))
@@ -205,7 +205,7 @@ class CliStep(unittest.TestCase):
     def test_unsupported_platforms_and_insecure_downloads_do_not_publish_an_sdk(self):
         self.archive(sdk_archive())
         self.open.return_value.geturl = lambda: "http://example.test/redirect"
-        with self.assertRaisesRegex(ConfigError, "Unexpected download response"), clis.check_clis(self.ui, "push"):
+        with self.assertRaisesRegex(ConfigError, "Unexpected download response"), clis.check_clis(self.ui, "push", provision=True):
             self.fail("wizard entered")
         self.assertFalse(self.sdk.exists())
         with patch.object(os, "uname", return_value=SimpleNamespace(machine="unknown")), \

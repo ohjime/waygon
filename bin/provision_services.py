@@ -4,13 +4,12 @@ import base64
 import hashlib
 import http.client
 import json
-from pathlib import Path
 import re
-import tempfile
 from urllib.parse import urlencode
 
-from service_config import ConfigError, FIELDS, read_private, unique, write_private
+from service_config import ConfigError, FIELDS, write_private
 from setup_display import SetupDisplay
+from setup_firebase import FirebaseSetup
 from setup_google import GoogleSession, cloud
 
 
@@ -209,37 +208,7 @@ def maps_key(project, origin, *, ui=None, run=None):
 
 
 def firebase_sender(project, *, ui=None, run=None):
-    run = run or cloud
-    ui = ui or SetupDisplay()
-    name = "waygon-fcm"
-    email = f"{name}@{project}.iam.gserviceaccount.com"
-    ui.note("Preparing a dedicated Cloud Messaging sender for the Driver app")
-    ui.confirm(f"Enable FCM in {project}, grant its FCM API Admin role to {email} and create a sender key?")
-    ui.note("Enabling Identity and Access Management and Firebase Cloud Messaging")
-    run(project, "services", "enable", "iam.googleapis.com", "fcm.googleapis.com")
-    group = ("iam", "service-accounts")
-    ui.note("Looking for the dedicated Driver push service account")
-    accounts = run(project, *group, "list")
-    if any(account["email"] == email for account in accounts):
-        ui.note("Checking for an existing sender key to avoid rotating it")
-        if run(project, *group, "keys", "list", "--iam-account=" + email, "--managed-by=user"):
-            raise ConfigError("The sender already has a key. Import its private file using make setup ONLY=push.")
-        ui.confirm(f"Have you verified {email} is dedicated to Waygon push and has no unrelated privileges?")
-    else:
-        ui.note("Creating a dedicated Firebase sender identity")
-        run(project, *group, "create", name, "--display-name=Waygon Driver push")
-    ui.note("Granting the sender the Firebase Cloud Messaging API Admin role")
-    run(project, "projects", "add-iam-policy-binding", project, "--member=serviceAccount:" + email,
-          "--condition=None", "--role=roles/firebasecloudmessaging.admin")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "sender.json"
-        ui.note("Creating a private sender key in temporary storage")
-        run(project, *group, "keys", "create", str(path), "--iam-account=" + email)
-        ui.note("Verifying the Firebase project and sender identity before removing the temporary file")
-        account = json.loads(read_private(path), object_pairs_hook=unique)
-        if account["project_id"] != project or account["client_email"] != email:
-            raise ConfigError("The Google sender did not match the selected project.")
-        return {"account": json.dumps(account, separators=(",", ":"))}
+    return FirebaseSetup(project, ui or SetupDisplay(), run or cloud).configure()
 
 
 def provision(provider, directory, origin, production, *, ui=None, google=None):

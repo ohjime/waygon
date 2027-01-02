@@ -173,7 +173,7 @@ def google_cli(ui, stack):
 
 
 @contextmanager
-def check_clis(ui, only):
+def check_clis(ui, only, *, provision=False):
     """A separate, unnumbered phase before core settings or any service prompt."""
     ui.start("Checking CLIs")
     with ExitStack() as stack:
@@ -187,7 +187,7 @@ def check_clis(ui, only):
             tools.append("openssl")
         system_tools(ui, tools)
         keep_private(ROOT)
-        if only in (None, "google", "maps", "push"):
+        if only in (None, "google", "maps") or (only == "push" and provision):
             google_cli(ui, stack)
         ui.end(title="CLIs found.")
         yield

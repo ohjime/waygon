@@ -37,6 +37,8 @@ make server
 
 Run `make setup` from the repository root. **OpenWagon Setup** first [checks the required CLIs](SETUP.md#checking-clis) and installs missing tools. It reuses an existing Google Cloud CLI or installs a verified copy in `env/tools/`. It then prepares the database, session and Keycloak credentials once and walks through each optional service. Press Enter to skip a service or choose **Finish setup** to leave the rest unchanged. Use `make setup ONLY=maps` to configure one service and `make setup-check` to check saved settings offline.
 
+For [Firebase Driver push](SETUP.md#firebase-driver-push), `make setup ONLY=push PROVISION=1` checks Google and guides you through approval. It can prepare a separate sender if you cannot verify an existing one. Use `make setup ONLY=push` to import a trusted private JSON file without Google sign-in.
+
 On Linux x86_64 and Apple silicon, Make verifies and runs the checked-in setup executable. The wizard needs no installed Python or uv. Use `NO_COLOR=1 make setup` for basic prompts. Developers can run `make setup-dev` or `python3 bin/setup.py` from source. See the [setup guide](SETUP.md) for dependencies, provisioning and activation.
 
 Open [local Dispatch](http://127.0.0.1:8190/). Use the username `dispatch`. First startup writes random **local** passwords to `env/accounts/local/dispatch.txt` and `driver.txt`. Keep them outside Git. Enter the password on the Keycloak page. The Go application never receives it.

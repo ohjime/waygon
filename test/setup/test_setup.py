@@ -410,6 +410,127 @@ else:
                      "--no-launch-browser", "--project=", "get-key-string"):
             self.assertNotIn(item, log + self.summary.read_text())
 
+    def firebase_terminal(self, answers, *options, with_key=True):
+        # Only this disposable CLI runs. Any unlisted verb (including a write)
+        # is a failure, even if setup would have ignored the provider error.
+        self.gcloud.write_text("""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+profile = os.environ.get("CLOUDSDK_CONFIG")
+print("hidden SDK diagnostic", file=sys.stderr)
+if args == ["--version"]:
+    assert profile
+elif args[:2] == ["auth", "login"]:
+    assert profile and "--no-launch-browser" in args
+    print("https://accounts.google.com/o/oauth2/auth?state=synthetic", flush=True)
+    assert input() == "synthetic-reply"
+    Path("login").open("x").write(profile)
+    Path(profile, "login").touch()
+elif args[:2] == ["auth", "list"]:
+    print('[{"status":"ACTIVE"}]' if profile and Path(profile, "login").exists() else '[]')
+else:
+    assert profile == Path("login").read_text()
+    assert "--project=example-project" in args
+    if args[:2] == ["projects", "describe"]:
+        print('{"projectId":"example-project"}')
+    elif args[:2] == ["services", "list"]:
+        print('[{"name":"projects/123/services/iam.googleapis.com"},{"name":"projects/123/services/fcm.googleapis.com"}]')
+    elif args[:3] == ["iam", "service-accounts", "list"]:
+        print('[{"email":"waygon-fcm@example-project.iam.gserviceaccount.com"}]')
+    elif args[:4] == ["iam", "service-accounts", "keys", "list"]:
+        assert "--managed-by=user" in args
+        print(json.dumps([{"name":"projects/example-project/serviceAccounts/123/keys/" + "a"*40}]
+                         if Path("has-key").exists() else []))
+    elif args[:4] == ["iam", "service-accounts", "keys", "create"] and Path("reject-creation").exists():
+        with Path("key-attempts").open("a") as attempts:
+            print("attempt", file=attempts)
+        sys.exit(1)
+    elif args[:2] == ["projects", "get-iam-policy"]:
+        sys.exit(1)
+    else:
+        Path("unexpected-request").touch()
+        sys.exit(1)
+""")
+        if with_key:
+            (self.root / "has-key").touch()
+        self.shell["SSH_TTY"] = "synthetic"
+        self.shell["NO_COLOR"] = "1"
+        start = [] if options else [("Configure Google Maps? > ", "s\n"), ("Configure Firebase · Driver push? > ", "p\n")]
+        login = [("removed when setup ends. > ", "y\n"),
+                 ("Authorization code from Google (hidden) > ", "synthetic-reply\n"),
+                 ("Existing Google Cloud project ID > ", "example-project\n")]
+        log = self.setup_terminal(start + login + answers, *options)
+        self.assertFalse(Path((self.root / "login").read_text()).exists())
+        self.assertFalse((self.root / "unexpected-request").exists())
+        self.assertIn("OpenWagon Setup - Complete!", log)
+        self.assertIn("broad Cloud SDK access", log)
+        for text in ("hidden SDK diagnostic", "synthetic-reply", "a" * 40, "PRIVATE KEY"):
+            self.assertNotIn(text, log + self.summary.read_text())
+        return log
+
+    def test_existing_fcm_key_can_skip_just_push_and_reach_stripe(self):
+        log = self.firebase_terminal([("iam.gserviceaccount.com? > ", "\n"), ("Configure Stripe sandbox? > ", "q\n")])
+        self.assertIn("already has 1 user-managed key", log)
+        self.assertIn("Import this sender", log)
+        self.assertIn("Firebase · Driver push · Skipped", log)
+        self.assertIn("Stripe sandbox · Finished early", log)
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+        self.assertEqual(config.read_activation(self.switches), {})
+
+    def test_existing_fcm_key_can_recheck_and_import_in_same_login(self):
+        sender = self.root / "confidential sender.json"
+        private = subprocess.check_output(["openssl", "genpkey", "-algorithm", "RSA", "-pkeyopt",
+                                           "rsa_keygen_bits:2048"], stderr=subprocess.DEVNULL, text=True)
+        data = {"type": "service_account", "project_id": "example-project", "private_key": private,
+                "client_email": "waygon-fcm@example-project.iam.gserviceaccount.com", "private_key_id": "a" * 40,
+                "token_uri": "https://oauth2.googleapis.com/token"}
+        sender.write_text(json.dumps(data))
+        sender.chmod(0o600)
+        log = self.firebase_terminal([("iam.gserviceaccount.com? > ", "r\n"),
+                                      ("iam.gserviceaccount.com? > ", "i\n"),
+                                      ("no unrelated access? > ", "y\n"),
+                                      ("JSON file (hidden) > ", "bad-path\n"),
+                                      ("What next? > ", "i\n"),
+                                      ("JSON file (hidden) > ", str(sender) + "\n")], "ONLY=push", "PROVISION=1")
+        self.assertNotIn(str(sender), log + self.summary.read_text())
+        self.assertNotIn("bad-path", log)
+        self.assertIn("Firebase · Driver push · Saved", log)
+        self.assertEqual(config.read_activation(self.switches), {})
+        self.assertEqual(json.loads(config.ServiceEnv(self.settings).values["FIREBASE_SERVICE_ACCOUNT_JSON"]), data)
+        self.assertEqual(self.settings.stat().st_mode & 0o777, 0o600)
+        self.call("make", "setup-check", "ONLY=push")
+
+    def test_keyless_account_no_returns_to_choices_and_leaves_push_alone(self):
+        log = self.firebase_terminal([("iam.gserviceaccount.com? > ", "c\n"),
+                                      ("no unrelated access? > ", "n\n"),
+                                      ("iam.gserviceaccount.com? > ", "s\n")], "ONLY=push", "PROVISION=1", with_key=False)
+        self.assertIn("No or unsure", log)
+        self.assertNotIn("Declined", log)
+        self.assertIn("separate sender", log)
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+        self.call("make", "setup-check", "ONLY=push", fail=True)
+
+    def test_uncertain_key_creation_allows_continuing_without_a_write_retry(self):
+        (self.root / "reject-creation").touch()
+        log = self.firebase_terminal([("iam.gserviceaccount.com? > ", "c\n"),
+                                      ("no unrelated access? > ", "y\n"),
+                                      ("No new push credentials saved. What next? > ", "s\n"),
+                                      ("Configure Stripe sandbox? > ", "q\n")], with_key=False)
+        self.assertEqual((self.root / "key-attempts").read_text().splitlines(), ["attempt"])
+        self.assertIn("A key may have been created", log)
+        self.assertIn("Skipped · review Google before retrying", log)
+        self.assertIn("Stripe sandbox · Finished early", log)
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+        self.assertEqual(config.read_activation(self.switches), {})
+
+    def test_manual_push_import_never_runs_google_cli(self):
+        self.gcloud.write_text('#!/bin/sh\ntouch "$HOME/unexpected-request"\nexit 1\n')
+        log = self.setup_terminal([("JSON file (hidden) > ", "\n")], "ONLY=push")
+        self.assertIn("Offline checks cannot detect revoked keys", log)
+        self.assertFalse((self.root / "unexpected-request").exists())
+        self.assertEqual(config.ServiceEnv(self.settings).values, {})
+
     def test_native_wizard_needs_no_python_uv_or_installer(self):
         tools = self.root / "tools"
         tools.mkdir()

@@ -11,7 +11,7 @@ make server
 **OpenWagon Setup** checks the installation, then visits Google Maps, Firebase driver push, Stripe sandbox, Twilio SMS, Twilio SendGrid, Resend and SMTP in order. The production host also offers Stripe live. The heading tracks progress, for example **OpenWagon Setup - 2/7**. A green check replaces each completed step. Once the final checks pass, the heading reads **OpenWagon Setup - Complete!** The active step shows the latest four actions and links to the relevant dashboard. A dash marks a skipped service.
 
 - Use the arrow keys and Enter, or press the letter beside a choice. Press Enter on **Skip this service** or press Escape to move on. Choose **Finish setup** to skip all remaining services.
-- Choose **Use existing credentials** to enter private values locally. A blank field skips the whole service. **Set up with the provider** opens the [optional provisioning flow](#optional-vendor-provisioning). A provider change has its own confirmation.
+- Choose **Use existing credentials** to enter private values locally. A blank field skips the whole service. **Set up with the provider** opens the [optional provisioning flow](#optional-vendor-provisioning). For push, choose [**Set up with Google · guided**](#firebase-driver-push) or **Import a private JSON file offline**. A provider change has its own confirmation.
 - Each complete credential group is saved immediately. Ctrl+C stops the walkthrough. Rerun it to resume. Setup keeps existing credentials and service switches. Skipping does not undo a change already confirmed with a provider.
 - Use `make setup ONLY=maps` to go directly to one service. `make setup ONLY=google` covers both Maps and push. Run `make setup </dev/null` to prepare the core files without prompts, downloads or provider calls.
 
@@ -19,10 +19,10 @@ make server
 
 Interactive setup starts with **Checking CLIs**. The progress area shows each check, download, verification and installation. When all required tools can start, the step collapses to **✓ CLIs found.** The service counter starts with the first service.
 
-- A full run and `ONLY=maps`, `ONLY=push` or `ONLY=google` check for `gcloud` on your PATH, then in `env/tools/google-cloud-sdk/`. If missing, setup downloads a pinned [Google Cloud CLI archive](https://docs.cloud.google.com/sdk/docs/downloads-versioned-archives), checks SHA-256, and tests the executable with an empty temporary profile before installing it in that checkout. Subsequent runs reuse it. There is no shell profile change, sign-in or provider setup during this step.
+- A full run and `ONLY=maps`, `ONLY=push PROVISION=1` or `ONLY=google` check for `gcloud` on your PATH, then in `env/tools/google-cloud-sdk/`. If missing, setup downloads a pinned [Google Cloud CLI archive](https://docs.cloud.google.com/sdk/docs/downloads-versioned-archives), checks SHA-256, and tests the executable with an empty temporary profile before installing it in that checkout. Subsequent runs reuse it. There is no shell profile change, sign-in or provider setup during this step.
 - The Linux archive includes its Python runtime. If the checkout's macOS SDK cannot launch with the available interpreter, setup can use a verified [temporary Python runtime](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) for that session. It leaves existing installations intact.
 - Git protects private files in Git checkouts. OpenSSL validates Firebase sender keys. If either required command is missing, setup can install it through the host's existing package manager, using APT as root on Debian or Ubuntu, or Homebrew on macOS. These are host packages. Setup never invokes `sudo`. Without an available package manager or the necessary permissions, install the named tool and retry.
-- Stripe, Twilio SMS and Twilio SendGrid use HTTPS directly. Selecting only a non-Google service skips the Google download. Checks, resets, environment imports, noninteractive setup and deployments never invoke the CLI installer.
+- Stripe, Twilio SMS and Twilio SendGrid use HTTPS directly. Selecting only a non-Google service or importing a push file with `ONLY=push` skips the Google download. Checks, resets, environment imports, noninteractive setup and deployments never invoke the CLI installer.
 
 If verification fails, setup stops before creating credentials. Fix the reported problem and rerun `make setup`. The CLI cache stays out of Git, container images, service resets and private configuration backups.
 
@@ -113,7 +113,7 @@ Run `make setup` to enter fresh credentials and `make setup-check` to review the
 
 **Maps.** Restrict the [browser key](https://docs.cloud.google.com/sdk/gcloud/reference/services/api-keys/create) to the Dispatch origin and Maps JavaScript, Places API (New) and Routes. For the default local port the referrer is `http://127.0.0.1:8190/*`. Use the actual port if changed. Check restrictions when changing origins. Only authenticated Dispatch users receive this client key when enabled. Set quotas separately.
 
-**Driver push.** Use a dedicated [FCM sender](https://firebase.google.com/docs/cloud-messaging/send/v1-api) for the Driver Firebase project. Setup imports the private service account JSON from a file with mode 0600 and checks its RSA key with OpenSSL. The [native build](src/driver/README.md#publish-a-driver-update) uses separate Firebase client files. Keep the sender key off the phone. Waygon stores photos in PostgreSQL. The Android release uses its own restricted Maps SDK key as described in the [Driver build instructions](src/driver/README.md#publish-a-driver-update).
+**[Driver push](#firebase-driver-push).** Use a dedicated [FCM sender](https://firebase.google.com/docs/cloud-messaging/send/v1-api) for the Driver Firebase project. Setup imports the private service account JSON from a file with mode 0600 and checks its RSA key with OpenSSL. The [native build](src/driver/README.md#publish-a-driver-update) uses separate Firebase client files. Keep the sender key off the phone. Waygon stores photos in PostgreSQL. The Android release uses its own restricted Maps SDK key as described in the [Driver build instructions](src/driver/README.md#publish-a-driver-update).
 
 **Stripe.** Use a restricted `rk_test_` key for development. Live credentials belong only on the production host. Waygon uses hosted Checkout in CAD and needs HTTPS for the Dispatch return URL. Review the [saved-card permissions](src/server/README.md#saved-cards-in-test-mode) for sandbox use. Register [Checkout webhooks](https://docs.stripe.com/api/webhook_endpoints/create) at `https://api.waygon.dev/api/hooks/stripe` in production. Use the matching mode, API version `2026-12-16.endive` and events `checkout.session.completed` and `checkout.session.expired`. For local forwarding use the local `/api/hooks/stripe` path and the forwarder's signing secret. Disabling new Checkout sessions keeps both configured verifiers available for pending orders.
 
@@ -123,13 +123,58 @@ Run `make setup` to enter fresh credentials and `make setup-check` to review the
 
 Choose **Set up with the provider** in the walkthrough, or go directly to a service with `make setup ONLY=maps PROVISION=1`. Check the account, project and origin at the prompts. This mode can make remote changes after confirmation. Progress describes the current action without printing provider responses, commands or private inputs.
 
-- **Google Cloud.** Use an existing project. Create accounts and manage billing in the linked Google Cloud console. After the [CLI check](#checking-clis), choosing provider setup checks the active account and project access. Without an active account it offers [browser sign-in](https://docs.cloud.google.com/sdk/gcloud/reference/auth/login) in a temporary profile shared by Maps and push. Follow the sign-in link and paste the browser’s reply only into the hidden prompt. Setup removes its temporary profile on exit.
-- **Maps and Firebase.** Maps enables the required APIs and creates or reuses an origin-restricted key. Driver push uses Google project access to enable Firebase Cloud Messaging, find or create the dedicated `waygon-fcm` sender, grant the [FCM API Admin role](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging) and create a private key. If the sender already has a key, import the private file with `make setup ONLY=push`. Keycloak remains responsible for Waygon sign-ins.
+- **Google Cloud.** Maps and [Firebase Driver push](#firebase-driver-push) use an existing project. Maps enables the required APIs and creates or reuses an origin-restricted key. Manage billing separately. Keycloak handles Waygon sign-ins.
 - Stripe checks for an existing HTTPS endpoint and offers to create a missing one. Existing endpoints stay intact. Supply a separate temporary webhook management key.
 - Twilio can create a restricted sending key for an existing sender. Supply a provisioning key with permission to create keys.
 - SendGrid can request [domain authentication](https://www.twilio.com/docs/sendgrid/api-reference/domain-authentication/authenticate-a-domain). Add the records from the private `email-dns-records.txt` at your DNS provider and rerun after propagation if needed. Supply a separate domain management key.
 
 Setup keeps only runtime credentials. Revoke temporary management keys after use. If a request is interrupted, review the account before retrying. Setup does not buy numbers, change billing, send test messages or charge cards. For Resend and SMTP, supply existing credentials.
+
+### Firebase Driver push
+
+Run `make setup ONLY=push PROVISION=1` on the Waygon host or choose **Set up with Google · guided** in the full wizard. You handle Google consent, project selection and approval. Setup checks the project and senders and can create and save a private key without a manual download. Delivery stays off on a new installation. Existing activation switches stay unchanged.
+
+#### Google sign-in
+
+Setup uses an active Google Cloud CLI account if available. Otherwise it offers a temporary [Google Cloud CLI login](https://docs.cloud.google.com/sdk/gcloud/reference/auth/login). The Cloud SDK can request broad OAuth access as the operator, potentially across projects. Selecting a project directs setup commands there but does not narrow that consent. Use an approved operator account with limited access. Only the sender credential goes to Waygon's server.
+
+- **Over SSH**, open the sign-in link on a trusted device and paste Google's verification code only into the wizard's hidden prompt. Never put this code in chat or a shell command. On a local desktop you can choose a browser that returns directly to setup.
+- **Check again** reuses the current session. Correct a project ID or file path without restarting. Maps and push share the temporary profile. Setup removes it on exit, so a restart may require sign-in. Local cleanup and [revoking Google authorization](https://docs.cloud.google.com/sdk/docs/authenticate#revoke-credentials) are separate.
+- **Without Google sign-in**, run `make setup ONLY=push` with a verified, current private JSON file. This skips the Google CLI. Offline validation cannot detect deleted, disabled or expired keys or missing permissions.
+
+#### Choose a sender
+
+If the IAM API is off, setup asks separately before enabling it to inspect accounts. This change persists even if you later skip push. Review each plan before approval.
+
+| What setup finds | What to do |
+| --- | --- |
+| No Waygon sender | Review the plan for `waygon-fcm`. Setup can enable FCM, create the sender, grant a send-only role and save one private key. |
+| An existing user-managed key | [Verify the sender](#verify-an-existing-sender), then choose **Import this sender's private JSON file**. Setup checks the project, email and key ID against the current key list. Retry a bad path or go back. If FCM is off, enabling it needs separate approval. |
+| No user-managed keys | Never import JSON for a [deleted key](https://docs.cloud.google.com/iam/docs/keys-create-delete#deleting). After verifying the sender, choose **Have setup create a key for this sender**. Review what **Yes** authorizes. Setup preserves existing roles and rechecks for keys before creating one. |
+| No usable file or uncertain ownership | Choose **Set up a separate sender automatically**. Review the plan for `waygon-fcm-driver`. If both names exist you can review either. **Skip push and continue setup** preserves local credentials. **Check again** refreshes Google's results without restarting. |
+
+Google [supplies the private JSON only once](https://docs.cloud.google.com/iam/docs/keys-create-delete#creating). A key ID, browser key or Android `google-services.json` cannot replace it. For import, place a regular file with mode `0600` on the **setup host**. An SSH session on Waygon cannot read a Mac path. Use an approved secure transfer to a private location outside the checkout if necessary. Enter only the path at the hidden prompt.
+
+Setup never deletes or rotates keys. It will not add another key while any user-managed key is listed, including disabled or expired ones.
+
+If Google cannot confirm a change, choose **Skip push and continue setup** or stop to review the error. Approved changes may have taken effect. Check the enabled APIs, IAM grants and **IAM & Admin → Service Accounts → Keys** before retrying. Setup never automatically repeats a failed write. If policy blocks new keys, ask the IAM administrator about an approved credential path. Leave organization policy intact.
+
+For a new account, setup looks for the project role ID `waygonFcmSender` or title **Waygon FCM Sender** and verifies it grants only [`cloudmessaging.messages.create`](https://docs.cloud.google.com/iam/docs/custom-roles-permissions-support). If missing, the plan includes creating this custom role. Setup never grants the broader [FCM API Admin role](https://docs.cloud.google.com/iam/docs/roles-permissions/firebasecloudmessaging).
+
+#### Verify an existing sender
+
+Choose **How to verify access and usage**. The account name and key count cannot tell you who uses it. Have the responsible owner confirm both checks.
+
+1. **Review permissions.** Find the exact service account email in IAM. Driver needs only `cloudmessaging.messages.create` in the Driver project. The wizard checks direct project grants when available and blocks reuse with a direct Owner or Editor grant. In [Policy Analyzer](https://docs.cloud.google.com/policy-intelligence/docs/analyze-iam-policies), choose **Create custom query**, select the scope and use **Principal** with that email. Leave role and permission filters empty so other grants stay visible. Expand roles, run the query and check for incomplete results.
+2. **Verify use.** Ask workload owners to check deployments, scheduled jobs, CI, attached identities and secret references for this email. Review [recent activity](https://docs.cloud.google.com/iam/docs/service-account-monitoring). The wizard links to Logs Explorer with the sender prefilled. To search manually, replace `SENDER_EMAIL` in `protoPayload.authenticationInfo.principalEmail="SENDER_EMAIL"`. Check services, methods and callers over a period that covers infrequent jobs. Missing logs do not establish exclusive use.
+
+**If organization analysis is denied**, a project-only result leaves wider access unresolved. The sender needs no Cloud Asset permissions. Send the account email and project ID to an authorized IAM administrator with this request.
+
+> Please check inherited, group, resource and cross-project grants for this service account. Does it have any access beyond sending FCM messages in the Driver project? Who can impersonate it or use it for other workloads? Please flag any gaps in what you can check.
+
+If either check remains incomplete, **No or unsure** returns to sender options. Choose a separate sender with approval or skip push.
+
+After saving, `make setup-check ONLY=push` verifies local configuration. If an old credential is already saved, review it before adding `REPLACE=1` to the setup command. That replaces only the selected local group and keeps its activation switch. [Activation and applying changes](#configure-and-activate-a-service) are separate decisions.
 
 ## Running without the wizard and upgrading
 

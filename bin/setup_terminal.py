@@ -119,7 +119,9 @@ class LiveDisplay(SetupDisplay):
         rows = [self.header, *self.history]
         rows.append(Text.assemble(("› ", "cyan"), title) if waiting else Spinner("dots", title, style="cyan"))
         for message in self.output:
-            rows.append(Text("   " + message, style="dim", overflow="ellipsis", no_wrap=True))
+            # The operator must be able to read the full guidance before deciding.
+            rows.append(Text("   " + message, style="dim", overflow="fold" if waiting else "ellipsis",
+                             no_wrap=not waiting))
         if self.links:
             links = Text("   ")
             links.append_text(Text("   ").join(link(label + " ↗", url) for label, url in self.links))

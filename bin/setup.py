@@ -5,7 +5,6 @@ import argparse
 from contextlib import closing, nullcontext
 import json
 import os
-from pathlib import Path
 import re
 import socket
 import sys
@@ -17,6 +16,7 @@ from provision_services import STRIPE_EVENTS, STRIPE_WEBHOOK_PATH, STRIPE_WEBHOO
 from reset_services import reset
 from setup_clis import check_clis
 from setup_display import SetupDisplay, SkipStep, display
+from setup_firebase import credentials, import_sender, sender_file
 from setup_google import GoogleSession
 from setup_env import ROOT, initialize, read_settings
 
@@ -60,8 +60,10 @@ def guidance(ui, provider, origin, production):
                      ("Billing", "https://console.cloud.google.com/billing"),
                      ("API keys", "https://console.cloud.google.com/apis/credentials"))
     elif provider == "firebase":
-        ui.note("Use the Driver app’s Firebase project for Cloud Messaging.")
-        ui.note("The server needs a dedicated sender. The phone uses its own client settings.")
+        ui.note("Use the Driver app’s Firebase project. Push activation stays unchanged.")
+        ui.note("Guided setup checks senders and can create and save a key for you.")
+        ui.note("You sign in if needed, choose the project and approve Google changes.")
+        ui.note("Reusing a sender requires its owner to verify access and usage.")
         ui.resources(("Firebase console", "https://console.firebase.google.com/"))
     elif provider.startswith("stripe"):
         mode = "live" if provider == "stripe-live" else "test"
@@ -88,15 +90,10 @@ def guidance(ui, provider, origin, production):
         ui.note("Use a TLS relay on port 465 or STARTTLS on port 587.")
 
 
-def firebase_data(path):
-    try:
-        raw = read_private(Path(path).expanduser())
-        return json.dumps(json.loads(raw, object_pairs_hook=unique), separators=(",", ":"))
-    except (OSError, ValueError, ConfigError, RuntimeError):
-        raise ConfigError("Check the Firebase sender JSON file and its private permissions.") from None
-
-
 def collect(provider, from_env, ui=None):
+    if provider == "firebase" and not from_env:
+        ui.note("Use a verified push-only sender. Offline checks cannot detect revoked keys.")
+        return import_sender(ui)
     data = {}
     for name, field in FIELDS[provider].items():
         if from_env:
@@ -105,17 +102,12 @@ def collect(provider, from_env, ui=None):
                 if value:
                     value = json.dumps(json.loads(value, object_pairs_hook=unique), separators=(",", ":"))
                 elif field.env not in os.environ and os.environ.get("GOOGLE_APPLICATION_CREDENTIALS"):
-                    value = firebase_data(os.environ["GOOGLE_APPLICATION_CREDENTIALS"])
-        elif provider == "firebase":
-            path = ui.ask("Path to the private Firebase sender JSON file").strip()
-            ui.note("Checking private file permissions and reading the sender identity")
-            value = firebase_data(path)
+                    return credentials(sender_file(os.environ["GOOGLE_APPLICATION_CREDENTIALS"]))
         else:
             value = hidden(field, ui=ui)
         data[name] = value
     if ui:
-        ui.note("Checking the project, sender address and private signing key" if provider == "firebase"
-                else f"Checking the {LABELS[provider]} credential formats")
+        ui.note(f"Checking the {LABELS[provider]} credential formats")
     try:
         validate(provider, data)
     except ValueError:
@@ -160,9 +152,10 @@ def report(env, active, origin, production, only=None, *, require_selected=True)
 def service_action(ui, provider, args, origin):
     if args.only:
         return "p" if args.provision else "y"
-    choices = [("s", "Skip this service"), ("y", "Use existing credentials")]
+    manual = "Import a private JSON file offline" if provider == "firebase" else "Use existing credentials"
+    choices = [("s", "Skip this service"), ("y", manual)]
     if provider not in {"resend", "smtp"} and (not provider.startswith("stripe") or origin.startswith("https://")):
-        choices.append(("p", "Set up with the provider"))
+        choices.append(("p", "Set up with Google · guided" if provider == "firebase" else "Set up with the provider"))
     choices.append(("q", "Finish setup"))
     return ui.choose(f"Configure {LABELS[provider]}?", choices)
 
@@ -202,7 +195,8 @@ def setup(args, directory, production, env, active, origin, ui=None, google=None
         else:
             if known is not None and not args.replace:
                 if valid(provider, known):
-                    ui.end(detail="Already configured")
+                    ui.end(detail="Already configured · checked offline only" if provider == "firebase"
+                           else "Already configured")
                 else:
                     name = next(name for name, value in SERVICES.items() if value == provider)
                     ui.note(f"Replace incomplete settings with make setup ONLY={name} REPLACE=1")
@@ -307,8 +301,8 @@ def main():
     if args.command == "setup" and not interactive:
         print(SetupDisplay.heading)
     with (display() if interactive else nullcontext()) as ui, \
-            installation(write, create=args.command != "reset",
-                         prerequisites=check_clis(ui, args.only) if ui else None) as (directory, production):
+            installation(write, create=args.command != "reset", prerequisites=(
+                check_clis(ui, args.only, provision=args.provision) if ui else None)) as (directory, production):
         if ui:
             ui.start("Production settings" if production else "Local settings")
             ui.note("Checking the installation and private directories")

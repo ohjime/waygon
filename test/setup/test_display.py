@@ -1,6 +1,7 @@
 """No real browser, Cloud account, network or credentials are used in these checks."""
 from contextlib import closing
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -28,12 +29,14 @@ class ScriptedDisplay(SetupDisplay):
         self.answers = iter(answers)
         self.lines = []
         self.questions = []
+        self.choices = []
 
     def line(self, message, style=""):
         self.lines.append(message)
 
     def _read(self, label, *, secret=False, choices=()):
         self.questions.append((label, secret))
+        self.choices.append(dict(choices))
         return next(self.answers)
 
 
@@ -62,6 +65,12 @@ class Progress(unittest.TestCase):
         with self.assertRaises(SkipStep):
             ui.confirm("Create a domain?")
         self.assertEqual(len(ui.questions), 2)
+
+    def test_explanatory_choices_accept_full_yes_and_no_in_basic_terminals(self):
+        ui = ScriptedDisplay("no", "YES")
+        choices = (("n", "No or unsure · back"), ("y", "Yes, verified · create one key"))
+        self.assertEqual(ui.choose("Verified?", choices), "n")
+        self.assertEqual(ui.choose("Verified?", choices), "y")
 
     def test_challenges_only_accept_official_links_and_public_device_codes(self):
         for message, expected in [
@@ -134,6 +143,71 @@ class Progress(unittest.TestCase):
                     login.kill.assert_called_once()
                 self.assertNotIn("do not display", str(ui.lines))
                 self.assertIsNone(ui.authorization)
+
+    def test_remote_sign_in_explains_access_without_opening_a_browser(self):
+        ui = ScriptedDisplay("")
+        ui.start("Google")
+        with patch.dict(os.environ, {"SSH_CONNECTION": "remote", "DISPLAY": "synthetic"}), \
+                patch.object(google.subprocess, "Popen", side_effect=AssertionError("unexpected sign-in")), \
+                self.assertRaises(SkipStep):
+            google.sign_in(ui, "/temporary/profile")
+        self.assertNotIn("b", ui.choices[0])
+        for text in ("broad Cloud SDK", "across projects", "one login", "code here only"):
+            self.assertIn(text, str(ui.lines))
+
+    def test_local_browser_is_explicit_and_a_failed_attempt_offers_code_without_leaking_output(self):
+        for status in (0, 1):
+            ui = ScriptedDisplay("b", "n")
+            ui.start("Google")
+            with patch.dict(os.environ, {}, clear=True), patch.object(sys, "platform", "darwin"), \
+                    patch.object(os, "geteuid", return_value=501), patch.object(google.subprocess, "run") as run, \
+                    patch.object(google.subprocess, "Popen", side_effect=AssertionError("unexpected login")):
+                run.return_value.returncode = status
+                run.return_value.stderr = b"private diagnostics"
+                if status:
+                    with self.assertRaises(SkipStep):
+                        google.sign_in(ui, "/temporary/profile")
+                    self.assertIn("hidden code instead", ui.questions[-1][0])
+                else:
+                    google.sign_in(ui, "/temporary/profile")
+                    self.assertEqual(len(ui.questions), 1)
+                self.assertEqual(run.call_args.args[0], ["gcloud", "auth", "login", "--launch-browser"])
+                self.assertEqual(run.call_args.kwargs["env"]["CLOUDSDK_CONFIG"], "/temporary/profile")
+                self.assertNotIn("private diagnostics", str(ui.lines))
+
+    def test_project_access_error_can_be_corrected_without_another_login(self):
+        ui = ScriptedDisplay("wrong-project", "example-project")
+        ui.start("Firebase")
+        replies = [[{"status": "ACTIVE"}], ConfigError("private diagnostic"), {"projectId": "example-project"}]
+        with patch.object(google.shutil, "which", return_value="fake"), \
+                patch.object(google, "cloud", side_effect=replies), patch.object(google, "sign_in") as sign_in, \
+                closing(google.GoogleSession()) as session:
+            self.assertEqual(session.project(ui, "firebase"), "example-project")
+            sign_in.assert_not_called()
+        self.assertNotIn("private diagnostic", str(ui.lines))
+
+    def test_interrupted_login_can_retry_in_the_same_disposable_profile(self):
+        ui = ScriptedDisplay("r", "example-project")
+        ui.start("Firebase")
+        replies = [[], [{"status": "ACTIVE"}], {"projectId": "example-project"}]
+        with patch.object(google.shutil, "which", return_value="fake"), \
+                patch.object(google, "cloud", side_effect=replies), \
+                patch.object(google, "sign_in", side_effect=[ConfigError("Login incomplete"), None]) as login, \
+                closing(google.GoogleSession()) as session:
+            self.assertEqual(session.project(ui, "firebase"), "example-project")
+            self.assertEqual(login.call_count, 2)
+            self.assertEqual(login.call_args_list[0], login.call_args_list[1])
+            profile = Path(login.call_args.args[1])
+            self.assertTrue(profile.is_dir())
+        self.assertFalse(profile.exists())
+
+    def test_unreadable_google_response_does_not_print_provider_output(self):
+        with patch.object(google.subprocess, "run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"private-diagnostic"
+            with self.assertRaisesRegex(ConfigError, "unreadable") as caught:
+                google.cloud("example-project", "services", "list")
+        self.assertNotIn("private-diagnostic", str(caught.exception))
 
 
 @unittest.skipUnless(LiveDisplay, "Requires Waygon's terminal packages")
@@ -221,3 +295,23 @@ class Terminal(unittest.IsolatedAsyncioTestCase):
             self.assertGreaterEqual(region.y, 0)
             self.assertLessEqual(region.bottom, 12)
             await pilot.press("escape")
+
+    async def test_sender_warning_stays_with_the_choices_on_a_narrow_ssh_terminal(self):
+        from setup_firebase import FirebaseSetup
+        self.ui.show_heading("2/8")
+        self.ui.history.extend([self.ui.header] * 3)
+        email = "waygon-fcm@example-project.iam.gserviceaccount.com"
+        key = {"name": "projects/example-project/serviceAccounts/123/keys/sample"}
+        with patch.object(self.ui, "update"), patch.object(self.ui, "choose", return_value="s") as choose:
+            flow = FirebaseSetup("example-project", self.ui, lambda *args: [key])
+            with self.assertRaises(SkipStep):
+                flow.existing(email, "other", {email: {}}, True)
+        label, choices = choose.call_args.args
+        self.assertIn("already has 1 user-managed key", label)
+        prompt = Question(self.ui.render(waiting=True), label, choices=choices)
+        async with prompt.run_test(size=(56, 17)) as pilot:
+            await pilot.pause()
+            self.assertGreaterEqual(prompt.query_one("#question").region.y, 1)
+            self.assertLessEqual(prompt.query_one(OptionList).region.bottom, 17)
+            await pilot.press("enter")
+        self.assertEqual(prompt.return_value, "s")

@@ -127,7 +127,9 @@ class SetupDisplay:
             if not value:
                 return choices[0][0]
             for key, name in choices:
-                if value in (key, name.lower()):
+                # Explanatory options such as "No or unsure · back" still accept "no".
+                if (value in (key, name.lower()) or
+                        value in ("yes", "no") and key == value[0] and name.lower().startswith(value)):
                     return key
             self.note("Choose one of the highlighted letters or press Enter for the first option.")
 

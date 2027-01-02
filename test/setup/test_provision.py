@@ -144,19 +144,12 @@ class Provision(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 provision.maps_key(project, self.origin)
 
-    def test_no_unrequested_cloud_changes_or_key_rotation(self):
+    def test_no_unrequested_maps_changes(self):
         project = "sample-project"
         with patch("builtins.input", return_value=""), patch.object(provision, "cloud") as cloud:
             with self.assertRaises(ConfigError):
                 provision.maps_key(project, self.origin)
             cloud.assert_not_called()
-        accounts = [{"email": "waygon-fcm@sample-project.iam.gserviceaccount.com"}]
-        with patch.object(provision, "cloud", side_effect=[None, accounts, [{"name": "existing"}]]) as cloud, \
-                patch("builtins.input", return_value="yes"):
-            with self.assertRaises(ConfigError):
-                provision.firebase_sender(project)
-            self.assertEqual(cloud.call_count, 3)
-            self.assertIn("--managed-by=user", cloud.call_args.args)
 
     def test_declining_a_provider_change_never_makes_a_write_request(self):
         for provider, values, response in [
@@ -171,40 +164,6 @@ class Provision(unittest.TestCase):
             self.assertEqual(send.call_count, 0 if provider == "twilio" else 1)
             for call in send.call_args_list:
                 self.assertFalse({"body", "form"} & call.kwargs.keys())
-
-    def test_fcm_provisioning_uses_a_dedicated_sender(self):
-        project = "sample-project"
-        email = "waygon-fcm@" + project + ".iam.gserviceaccount.com"
-        account = {"project_id": project, "client_email": email}
-        paths = []
-
-        def fake_cloud(name, *args):
-            self.assertEqual(name, project)
-            if args[-1] == "list":
-                return []
-            if args[:4] == ("iam", "service-accounts", "keys", "create"):
-                paths.append(Path(args[4]))
-                self.assertIn("--iam-account=" + email, args)
-                paths[0].write_text(json.dumps(account))
-                paths[0].chmod(0o600)
-
-        with patch.object(provision, "cloud", side_effect=fake_cloud) as cloud, \
-                patch("builtins.input", return_value="yes"):
-            result = provision.firebase_sender(project, ui=self.ui)
-        notes = str(self.ui.note.call_args_list)
-        self.assertIn("Enabling Identity", notes)
-        self.assertIn("Creating a dedicated Firebase sender", notes)
-        self.assertIn("Granting the sender", notes)
-        self.assertIn("Creating a private sender key", notes)
-        self.assertIn("Verifying the Firebase project", notes)
-        for value in (email, str(paths[0]), "add-iam-policy-binding"):
-            self.assertNotIn(value, notes)
-        self.assertEqual(json.loads(result["account"]), account)
-        self.assertFalse(paths[0].exists())
-        cloud.assert_any_call(project, "projects", "add-iam-policy-binding", project,
-                              "--member=serviceAccount:" + email, "--condition=None",
-                              "--role=roles/firebasecloudmessaging.admin")
-        self.assertEqual(cloud.call_count, 5)
 
     def test_http_errors_do_not_echo_secrets_or_follow_redirects(self):
         for status in (302, 403, 500):
